@@ -18,6 +18,9 @@ path = "src/main.rs"
 bdag_cli = { workspace = true }
 
 [features]
-default = []
+default = ["assistant"]
+
+# The docked Bcode assistant.
+assistant = ["bdag_cli/assistant"]
 
 fail-on-warnings = ["bdag_cli/fail-on-warnings"]

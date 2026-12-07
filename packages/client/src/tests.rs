@@ -20,7 +20,10 @@ fn node(key: &str, location: &str, jobs: &[&str]) -> AssetNode {
 #[test]
 fn operation_names() {
     assert_eq!(operation_name("query Version { version }"), "Version");
-    assert_eq!(operation_name("\nmutation LaunchRun($p: X) {}"), "LaunchRun");
+    assert_eq!(
+        operation_name("\nmutation LaunchRun($p: X) {}"),
+        "LaunchRun"
+    );
 }
 
 #[tokio::test]
@@ -55,7 +58,10 @@ async fn python_errors_surface_with_causes() {
         .run_detail("x")
         .await
         .unwrap_err();
-    assert!(matches!(&err, ClientError::Python(m) if m.contains("root cause")), "{err}");
+    assert!(
+        matches!(&err, ClientError::Python(m) if m.contains("root cause")),
+        "{err}"
+    );
 }
 
 #[tokio::test]
@@ -143,10 +149,7 @@ async fn instigators_flatten_repositories() {
                 "futureTicks": {"results": [{"timestamp": 9.0}]}}]
         }]}}),
     );
-    let all = Client::new(Arc::new(canned))
-        .instigators(5)
-        .await
-        .unwrap();
+    let all = Client::new(Arc::new(canned)).instigators(5).await.unwrap();
     assert_eq!(all.len(), 2);
     let sensor = all.iter().find(|i| i.name == "s").unwrap();
     assert_eq!(sensor.status, InstigationStatus::Running);
@@ -164,12 +167,12 @@ async fn logs_tolerate_unknown_event_shapes() {
     let canned = Canned::new().with(
         "RunLogs",
         json!({"logsForRun": {"__typename": "EventConnection", "cursor": "c2", "hasMore": false,
-            "events": [
-                {"__typename": "ExecutionStepFailureEvent", "message": "failed",
-                 "timestamp": "1700000000000", "level": "ERROR", "stepKey": "s",
-                 "error": {"message": "KeyError", "stack": ["  line 1\n"], "errorChain": []}},
-                {"__typename": "SomeFutureEvent"}
-            ]}}),
+        "events": [
+            {"__typename": "ExecutionStepFailureEvent", "message": "failed",
+             "timestamp": "1700000000000", "level": "ERROR", "stepKey": "s",
+             "error": {"message": "KeyError", "stack": ["  line 1\n"], "errorChain": []}},
+            {"__typename": "SomeFutureEvent"}
+        ]}}),
     );
     let page = Client::new(Arc::new(canned))
         .run_logs("r", None, 100)

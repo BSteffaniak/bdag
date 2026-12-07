@@ -1113,12 +1113,7 @@ impl AssetBackfillStatus {
                 materialized,
                 failed,
                 ..
-            } => (
-                *materialized as u64,
-                *failed as u64,
-                *in_progress as u64,
-                1,
-            ),
+            } => (*materialized as u64, *failed as u64, *in_progress as u64, 1),
         }
     }
 }
@@ -1417,9 +1412,8 @@ pub mod format {
         };
         let offset = time::UtcOffset::current_local_offset().unwrap_or(time::UtcOffset::UTC);
         let local = utc.to_offset(offset);
-        let format = time::macros::format_description!(
-            "[year]-[month]-[day] [hour]:[minute]:[second]"
-        );
+        let format =
+            time::macros::format_description!("[year]-[month]-[day] [hour]:[minute]:[second]");
         local.format(&format).unwrap_or_else(|_| "—".to_owned())
     }
 

@@ -89,7 +89,11 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// Sends one GraphQL request and returns the response's `data` object.
 pub trait Transport: Send + Sync + std::fmt::Debug {
     /// Execute `document` with `variables`.
-    fn execute(&self, document: String, variables: Value) -> BoxFuture<'_, Result<Value, ClientError>>;
+    fn execute(
+        &self,
+        document: String,
+        variables: Value,
+    ) -> BoxFuture<'_, Result<Value, ClientError>>;
 }
 
 /// The real transport over HTTP(S).
@@ -126,7 +130,11 @@ impl HttpTransport {
 }
 
 impl Transport for HttpTransport {
-    fn execute(&self, document: String, variables: Value) -> BoxFuture<'_, Result<Value, ClientError>> {
+    fn execute(
+        &self,
+        document: String,
+        variables: Value,
+    ) -> BoxFuture<'_, Result<Value, ClientError>> {
         Box::pin(async move {
             let body = json!({ "query": document, "variables": variables });
             let response = self
@@ -348,13 +356,11 @@ impl Client {
             let error = (inner["__typename"] == "PythonError")
                 .then(|| decode::<PythonError>(inner.clone()))
                 .transpose()?;
-            let repositories = inner["repositories"]
-                .as_array()
-                .map_or_default(|r| {
-                    r.iter()
-                        .filter_map(|r| r["name"].as_str().map(str::to_owned))
-                        .collect()
-                });
+            let repositories = inner["repositories"].as_array().map_or_default(|r| {
+                r.iter()
+                    .filter_map(|r| r["name"].as_str().map(str::to_owned))
+                    .collect()
+            });
             let libraries = inner["dagsterLibraryVersions"]
                 .as_array()
                 .map_or_default(|libs| {
@@ -396,7 +402,10 @@ impl Client {
     /// # Errors
     ///
     /// * [`ClientError`] on transport or GraphQL errors
-    pub async fn assets_latest(&self, keys: &[AssetKey]) -> Result<Vec<AssetLatestInfo>, ClientError> {
+    pub async fn assets_latest(
+        &self,
+        keys: &[AssetKey],
+    ) -> Result<Vec<AssetLatestInfo>, ClientError> {
         if keys.is_empty() {
             return Ok(Vec::new());
         }
@@ -412,7 +421,11 @@ impl Client {
     ///
     /// * [`ClientError::NotFound`] for an unknown asset
     /// * [`ClientError`] on transport or GraphQL errors
-    pub async fn asset_detail(&self, key: &AssetKey, limit: u32) -> Result<AssetDetail, ClientError> {
+    pub async fn asset_detail(
+        &self,
+        key: &AssetKey,
+        limit: u32,
+    ) -> Result<AssetDetail, ClientError> {
         let data = self
             .run(
                 ops::ASSET_DETAIL,
@@ -424,7 +437,9 @@ impl Client {
             .then(|| decode::<PartitionStats>(node["partitionStats"].clone()))
             .transpose()?;
         let mut events: Vec<AssetEvent> = decode(node["assetMaterializations"].clone())?;
-        events.extend(decode::<Vec<AssetEvent>>(node["assetObservations"].clone())?);
+        events.extend(decode::<Vec<AssetEvent>>(
+            node["assetObservations"].clone(),
+        )?);
         events.sort_by(|a, b| {
             b.epoch_secs()
                 .unwrap_or_default()
@@ -443,7 +458,10 @@ impl Client {
     ///
     /// * [`ClientError::NotFound`] for an unknown asset
     /// * [`ClientError`] on transport or GraphQL errors
-    pub async fn asset_partitions(&self, key: &AssetKey) -> Result<Vec<PartitionStatus>, ClientError> {
+    pub async fn asset_partitions(
+        &self,
+        key: &AssetKey,
+    ) -> Result<Vec<PartitionStatus>, ClientError> {
         let data = self
             .run(ops::ASSET_PARTITIONS, json!({ "key": {"path": key.path} }))
             .await?;
@@ -508,14 +526,12 @@ impl Client {
         let page = union_ok(&data["logsForRun"], "EventConnection")?;
         // Unknown event types decode with defaults; drop entries that are
         // not objects at all.
-        let events = page["events"]
-            .as_array()
-            .map_or_default(|events| {
-                events
-                    .iter()
-                    .filter_map(|e| serde_json::from_value(e.clone()).ok())
-                    .collect()
-            });
+        let events = page["events"].as_array().map_or_default(|events| {
+            events
+                .iter()
+                .filter_map(|e| serde_json::from_value(e.clone()).ok())
+                .collect()
+        });
         Ok(LogsPage {
             events,
             cursor: page["cursor"].as_str().unwrap_or_default().to_owned(),
@@ -529,7 +545,11 @@ impl Client {
     /// # Errors
     ///
     /// * [`ClientError`] on transport or GraphQL errors
-    pub async fn captured_logs(&self, run_id: &str, file_key: &str) -> Result<CapturedLogs, ClientError> {
+    pub async fn captured_logs(
+        &self,
+        run_id: &str,
+        file_key: &str,
+    ) -> Result<CapturedLogs, ClientError> {
         let data = self
             .run(
                 ops::CAPTURED_LOGS,
@@ -553,7 +573,10 @@ impl Client {
         let mut out = Vec::new();
         for repo in repos["nodes"].as_array().into_iter().flatten() {
             let address = RepoAddress {
-                location: repo["location"]["name"].as_str().unwrap_or_default().to_owned(),
+                location: repo["location"]["name"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
                 repository: repo["name"].as_str().unwrap_or_default().to_owned(),
             };
             for sensor in repo["sensors"].as_array().into_iter().flatten() {
@@ -610,7 +633,11 @@ impl Client {
     /// # Errors
     ///
     /// * [`ClientError`] on transport or GraphQL errors
-    pub async fn backfills(&self, cursor: Option<&str>, limit: u32) -> Result<Vec<Backfill>, ClientError> {
+    pub async fn backfills(
+        &self,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<Backfill>, ClientError> {
         let data = self
             .run(ops::BACKFILLS, json!({ "cursor": cursor, "limit": limit }))
             .await?;
@@ -667,7 +694,9 @@ impl Client {
             },
             "executionMetadata": { "tags": tags },
         });
-        let data = self.run(ops::LAUNCH_RUN, json!({ "params": params })).await?;
+        let data = self
+            .run(ops::LAUNCH_RUN, json!({ "params": params }))
+            .await?;
         run_id_from(&data["launchRun"])
     }
 
@@ -709,7 +738,10 @@ impl Client {
             );
         }
         let data = self
-            .run(ops::LAUNCH_BACKFILL, json!({ "params": Value::Object(params) }))
+            .run(
+                ops::LAUNCH_BACKFILL,
+                json!({ "params": Value::Object(params) }),
+            )
             .await?;
         backfill_id_from(&data["launchPartitionBackfill"])
     }
@@ -720,7 +752,11 @@ impl Client {
     ///
     /// * [`ClientError::Refused`] if Dagster rejects the re-execution
     /// * [`ClientError`] on transport or GraphQL errors
-    pub async fn reexecute(&self, run_id: &str, strategy: ReexecuteStrategy) -> Result<String, ClientError> {
+    pub async fn reexecute(
+        &self,
+        run_id: &str,
+        strategy: ReexecuteStrategy,
+    ) -> Result<String, ClientError> {
         let data = self
             .run(
                 ops::REEXECUTE_RUN,
@@ -786,7 +822,11 @@ impl Client {
     ///
     /// * [`ClientError::Refused`] if Dagster refuses
     /// * [`ClientError`] on transport or GraphQL errors
-    pub async fn set_instigator(&self, instigator: &Instigator, running: bool) -> Result<(), ClientError> {
+    pub async fn set_instigator(
+        &self,
+        instigator: &Instigator,
+        running: bool,
+    ) -> Result<(), ClientError> {
         let address = &instigator.address;
         let (op, field, ok, variables) = match (instigator.kind, running) {
             (InstigationType::Schedule, true) => (
@@ -833,7 +873,9 @@ impl Client {
     /// * [`ClientError::Refused`] if reload is not supported or not allowed
     /// * [`ClientError`] on transport or GraphQL errors
     pub async fn reload_location(&self, name: &str) -> Result<(), ClientError> {
-        let data = self.run(ops::RELOAD_LOCATION, json!({ "name": name })).await?;
+        let data = self
+            .run(ops::RELOAD_LOCATION, json!({ "name": name }))
+            .await?;
         expect_type(&data["reloadRepositoryLocation"], "WorkspaceLocationEntry")
     }
 }
@@ -897,13 +939,11 @@ fn instigator_from(
         InstigationType::Schedule => def["pipelineName"]
             .as_str()
             .map_or_default(|p| vec![p.to_owned()]),
-        _ => def["targets"]
-            .as_array()
-            .map_or_default(|t| {
-                t.iter()
-                    .filter_map(|t| t["pipelineName"].as_str().map(str::to_owned))
-                    .collect()
-            }),
+        _ => def["targets"].as_array().map_or_default(|t| {
+            t.iter()
+                .filter_map(|t| t["pipelineName"].as_str().map(str::to_owned))
+                .collect()
+        }),
     };
     Ok(Instigator {
         name: def["name"]

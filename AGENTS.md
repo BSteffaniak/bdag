@@ -1,0 +1,78 @@
+# AGENTS.md
+
+Required workflow and conventions for coding agents in this repo.
+
+## User Overrides
+
+These are default conventions. A direct, explicit user instruction may change
+or waive them within the scope the user authorizes.
+
+## Toolchain (REQUIRED)
+
+`flake.lock` owns the Rust version. Run commands inside `nix develop` (or the
+direnv shell). Flakes only see git-tracked files: `git add` new files before
+building.
+
+## Upstream Crates (REQUIRED)
+
+- `bmux_*`, `bcode_*`, and `switchy_*` come from sibling checkouts
+  (`../bmux`, `../bcode`, `../MoosicBox`) as path dependencies, like bdata.
+  Switch to git once they are published.
+- Generic improvements belong upstream (TUI primitives in bmux, the HTTP
+  client in switchy, the agent in bcode), not as local workarounds.
+- NEVER commit, stash, or reset in upstream repositories; leave edits
+  uncommitted for the maintainer.
+
+## Architecture Boundaries (REQUIRED)
+
+| Crate | Owns | Must not |
+|---|---|---|
+| `bdag_config_models` | config types | do I/O |
+| `bdag_config` | config file I/O, layering, project-file restrictions | talk to Dagster |
+| `bdag_client_models` | Dagster data types, formatting helpers | do I/O |
+| `bdag_client` | GraphQL operations, transport, TLS | render anything |
+| `bdag_graph` | asset index, lineage, selection syntax | do I/O |
+| `bdag_theme` | palettes and styles | depend on app state |
+| `bdag_assistant_models` | the app ↔ assistant contract | depend on Bcode |
+| `bdag_assistant` | Bcode bridge, tool specs and invocation | call Dagster mutations directly (writes go through the app) |
+| `bdag_ops` | read-only Postgres and kubectl adapters | write anything |
+| `bdag_app` | TUI state, update, views, runtime loop | await network work in `update` (use runtime commands) |
+| `bdag_cli` | clap, dispatch, scriptable output | contain logic the TUI also needs |
+| `bdag` | `main()` only | anything else |
+
+- Every write (UI key or assistant tool) goes through `bdag_app::actions`:
+  preview → confirm modal → execute. Protected envs need the env name typed.
+- Views are pure functions of `App`; layout facts written back (visible row
+  counts) are the only exception.
+- Operations live in `packages/client/src/ops.rs`; the test
+  `every_operation_validates_against_the_pinned_schema` must pass. Refresh
+  the schema with `scripts/refresh-schema.sh` when Dagster is upgraded.
+- Every theme must pass the contrast test in `bdag_theme`.
+
+## Code Conventions (REQUIRED)
+
+Every crate root starts with:
+
+```rust
+#![cfg_attr(feature = "fail-on-warnings", deny(warnings))]
+#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
+#![allow(clippy::multiple_crate_versions)]
+```
+
+- `fail-on-warnings` propagates to internal and upstream dependencies.
+- No crate-level allows; item-level `#[allow]` needs a comment.
+- `BTreeMap`/`BTreeSet` only. `thiserror` in libraries, `anyhow` in the CLI.
+- All dependencies in root `[workspace.dependencies]` with
+  `default-features = false`; packages use `workspace = true`.
+
+## Required Checks
+
+1. `cargo clippy --workspace --all-targets -- -D warnings`
+2. `cargo nextest run --no-fail-fast` (or `cargo test --workspace`)
+3. `cargo fmt --all -- --check`
+4. `taplo fmt --check`
+5. `bash scripts/check-workspace-dependencies.sh`
+
+Report as `command - PASS/FAIL`. For UI changes, also run the live preview
+(`BDAG_PREVIEW_ENV=<env> cargo test -p bdag_app live_preview -- --ignored
+--nocapture`, needs a reachable env in your config) or the headless tests, and look at the frames.

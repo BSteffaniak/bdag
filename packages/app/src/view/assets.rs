@@ -1,0 +1,900 @@
+//! The asset browser: scope sidebar, asset list, and detail tabs.
+
+use bdag_client::models::format::{ago, now, timestamp};
+use bdag_client::models::{AssetKey, PartitionState};
+use bdag_graph::Direction;
+use bdag_theme::{Theme, Tone, color};
+use bmux_tui::geometry::Rect;
+use bmux_tui::paint::PaintCx;
+use bmux_tui::style::{Modifier, Style};
+use bmux_tui::text::{Line, Span};
+use bmux_tui_components::uniform_list::UniformList;
+
+use super::{asset_dot, panel_bg, partition_tone, placeholder, row_bg, strong};
+use crate::state::{App, AssetTab, Focus, LineageRow, Scope};
+use crate::ui;
+
+/// One sidebar entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SidebarEntry {
+    /// What choosing it selects.
+    pub scope: Scope,
+    /// Label.
+    pub label: String,
+    /// Assets inside.
+    pub count: usize,
+    /// Indentation.
+    pub depth: u16,
+}
+
+/// Sidebar entries: all, then each location with its groups.
+#[must_use]
+pub fn sidebar_entries(app: &App) -> Vec<SidebarEntry> {
+    let Some(graph) = app.graph() else {
+        return Vec::new();
+    };
+    let mut out = vec![SidebarEntry {
+        scope: Scope::All,
+        label: "All assets".to_owned(),
+        count: graph.len(),
+        depth: 0,
+    }];
+    let mut current: Option<&str> = None;
+    for group in graph.groups() {
+        if current != Some(group.location.as_str()) {
+            current = Some(group.location.as_str());
+            let count = graph
+                .groups()
+                .iter()
+                .filter(|g| g.location == group.location)
+                .map(|g| g.assets.len())
+                .sum();
+            out.push(SidebarEntry {
+                scope: Scope::Location(group.location.clone()),
+                label: group.location.clone(),
+                count,
+                depth: 0,
+            });
+        }
+        out.push(SidebarEntry {
+            scope: Scope::Group {
+                location: group.location.clone(),
+                name: group.name.clone(),
+            },
+            label: group.name.clone(),
+            count: group.assets.len(),
+            depth: 1,
+        });
+    }
+    out
+}
+
+/// The lineage tree rows for the detail asset.
+#[must_use]
+pub fn lineage_rows(app: &App) -> Vec<LineageRow> {
+    let (Some(graph), Some(key)) = (app.graph(), app.assets.detail_key.as_ref()) else {
+        return Vec::new();
+    };
+    let mut rows = Vec::new();
+    for (direction, label) in [
+        (Direction::Upstream, "Upstream"),
+        (Direction::Downstream, "Downstream"),
+    ] {
+        let neighbors = graph.neighbors(key, direction);
+        rows.push(LineageRow {
+            depth: 0,
+            key: None,
+            direction,
+            has_children: !neighbors.is_empty(),
+            expanded: true,
+            label: Some(format!("{label} ({})", neighbors.len())),
+        });
+        let mut path = vec![key.clone()];
+        push_children(app, graph, key, direction, 1, &mut path, &mut rows);
+    }
+    rows
+}
+
+fn push_children(
+    app: &App,
+    graph: &bdag_graph::AssetGraph,
+    key: &AssetKey,
+    direction: Direction,
+    depth: usize,
+    path: &mut Vec<AssetKey>,
+    rows: &mut Vec<LineageRow>,
+) {
+    for child in graph.neighbors(key, direction) {
+        let has_children = !graph.neighbors(child, direction).is_empty();
+        let expanded = app
+            .assets
+            .lineage_expanded
+            .contains(&(direction, child.clone()));
+        rows.push(LineageRow {
+            depth,
+            key: Some(child.clone()),
+            direction,
+            has_children,
+            expanded,
+            label: None,
+        });
+        if expanded && !path.contains(child) && rows.len() < 2000 {
+            path.push(child.clone());
+            push_children(app, graph, child, direction, depth + 1, path, rows);
+            path.pop();
+        }
+    }
+}
+
+/// Render the assets tab.
+pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
+    let rest = if body.width >= 130 {
+        let w = 30;
+        sidebar(app, cx, Rect::new(body.x, body.y, w, body.height));
+        Rect::new(body.x + w, body.y, body.width - w, body.height)
+    } else {
+        app.sidebar_rows = 0;
+        if app.focus == Focus::Sidebar {
+            app.focus = Focus::List;
+        }
+        body
+    };
+    let (list_area, detail_area) = super::dock(rest, 50);
+    match detail_area {
+        Some(detail_area) => {
+            list(app, cx, list_area);
+            detail(app, cx, detail_area);
+        }
+        None if app.focus == Focus::Detail => detail(app, cx, rest),
+        None => list(app, cx, rest),
+    }
+}
+
+fn sidebar(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+    let theme = app.theme;
+    let bg = panel_bg(&theme);
+    let focused = app.focus == Focus::Sidebar;
+    let title = Line::from_spans(vec![Span::styled("Locations", theme.title().bg(bg))]);
+    let inner = ui::panel(cx, area, &theme, Some(&title), focused, bg);
+    app.sidebar_rows = usize::from(inner.height);
+    let entries = sidebar_entries(app);
+    if entries.is_empty() {
+        placeholder(
+            cx,
+            inner,
+            &theme,
+            app.tick,
+            app.graph.loading,
+            app.graph.error.as_deref(),
+            "No assets",
+        );
+        return;
+    }
+    let scope = app.assets.scope.clone();
+    let mut rows = app.assets.sidebar;
+    UniformList::new("sidebar", entries.len()).paint(inner, &mut rows, cx, |i, r, selected, cx| {
+        let e = &entries[i];
+        let bg = row_bg(&theme, selected, focused);
+        ui::fill(cx, r, Style::new().bg(bg));
+        let active = e.scope == scope;
+        let indent = usize::from(e.depth) * 2;
+        let marker = if active { "▸" } else { " " };
+        let count = e.count.to_string();
+        let w = usize::from(r.width);
+        let label_w = w.saturating_sub(indent + 2 + count.len() + 2);
+        let style = if e.depth == 0 {
+            strong(&theme).bg(bg)
+        } else {
+            theme.text().bg(bg)
+        };
+        ui::put(
+            cx,
+            r.x,
+            r.y,
+            r.width,
+            &Line::from_spans(vec![
+                Span::styled(marker, theme.accent().bg(bg)),
+                Span::styled(" ".repeat(indent + 1), Style::new().bg(bg)),
+                Span::styled(ui::pad(&e.label, label_w), style),
+                Span::styled(
+                    format!("{count:>width$}", width = count.len() + 1),
+                    theme.muted().bg(bg),
+                ),
+            ]),
+        );
+    });
+    app.assets.sidebar = rows;
+}
+
+fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+    let theme = app.theme;
+    let bg = panel_bg(&theme);
+    let focused = matches!(app.focus, Focus::List);
+    let total = app.graph().map_or(0, |g| g.len());
+    let scope = match &app.assets.scope {
+        Scope::All => String::new(),
+        Scope::Location(l) => format!(" · {l}"),
+        Scope::Group { location, name } => format!(" · {location}/{name}"),
+    };
+    let title = Line::from_spans(vec![
+        Span::styled(format!("◇ Assets{scope}"), theme.title().bg(bg)),
+        Span::styled(
+            format!("  {}/{total}", app.assets.visible.len()),
+            theme.muted().bg(bg),
+        ),
+    ]);
+    let inner = ui::panel(cx, area, &theme, Some(&title), focused, bg);
+    app.viewport_rows = usize::from(inner.height.max(1));
+    let Some(graph) = app.graph().cloned() else {
+        placeholder(
+            cx,
+            inner,
+            &theme,
+            app.tick,
+            app.graph.loading || app.graph.error.is_none(),
+            app.graph.error.as_deref(),
+            "",
+        );
+        return;
+    };
+    if app.assets.visible.is_empty() {
+        placeholder(
+            cx,
+            inner,
+            &theme,
+            app.tick,
+            false,
+            None,
+            "No assets match — esc clears the filter",
+        );
+        return;
+    }
+    let now = now();
+    let visible = app.assets.visible.clone();
+    let mut rows = app.assets.rows;
+    let app_ref = &*app;
+    UniformList::new("assets", visible.len()).paint(inner, &mut rows, cx, |i, r, selected, cx| {
+        let node = &graph.nodes()[visible[i]];
+        let bg = row_bg(&theme, selected, focused);
+        ui::fill(cx, r, Style::new().bg(bg));
+        let (dot, tone) = asset_dot(app_ref.asset_status(&node.asset_key));
+        let when = app_ref
+            .latest
+            .get(&node.asset_key)
+            .and_then(|i| i.latest_materialization.as_ref())
+            .and_then(bdag_client::models::MaterializationSummary::epoch_secs)
+            .map_or_default(|t| ago(t, now));
+        let w = usize::from(r.width);
+        let group_w = if w > 90 { 20 } else { 0 };
+        let when_w = 9;
+        let key_w = w.saturating_sub(3 + group_w + when_w + 3);
+        let key_style = if selected {
+            strong(&theme).bg(bg)
+        } else {
+            theme.text().bg(bg)
+        };
+        let key = node.asset_key.to_slash();
+        let mut spans = vec![
+            Span::styled(if selected { "▌" } else { " " }, theme.accent().bg(bg)),
+            Span::styled(format!("{dot} "), theme.tone_text(tone).bg(bg)),
+            Span::styled(
+                ui::pad(&ui::ellipsize_middle(&key, key_w), key_w),
+                key_style,
+            ),
+            Span::styled(
+                if node.is_partitioned { "▦" } else { " " },
+                theme.muted().bg(bg),
+            ),
+            Span::styled(" ", Style::new().bg(bg)),
+        ];
+        if group_w > 0 {
+            spans.push(Span::styled(
+                ui::pad(&node.group_name, group_w),
+                theme.muted().bg(bg),
+            ));
+        }
+        spans.push(Span::styled(
+            format!("{when:>when_w$}"),
+            theme.muted().bg(bg),
+        ));
+        ui::put(cx, r.x, r.y, r.width, &Line::from_spans(spans));
+    });
+    app.assets.rows = rows;
+}
+
+fn detail(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+    let theme = app.theme;
+    let bg = panel_bg(&theme);
+    let focused = app.focus == Focus::Detail;
+    let Some(key) = app.assets.detail_key.clone() else {
+        let inner = ui::panel(cx, area, &theme, None, focused, bg);
+        placeholder(cx, inner, &theme, app.tick, false, None, "Select an asset");
+        return;
+    };
+    let title = Line::from_spans(vec![Span::styled(
+        ui::ellipsize_middle(&key.to_slash(), usize::from(area.width.saturating_sub(6))),
+        theme.title().bg(bg),
+    )]);
+    let inner = ui::panel(cx, area, &theme, Some(&title), focused, bg);
+    if inner.height < 3 {
+        return;
+    }
+    // Detail tabs.
+    let mut spans = Vec::new();
+    for tab in AssetTab::ALL {
+        let active = tab == app.assets.tab;
+        let style = if active {
+            theme.badge(Tone::Info)
+        } else {
+            theme.muted().bg(bg)
+        };
+        spans.push(Span::styled(format!(" {} ", tab.label()), style));
+        spans.push(Span::styled(" ", Style::new().bg(bg)));
+    }
+    ui::put(cx, inner.x, inner.y, inner.width, &Line::from_spans(spans));
+    let body = Rect::new(
+        inner.x,
+        inner.y + 2,
+        inner.width,
+        inner.height.saturating_sub(2),
+    );
+    app.assets.detail_rows = usize::from(body.height);
+    match app.assets.tab {
+        AssetTab::Overview => overview(app, cx, body, &key),
+        AssetTab::Lineage => lineage(app, cx, body, focused),
+        AssetTab::Partitions => partitions(app, cx, body, focused),
+        AssetTab::Events => events(app, cx, body, focused),
+    }
+}
+
+fn kv(cx: &mut PaintCx<'_, '_>, x: u16, y: u16, w: u16, theme: &Theme, label: &str, value: &Line) {
+    let bg = panel_bg(theme);
+    ui::put_str(cx, x, y, 12, &format!("{label:<11}"), theme.muted().bg(bg));
+    ui::put(cx, x + 12, y, w.saturating_sub(12), value);
+}
+
+#[allow(clippy::too_many_lines)] // a linear stack of fields
+fn overview(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect, key: &AssetKey) {
+    let theme = app.theme;
+    let bg = panel_bg(&theme);
+    let Some(node) = app.graph().and_then(|g| g.get(key)).cloned() else {
+        return;
+    };
+    let now = now();
+    let mut y = area.y;
+    let w = area.width;
+    let text = |s: String| Line::from_spans(vec![Span::styled(s, theme.text().bg(bg))]);
+    let muted = |s: String| Line::from_spans(vec![Span::styled(s, theme.muted().bg(bg))]);
+    let bottom = area.bottom();
+    let put = |cx: &mut PaintCx<'_, '_>, y: &mut u16, label: &str, value: Line| {
+        if *y < bottom {
+            kv(cx, area.x, *y, w, &theme, label, &value);
+            *y += 1;
+        }
+    };
+    let status = app.asset_status(key);
+    let (dot, tone) = asset_dot(status);
+    put(
+        cx,
+        &mut y,
+        "status",
+        Line::from_spans(vec![Span::styled(
+            format!("{dot} {status:?}"),
+            theme.tone_text(tone).bg(bg).add_modifier(Modifier::BOLD),
+        )]),
+    );
+    if let Some(info) = app.latest.get(key) {
+        if let Some(m) = &info.latest_materialization {
+            let when = m
+                .epoch_secs()
+                .map_or_default(|t| format!("{} ({})", ago(t, now), timestamp(t)));
+            put(cx, &mut y, "last mat.", text(when));
+            put(
+                cx,
+                &mut y,
+                "",
+                muted(format!(
+                    "run {}{}",
+                    &m.run_id[..8.min(m.run_id.len())],
+                    m.partition
+                        .as_ref()
+                        .map_or_default(|p| format!(" · partition {p}"))
+                )),
+            );
+        } else {
+            put(cx, &mut y, "last mat.", muted("never".to_owned()));
+        }
+        if let Some(run) = &info.latest_run {
+            put(
+                cx,
+                &mut y,
+                "latest run",
+                Line::from_spans(vec![
+                    Span::styled(
+                        format!("{} {}", super::run_glyph(run.status), run.status.label()),
+                        theme.tone_text(super::run_tone(run.status)).bg(bg),
+                    ),
+                    Span::styled(
+                        format!("  {}", &run.id[..8.min(run.id.len())]),
+                        theme.muted().bg(bg),
+                    ),
+                ]),
+            );
+        }
+        if !info.in_progress_run_ids.is_empty() || !info.unstarted_run_ids.is_empty() {
+            put(
+                cx,
+                &mut y,
+                "active",
+                text(format!(
+                    "{} running, {} queued",
+                    info.in_progress_run_ids.len(),
+                    info.unstarted_run_ids.len()
+                )),
+            );
+        }
+    }
+    y += 1;
+    put(cx, &mut y, "group", text(node.group_name.clone()));
+    put(
+        cx,
+        &mut y,
+        "location",
+        text(node.repository.location.name.clone()),
+    );
+    if !node.kinds.is_empty() {
+        put(cx, &mut y, "kinds", text(node.kinds.join(", ")));
+    }
+    if let Some(op) = &node.op_name {
+        put(cx, &mut y, "op", text(op.clone()));
+    }
+    if let Some(def) = &node.partition_definition {
+        put(
+            cx,
+            &mut y,
+            "partitions",
+            text(
+                def.description
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned(),
+            ),
+        );
+    }
+    if let Some(stats) = app
+        .assets
+        .detail
+        .data
+        .as_ref()
+        .and_then(|d| d.partition_stats)
+    {
+        put(
+            cx,
+            &mut y,
+            "",
+            Line::from_spans(vec![
+                Span::styled(
+                    format!("{} ✓ ", stats.num_materialized),
+                    theme.tone_text(Tone::Success).bg(bg),
+                ),
+                Span::styled(
+                    format!("{} ✗ ", stats.num_failed),
+                    theme.tone_text(Tone::Error).bg(bg),
+                ),
+                Span::styled(
+                    format!("{} … ", stats.num_materializing),
+                    theme.tone_text(Tone::Info).bg(bg),
+                ),
+                Span::styled(
+                    format!(
+                        "{} missing  of {}",
+                        stats.num_missing(),
+                        stats.num_partitions
+                    ),
+                    theme.muted().bg(bg),
+                ),
+            ]),
+        );
+        if y < area.bottom() && stats.num_partitions > 0 {
+            #[allow(clippy::cast_precision_loss)] // counts are small
+            let fraction = stats.num_materialized as f64 / stats.num_partitions as f64;
+            ui::gradient_bar(
+                cx,
+                Rect::new(area.x + 12, y, w.saturating_sub(14).min(40), 1),
+                fraction,
+                &theme,
+                bg,
+            );
+            y += 1;
+        }
+    }
+    if let Some(auto) = node
+        .automation_condition
+        .as_ref()
+        .and_then(|a| a.label.clone())
+    {
+        put(cx, &mut y, "automation", text(auto));
+    }
+    let owners: Vec<String> = node
+        .owners
+        .iter()
+        .map(bdag_client::models::Owner::display)
+        .collect();
+    if !owners.is_empty() {
+        put(cx, &mut y, "owners", text(owners.join(", ")));
+    }
+    let jobs: Vec<&String> = node
+        .job_names
+        .iter()
+        .filter(|j| !j.starts_with("__ASSET_JOB"))
+        .collect();
+    if !jobs.is_empty() {
+        put(
+            cx,
+            &mut y,
+            "jobs",
+            text(
+                jobs.iter()
+                    .map(|j| j.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            ),
+        );
+    }
+    put(
+        cx,
+        &mut y,
+        "lineage",
+        muted(format!(
+            "{} upstream · {} downstream",
+            node.dependency_keys.len(),
+            node.depended_by_keys.len()
+        )),
+    );
+    if let Some(description) = &node.description {
+        y += 1;
+        for line in ui::wrap(description.trim(), usize::from(w)) {
+            if y >= area.bottom() {
+                break;
+            }
+            ui::put_str(cx, area.x, y, w, &line, theme.text().bg(bg));
+            y += 1;
+        }
+    }
+    if app.assets.detail.loading && y < area.bottom() {
+        ui::put_str(
+            cx,
+            area.x,
+            area.bottom() - 1,
+            w,
+            &format!("{} loading…", ui::spinner(app.tick)),
+            theme.accent().bg(bg),
+        );
+    }
+}
+
+fn lineage(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bool) {
+    let theme = app.theme;
+    let rows = lineage_rows(app);
+    if rows.is_empty() {
+        return;
+    }
+    app.assets.lineage_cursor = app.assets.lineage_cursor.min(rows.len() - 1);
+    let height = usize::from(area.height);
+    let cursor = app.assets.lineage_cursor;
+    let start = cursor.saturating_sub(height.saturating_sub(1).min(height / 2));
+    let start = start.min(rows.len().saturating_sub(height));
+    for (row_i, row) in rows.iter().enumerate().skip(start).take(height) {
+        let y = area.y + u16::try_from(row_i - start).unwrap_or(0);
+        let selected = row_i == cursor;
+        let bg = row_bg(&theme, selected, focused);
+        let r = Rect::new(area.x, y, area.width, 1);
+        ui::fill(cx, r, Style::new().bg(bg));
+        if let Some(label) = &row.label {
+            let arrow = if row.direction == Direction::Upstream {
+                "↑"
+            } else {
+                "↓"
+            };
+            ui::put_str(
+                cx,
+                r.x,
+                y,
+                r.width,
+                &format!("{arrow} {label}"),
+                theme.title().bg(bg),
+            );
+            continue;
+        }
+        let Some(key) = &row.key else { continue };
+        let (dot, tone) = asset_dot(app.asset_status(key));
+        let fold = match (row.has_children, row.expanded) {
+            (false, _) => "  ",
+            (true, false) => "▸ ",
+            (true, true) => "▾ ",
+        };
+        let indent = "  ".repeat(row.depth);
+        let used = indent.len() + 4;
+        let key_w = usize::from(r.width).saturating_sub(used);
+        ui::put(
+            cx,
+            r.x,
+            y,
+            r.width,
+            &Line::from_spans(vec![
+                Span::styled(indent, Style::new().bg(bg)),
+                Span::styled(fold, theme.muted().bg(bg)),
+                Span::styled(format!("{dot} "), theme.tone_text(tone).bg(bg)),
+                Span::styled(
+                    ui::ellipsize_middle(&key.to_slash(), key_w),
+                    if selected {
+                        strong(&theme).bg(bg)
+                    } else {
+                        theme.text().bg(bg)
+                    },
+                ),
+            ]),
+        );
+    }
+}
+
+#[allow(clippy::too_many_lines)] // summary, cursor line, and grid in one layout
+fn partitions(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bool) {
+    let theme = app.theme;
+    let bg = panel_bg(&theme);
+    let partitioned = app
+        .assets
+        .detail_key
+        .as_ref()
+        .and_then(|k| app.graph().and_then(|g| g.get(k)))
+        .is_some_and(|n| n.is_partitioned);
+    if !partitioned {
+        placeholder(
+            cx,
+            area,
+            &theme,
+            app.tick,
+            false,
+            None,
+            "Not partitioned — press m to materialize",
+        );
+        return;
+    }
+    let Some(parts) = app.assets.partitions.data.as_ref() else {
+        placeholder(
+            cx,
+            area,
+            &theme,
+            app.tick,
+            app.assets.partitions.loading || app.assets.partitions.error.is_none(),
+            app.assets.partitions.error.as_deref(),
+            "",
+        );
+        return;
+    };
+    if parts.is_empty() {
+        placeholder(
+            cx,
+            area,
+            &theme,
+            app.tick,
+            false,
+            None,
+            "No partitions defined",
+        );
+        return;
+    }
+    let count = |s: PartitionState| parts.iter().filter(|p| p.state == s).count();
+    let summary = Line::from_spans(vec![
+        Span::styled(
+            format!("{} ✓  ", count(PartitionState::Materialized)),
+            theme.tone_text(Tone::Success).bg(bg),
+        ),
+        Span::styled(
+            format!("{} ✗  ", count(PartitionState::Failed)),
+            theme.tone_text(Tone::Error).bg(bg),
+        ),
+        Span::styled(
+            format!("{} …  ", count(PartitionState::Materializing)),
+            theme.tone_text(Tone::Info).bg(bg),
+        ),
+        Span::styled(
+            format!("{} missing", count(PartitionState::Missing)),
+            theme.muted().bg(bg),
+        ),
+    ]);
+    ui::put(cx, area.x, area.y, area.width, &summary);
+    let cursor = app.assets.partition_cursor.min(parts.len() - 1);
+    let selected = &parts[cursor];
+    ui::put(
+        cx,
+        area.x,
+        area.y + 1,
+        area.width,
+        &Line::from_spans(vec![
+            Span::styled("▸ ", theme.accent().bg(bg)),
+            Span::styled(selected.key.clone(), strong(&theme).bg(bg)),
+            Span::styled(
+                format!("  {:?}", selected.state),
+                theme.tone_text(partition_tone(selected.state)).bg(bg),
+            ),
+        ]),
+    );
+    // Grid: keys short enough get labeled cells; otherwise square cells.
+    let grid = Rect::new(
+        area.x,
+        area.y + 3,
+        area.width,
+        area.height.saturating_sub(3),
+    );
+    let max_key = parts
+        .iter()
+        .map(|p| ui::width_of(&p.key))
+        .max()
+        .unwrap_or(1);
+    let cell_w: u16 = if max_key <= 10 { max_key + 2 } else { 2 };
+    let cols = usize::from((grid.width / cell_w).max(1));
+    let rows_visible = usize::from(grid.height.max(1));
+    let cursor_row = cursor / cols;
+    let first_row = cursor_row.saturating_sub(rows_visible.saturating_sub(1));
+    for (i, p) in parts
+        .iter()
+        .enumerate()
+        .skip(first_row * cols)
+        .take(rows_visible * cols)
+    {
+        let row = i / cols - first_row;
+        let col = i % cols;
+        let x = grid.x + u16::try_from(col).unwrap_or(0) * cell_w;
+        let y = grid.y + u16::try_from(row).unwrap_or(0);
+        let tone = partition_tone(p.state);
+        let is_cursor = i == cursor;
+        let style = if is_cursor && focused {
+            Style::new()
+                .fg(color(theme.bg))
+                .bg(color(theme.accent))
+                .add_modifier(Modifier::BOLD)
+        } else if p.state == PartitionState::Missing {
+            Style::new().fg(color(theme.muted)).bg(color(theme.raised))
+        } else {
+            Style::new().fg(color(theme.bg)).bg(color(theme.tone(tone)))
+        };
+        let text = if cell_w > 2 {
+            format!("{} ", ui::pad(&p.key, usize::from(cell_w - 1)))
+        } else if is_cursor {
+            "◆ ".to_owned()
+        } else {
+            "  ".to_owned()
+        };
+        ui::put_str(
+            cx,
+            x,
+            y,
+            cell_w.saturating_sub(u16::from(cell_w <= 2)).max(1),
+            &text,
+            style,
+        );
+    }
+    // Remember the column count for up/down movement.
+    app.assets.partition_cols = cols;
+}
+
+#[allow(clippy::too_many_lines)] // list then metadata in one layout
+fn events(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bool) {
+    let theme = app.theme;
+    let bg = panel_bg(&theme);
+    let Some(detail) = &app.assets.detail.data else {
+        placeholder(
+            cx,
+            area,
+            &theme,
+            app.tick,
+            app.assets.detail.loading,
+            app.assets.detail.error.as_deref(),
+            "",
+        );
+        return;
+    };
+    if detail.events.is_empty() {
+        placeholder(
+            cx,
+            area,
+            &theme,
+            app.tick,
+            false,
+            None,
+            "No materializations or observations yet",
+        );
+        return;
+    }
+    let now = now();
+    let list_h = (area.height / 2)
+        .max(3)
+        .min(u16::try_from(detail.events.len()).unwrap_or(3));
+    let cursor = app.assets.events_cursor.min(detail.events.len() - 1);
+    let start = cursor.saturating_sub(usize::from(list_h).saturating_sub(1));
+    for (i, e) in detail
+        .events
+        .iter()
+        .enumerate()
+        .skip(start)
+        .take(usize::from(list_h))
+    {
+        let y = area.y + u16::try_from(i - start).unwrap_or(0);
+        let selected = i == cursor;
+        let rbg = row_bg(&theme, selected, focused);
+        let r = Rect::new(area.x, y, area.width, 1);
+        ui::fill(cx, r, Style::new().bg(rbg));
+        let kind = if e.typename.starts_with("Observation") {
+            "obs"
+        } else {
+            "mat"
+        };
+        ui::put(
+            cx,
+            r.x,
+            y,
+            r.width,
+            &Line::from_spans(vec![
+                Span::styled(format!("{kind} "), theme.accent().bg(rbg)),
+                Span::styled(
+                    format!("{:>9} ", e.epoch_secs().map_or_default(|t| ago(t, now))),
+                    theme.muted().bg(rbg),
+                ),
+                Span::styled(
+                    format!("{} ", &e.run_id[..8.min(e.run_id.len())]),
+                    theme.text().bg(rbg),
+                ),
+                Span::styled(
+                    e.partition.clone().unwrap_or_default(),
+                    theme.muted().bg(rbg),
+                ),
+            ]),
+        );
+    }
+    let e = &detail.events[cursor];
+    let mut y = area.y + list_h + 1;
+    if y < area.bottom() {
+        ui::section(
+            cx,
+            area.x,
+            y,
+            area.width,
+            &format!("METADATA ({})", e.metadata_entries.len()),
+            &theme,
+            bg,
+        );
+        y += 1;
+    }
+    if let Some(description) = &e.description {
+        for line in ui::wrap(description, usize::from(area.width)) {
+            if y >= area.bottom() {
+                return;
+            }
+            ui::put_str(cx, area.x, y, area.width, &line, theme.text().bg(bg));
+            y += 1;
+        }
+    }
+    for m in &e.metadata_entries {
+        if y >= area.bottom() {
+            break;
+        }
+        let label_w = 18usize.min(usize::from(area.width / 3));
+        ui::put(
+            cx,
+            area.x,
+            y,
+            area.width,
+            &Line::from_spans(vec![
+                Span::styled(ui::pad(&m.label, label_w), theme.muted().bg(bg)),
+                Span::styled(" ", Style::new().bg(bg)),
+                Span::styled(
+                    m.value().lines().next().unwrap_or_default().to_owned(),
+                    theme.text().bg(bg),
+                ),
+            ]),
+        );
+        y += 1;
+    }
+}

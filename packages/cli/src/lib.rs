@@ -73,7 +73,47 @@ async fn main(cli: Cli) -> Result<()> {
     }
 }
 
-#[allow(clippy::unused_async)] // Replaced by the TUI launcher.
-async fn tui(_cli: &Cli, _ctx: commands::Ctx, _link: Option<String>) -> Result<()> {
-    anyhow::bail!("the TUI is not built yet; try `bdag doctor`")
+async fn tui(cli: &Cli, ctx: commands::Ctx, link: Option<String>) -> Result<()> {
+    init_tui_logging(cli.verbose);
+    let link = link.as_deref().map_or_default(bdag_app::deeplink::parse);
+    let launch = bdag_app::Launch {
+        config: ctx.loaded.config,
+        env_name: ctx.env_name,
+        env: ctx.env,
+        open: link.target,
+        filter: link.filter,
+        bcode: cli.bcode.clone(),
+        warnings: ctx.loaded.warnings,
+    };
+    let app = bdag_app::App::new(launch);
+    let result = Box::pin(bdag_app::run(app)).await;
+    bdag_app::shutdown().await;
+    result?;
+    Ok(())
+}
+
+/// The TUI owns the terminal, so logs go to a file
+/// (`~/.local/state/bdag/bdag.log`), and only with `-v`.
+fn init_tui_logging(verbose: u8) {
+    if verbose == 0 && std::env::var_os("RUST_LOG").is_none() {
+        return;
+    }
+    let Some(dir) = bdag_config::state_dir() else {
+        return;
+    };
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let Ok(file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("bdag.log"))
+    else {
+        return;
+    };
+    let level = if verbose > 1 { "debug" } else { "info" };
+    let _ = pretty_env_logger::formatted_builder()
+        .parse_filters(&std::env::var("RUST_LOG").unwrap_or_else(|_| level.to_owned()))
+        .target(pretty_env_logger::env_logger::Target::Pipe(Box::new(file)))
+        .try_init();
 }

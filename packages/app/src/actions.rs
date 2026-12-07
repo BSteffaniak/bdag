@@ -1,0 +1,382 @@
+//! The write path shared by the UI's keys and the assistant's tools:
+//! preview → confirm → execute → toast.
+//!
+//! [`preview`] validates an [`AppAction`] against what the app knows (env
+//! read-only, the asset graph, loaded runs and sensors) and describes it.
+//! Every write then waits in a confirm modal; protected envs (prod) need the
+//! env name typed. Nothing here talks to the network.
+
+use bdag_assistant_models::AppAction;
+use bdag_client::models::{AssetKey, InstigationStatus, Instigator};
+use bdag_theme::Tone;
+use bmux_tui_runtime::Update;
+
+use crate::field::TextField;
+use crate::msg::{Msg, Reply};
+use crate::state::{App, Confirm, Modal};
+
+/// What a confirm modal shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Preview {
+    /// Title (`Materialize 3 assets`).
+    pub title: String,
+    /// Details, one per line.
+    pub lines: Vec<String>,
+}
+
+/// Find a sensor or schedule by name (and location when ambiguous).
+///
+/// # Errors
+///
+/// * A message when nothing or more than one instigator matches
+pub fn find_instigator<'a>(
+    all: &'a [Instigator],
+    name: &str,
+    location: Option<&str>,
+) -> Result<&'a Instigator, String> {
+    let matches: Vec<&Instigator> = all
+        .iter()
+        .filter(|i| i.name == name && location.is_none_or(|l| i.address.location == l))
+        .collect();
+    match matches.as_slice() {
+        [one] => Ok(one),
+        [] => Err(format!("no sensor or schedule named `{name}` is loaded")),
+        many => Err(format!(
+            "`{name}` exists in {} locations; say which ({})",
+            many.len(),
+            many.iter()
+                .map(|i| i.address.location.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+}
+
+/// Validate and describe a write.
+///
+/// # Errors
+///
+/// * A message explaining why the action cannot run (read-only env,
+///   unknown asset, run already finished, …)
+#[allow(clippy::too_many_lines)] // one arm per action keeps every check visible
+pub fn preview(app: &App, action: &AppAction) -> Result<Preview, String> {
+    if app.read_only() {
+        return Err(format!(
+            "{} is read-only (env.{}.read_only or --read-only)",
+            app.env_name, app.env_name
+        ));
+    }
+    let env_line = format!(
+        "env: {}{}",
+        app.env_name,
+        if app.env.protected {
+            "  (PROTECTED)"
+        } else {
+            ""
+        }
+    );
+    match action {
+        AppAction::Materialize { assets, partition } => {
+            let graph = app.graph().ok_or("the asset graph is still loading")?;
+            if assets.is_empty() {
+                return Err("no assets given".to_owned());
+            }
+            let mut nodes = Vec::new();
+            for key in assets {
+                let node = graph
+                    .get(&AssetKey::parse(key))
+                    .ok_or_else(|| format!("unknown asset `{key}`"))?;
+                if !node.is_materializable {
+                    return Err(format!(
+                        "`{key}` is not materializable (observable/external)"
+                    ));
+                }
+                nodes.push(node.clone());
+            }
+            let (address, job) = bdag_client::asset_job(&nodes).map_err(|e| e.to_string())?;
+            let partitioned = nodes.iter().any(|n| n.is_partitioned);
+            if partitioned && partition.is_none() {
+                return Err(
+                    "these assets are partitioned: give one partition, or launch a backfill"
+                        .to_owned(),
+                );
+            }
+            let mut lines = vec![
+                env_line,
+                format!("location: {}  job: {job}", address.location),
+            ];
+            if let Some(p) = partition {
+                lines.push(format!("partition: {p}"));
+            }
+            lines.extend(assets.iter().take(12).map(|a| format!("  • {a}")));
+            if assets.len() > 12 {
+                lines.push(format!("  … and {} more", assets.len() - 12));
+            }
+            Ok(Preview {
+                title: format!(
+                    "Materialize {}",
+                    bdag_client::models::format::plural(assets.len(), "asset", "assets")
+                ),
+                lines,
+            })
+        }
+        AppAction::Backfill { assets, partitions } => {
+            let graph = app.graph().ok_or("the asset graph is still loading")?;
+            for key in assets {
+                let node = graph
+                    .get(&AssetKey::parse(key))
+                    .ok_or_else(|| format!("unknown asset `{key}`"))?;
+                if !node.is_partitioned {
+                    return Err(format!(
+                        "`{key}` is not partitioned; materialize it instead"
+                    ));
+                }
+            }
+            let what = if partitions.is_empty() {
+                "ALL partitions".to_owned()
+            } else {
+                bdag_client::models::format::plural(partitions.len(), "partition", "partitions")
+            };
+            let mut lines = vec![env_line, format!("partitions: {what}")];
+            lines.extend(partitions.iter().take(8).map(|p| format!("  {p}")));
+            if partitions.len() > 8 {
+                lines.push(format!("  … and {} more", partitions.len() - 8));
+            }
+            lines.extend(assets.iter().take(8).map(|a| format!("  • {a}")));
+            Ok(Preview {
+                title: format!(
+                    "Backfill {}",
+                    bdag_client::models::format::plural(assets.len(), "asset", "assets")
+                ),
+                lines,
+            })
+        }
+        AppAction::Reexecute { run_id, all_steps } => {
+            let mut lines = vec![env_line, format!("run: {run_id}")];
+            if let Some(run) = known_run(app, run_id) {
+                if run.status.is_active() {
+                    return Err(format!("run {run_id} is still {}", run.status.label()));
+                }
+                lines.push(format!("target: {}", run.target()));
+            }
+            lines.push(if *all_steps {
+                "strategy: all steps".to_owned()
+            } else {
+                "strategy: from failure".to_owned()
+            });
+            Ok(Preview {
+                title: "Re-execute run".to_owned(),
+                lines,
+            })
+        }
+        AppAction::Terminate { run_id } => {
+            if let Some(run) = known_run(app, run_id)
+                && run.status.is_finished()
+            {
+                return Err(format!(
+                    "run {run_id} already finished ({})",
+                    run.status.label()
+                ));
+            }
+            Ok(Preview {
+                title: "Terminate run".to_owned(),
+                lines: vec![env_line, format!("run: {run_id}")],
+            })
+        }
+        AppAction::RetryBackfill { id } => Ok(Preview {
+            title: "Re-run failed partitions".to_owned(),
+            lines: vec![env_line, format!("backfill: {id}")],
+        }),
+        AppAction::CancelBackfill { id } => Ok(Preview {
+            title: "Cancel backfill".to_owned(),
+            lines: vec![env_line, format!("backfill: {id}")],
+        }),
+        AppAction::SetInstigator {
+            name,
+            location,
+            running,
+        } => {
+            let all = app
+                .automation
+                .list
+                .data
+                .as_deref()
+                .ok_or("sensors and schedules are still loading")?;
+            let instigator = find_instigator(all, name, location.as_deref())?;
+            let now_running = instigator.status == InstigationStatus::Running;
+            if now_running == *running {
+                return Err(format!(
+                    "`{name}` is already {}",
+                    if *running { "running" } else { "stopped" }
+                ));
+            }
+            let kind = match instigator.kind {
+                bdag_client::models::InstigationType::Schedule => "schedule",
+                _ => "sensor",
+            };
+            Ok(Preview {
+                title: format!("{} {kind}", if *running { "Start" } else { "Stop" }),
+                lines: vec![
+                    env_line,
+                    format!("{}  ({})", name, instigator.address.location),
+                ],
+            })
+        }
+        AppAction::ReloadLocation { name } => Ok(Preview {
+            title: "Reload code location".to_owned(),
+            lines: vec![
+                env_line,
+                format!("location: {name}"),
+                "In-flight backfills in this location may be interrupted.".to_owned(),
+            ],
+        }),
+    }
+}
+
+fn known_run<'a>(app: &'a App, run_id: &str) -> Option<&'a bdag_client::models::RunSummary> {
+    app.runs
+        .list
+        .data
+        .as_ref()
+        .and_then(|runs| runs.iter().find(|r| r.run_id == run_id))
+        .or_else(|| {
+            app.runs
+                .page
+                .as_ref()
+                .and_then(|p| p.detail.data.as_ref())
+                .map(|d| &d.summary)
+                .filter(|s| s.run_id == run_id)
+        })
+}
+
+impl App {
+    /// Preview an action and open its confirm modal (or explain why not).
+    pub fn request_action(&mut self, action: AppAction, reply: Option<Reply>) -> Update<Msg> {
+        let refusal = match preview(self, &action) {
+            Ok(_) if self.modal.is_some() => Some("another dialog is open; try again".to_owned()),
+            Ok(preview) => {
+                let typed = self
+                    .env
+                    .protected
+                    .then(|| TextField::new(format!("type {} to confirm", self.env_name)));
+                self.modal = Some(Modal::Confirm(Confirm {
+                    action,
+                    title: preview.title,
+                    lines: preview.lines,
+                    typed,
+                    reply,
+                    busy: false,
+                }));
+                return Update::redraw();
+            }
+            Err(reason) => Some(reason),
+        };
+        if let Some(reason) = refusal {
+            if let Some(reply) = reply {
+                let _ = reply.send(Err(reason));
+            } else {
+                self.toast(Tone::Warning, reason);
+            }
+        }
+        Update::redraw()
+    }
+
+    /// The confirm modal's "yes": run the action if the typed name matches.
+    pub fn confirm_action(&mut self) -> Update<Msg> {
+        let env_name = self.env_name.clone();
+        let Some(Modal::Confirm(confirm)) = self.modal.as_mut() else {
+            return Update::none();
+        };
+        if confirm.busy {
+            return Update::none();
+        }
+        if let Some(typed) = &confirm.typed
+            && typed.value().trim() != env_name
+        {
+            self.toast(Tone::Warning, format!("type `{env_name}` to confirm"));
+            return Update::redraw();
+        }
+        let Some(client) = self.client.clone() else {
+            return Update::none();
+        };
+        let Some(Modal::Confirm(confirm)) = self.modal.take() else {
+            return Update::none();
+        };
+        self.toast(Tone::Info, format!("{}…", confirm.title));
+        let instigators = self.automation.list.data.clone().unwrap_or_default();
+        Update::redraw().with_command(crate::tasks::execute(
+            &client,
+            self.graph().cloned(),
+            instigators,
+            confirm.action,
+            confirm.reply,
+        ))
+    }
+
+    /// The confirm modal's "no".
+    pub fn cancel_action(&mut self) -> Update<Msg> {
+        if let Some(Modal::Confirm(confirm)) = self.modal.take()
+            && let Some(reply) = confirm.reply
+        {
+            let _ = reply.send(Err("the user declined".to_owned()));
+        }
+        Update::redraw()
+    }
+
+    /// A write finished.
+    pub fn action_done(
+        &mut self,
+        action: &AppAction,
+        result: &Result<String, String>,
+        reply: Option<Reply>,
+    ) -> Update<Msg> {
+        match result {
+            Ok(message) => self.toast(Tone::Success, capitalize(message)),
+            Err(e) => self.toast(Tone::Error, format!("Failed: {e}")),
+        }
+        if let Some(reply) = reply {
+            let _ = reply.send(
+                result
+                    .as_ref()
+                    .map(|m| serde_json::json!({ "ok": true, "result": m }))
+                    .map_err(Clone::clone),
+            );
+        }
+        // Refresh what the write affects; jump to a launched run.
+        let mut update = Update::redraw();
+        if let Ok(message) = result
+            && let Some(run_id) = message.strip_prefix("run ")
+        {
+            update = update.merge(self.open_target(bdag_assistant_models::Target::Run {
+                run_id: run_id.to_owned(),
+            }));
+        }
+        update = update.merge(match action {
+            AppAction::SetInstigator { .. } => self.reload_instigators(),
+            AppAction::Backfill { .. }
+            | AppAction::RetryBackfill { .. }
+            | AppAction::CancelBackfill { .. } => self.reload_backfills(),
+            AppAction::ReloadLocation { .. } => self.reload_locations(),
+            _ => self.reload_runs(),
+        });
+        update
+    }
+}
+
+fn capitalize(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capitalizes() {
+        assert_eq!(capitalize("run abc"), "Run abc");
+        assert_eq!(capitalize(""), "");
+    }
+}

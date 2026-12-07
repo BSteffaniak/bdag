@@ -28,8 +28,9 @@ impl NameOverrideVerifier {
     ///
     /// * [`rustls::Error::General`] if `name` is not a valid DNS name or IP
     pub fn new(inner: Arc<dyn ServerCertVerifier>, name: &str) -> Result<Self, rustls::Error> {
-        let name = ServerName::try_from(name.to_owned())
-            .map_err(|e| rustls::Error::General(format!("invalid tls_server_name `{name}`: {e}")))?;
+        let name = ServerName::try_from(name.to_owned()).map_err(|e| {
+            rustls::Error::General(format!("invalid tls_server_name `{name}`: {e}"))
+        })?;
         Ok(Self { inner, name })
     }
 }
@@ -90,9 +91,9 @@ pub fn provider() -> Arc<CryptoProvider> {
 ///   name is invalid
 pub fn client_config(server_name: Option<&str>) -> Result<rustls::ClientConfig, rustls::Error> {
     let provider = provider();
-    let platform: Arc<dyn ServerCertVerifier> = Arc::new(
-        rustls_platform_verifier::Verifier::new(Arc::clone(&provider))?,
-    );
+    let platform: Arc<dyn ServerCertVerifier> = Arc::new(rustls_platform_verifier::Verifier::new(
+        Arc::clone(&provider),
+    )?);
     let verifier: Arc<dyn ServerCertVerifier> = match server_name {
         Some(name) => Arc::new(NameOverrideVerifier::new(platform, name)?),
         None => platform,

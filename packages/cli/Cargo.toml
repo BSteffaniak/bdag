@@ -11,21 +11,31 @@ repository.workspace = true
 version.workspace    = true
 
 [dependencies]
-anyhow             = { workspace = true }
-bdag_client        = { workspace = true }
-bdag_config        = { workspace = true }
-bdag_graph         = { workspace = true }
-clap               = { workspace = true }
-log                = { workspace = true }
-pretty_env_logger  = { workspace = true }
-serde_json         = { workspace = true }
-time               = { workspace = true }
-tokio              = { workspace = true, features = ["macros", "net", "rt-multi-thread", "time"] }
+anyhow = { workspace = true }
+bdag_app = { workspace = true }
+bdag_client = { workspace = true }
+bdag_config = { workspace = true }
+bdag_graph = { workspace = true }
+clap = { workspace = true }
+log = { workspace = true }
+pretty_env_logger = { workspace = true }
+serde_json = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true, features = [
+    "macros",
+    "net",
+    "rt-multi-thread",
+    "time",
+] }
 
 [features]
-default = []
+default = ["assistant"]
+
+# The docked Bcode assistant.
+assistant = ["bdag_app/assistant"]
 
 fail-on-warnings = [
+    "bdag_app/fail-on-warnings",
     "bdag_client/fail-on-warnings",
     "bdag_config/fail-on-warnings",
     "bdag_graph/fail-on-warnings",

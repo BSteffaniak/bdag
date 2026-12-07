@@ -70,7 +70,10 @@ impl AssetGraph {
         let mut grouped: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
         for (i, node) in nodes.iter().enumerate() {
             grouped
-                .entry((node.repository.location.name.clone(), node.group_name.clone()))
+                .entry((
+                    node.repository.location.name.clone(),
+                    node.group_name.clone(),
+                ))
                 .or_default()
                 .push(i);
         }
@@ -177,7 +180,11 @@ impl AssetGraph {
 
     /// Evaluate a selection; returns matching indices in key order.
     #[must_use]
-    pub fn select(&self, selection: &Selection, status: &dyn Fn(&AssetKey) -> AssetStatus) -> Vec<usize> {
+    pub fn select(
+        &self,
+        selection: &Selection,
+        status: &dyn Fn(&AssetKey) -> AssetStatus,
+    ) -> Vec<usize> {
         if selection.is_empty() {
             return (0..self.nodes.len()).collect();
         }
@@ -222,7 +229,9 @@ impl AssetGraph {
             }
         }
         if term.negated {
-            (0..self.nodes.len()).filter(|i| !base.contains(i)).collect()
+            (0..self.nodes.len())
+                .filter(|i| !base.contains(i))
+                .collect()
         } else {
             base
         }
@@ -651,12 +660,18 @@ mod tests {
             keys(&graph(), "group:sales location:ingest_eu"),
             vec!["bronze/eu/orders", "silver/eu/orders"]
         );
-        assert_eq!(keys(&graph(), "kind:postgres -us"), vec!["silver/eu/orders"]);
+        assert_eq!(
+            keys(&graph(), "kind:postgres -us"),
+            vec!["silver/eu/orders"]
+        );
         assert_eq!(
             keys(&graph(), "group:billing or group:us_*"),
             vec!["silver/eu/invoices", "silver/us/orders"]
         );
-        assert_eq!(keys(&graph(), "partitioned not orders"), vec!["silver/eu/invoices"]);
+        assert_eq!(
+            keys(&graph(), "partitioned not orders"),
+            vec!["silver/eu/invoices"]
+        );
     }
 
     #[test]
@@ -707,10 +722,7 @@ mod tests {
     #[test]
     fn groups_index() {
         let g = graph();
-        assert_eq!(
-            g.locations(),
-            vec!["analytics", "ingest_eu", "ingest_us"]
-        );
+        assert_eq!(g.locations(), vec!["analytics", "ingest_eu", "ingest_us"]);
         assert_eq!(g.groups().len(), 4);
     }
 

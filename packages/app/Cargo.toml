@@ -1,6 +1,6 @@
 [package]
 authors.workspace    = true
-categories           = ["command-line-utilities"]
+categories           = ["command-line-utilities", "command-line-interface"]
 description          = "The bdag full-screen terminal UI for Dagster, built on bmux"
 edition.workspace    = true
 keywords             = ["dagster", "tui", "bmux"]
@@ -10,7 +10,42 @@ readme.workspace     = true
 repository.workspace = true
 version.workspace    = true
 
+[dependencies]
+bdag_assistant        = { workspace = true, optional = true }
+bdag_assistant_models = { workspace = true }
+bdag_client           = { workspace = true }
+bdag_config           = { workspace = true }
+bdag_graph            = { workspace = true }
+bdag_theme            = { workspace = true }
+bmux_clipboard        = { workspace = true }
+bmux_keyboard         = { workspace = true }
+bmux_tui              = { workspace = true, features = ["terminal-io"] }
+bmux_tui_components   = { workspace = true, features = ["uniform-list"] }
+bmux_tui_runtime      = { workspace = true, features = ["terminal-io"] }
+log                   = { workspace = true }
+serde_json            = { workspace = true }
+thiserror             = { workspace = true }
+tokio                 = { workspace = true, features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
 [features]
 default = []
 
-fail-on-warnings = []
+# The docked assistant (Bcode conversations, embedded or installed).
+assistant = ["dep:bdag_assistant"]
+
+fail-on-warnings = [
+    "bdag_assistant?/fail-on-warnings",
+    "bdag_assistant_models/fail-on-warnings",
+    "bdag_client/fail-on-warnings",
+    "bdag_config/fail-on-warnings",
+    "bdag_graph/fail-on-warnings",
+    "bdag_theme/fail-on-warnings",
+    "bmux_clipboard/fail-on-warnings",
+    "bmux_keyboard/fail-on-warnings",
+    "bmux_tui/fail-on-warnings",
+    "bmux_tui_components/fail-on-warnings",
+    "bmux_tui_runtime/fail-on-warnings",
+]

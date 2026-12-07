@@ -1,0 +1,343 @@
+//! Background work as runtime commands.
+//!
+//! The UI never awaits the network: each request is a [`Command`] whose
+//! future reports back with a [`Msg`]. Keyed `replace` commands cancel stale
+//! work (details for a row the user already scrolled past).
+
+use std::future::Future;
+use std::sync::{Arc, OnceLock};
+
+use bdag_assistant_models::AppAction;
+use bdag_client::models::AssetKey;
+use bdag_client::{Client, PartitionSelection, ReexecuteStrategy, RunsFilter};
+use bdag_graph::AssetGraph;
+use bmux_tui_runtime::{Command, CommandKey};
+
+use crate::msg::{Msg, Reply};
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+/// The Tokio runtime the HTTP client and Bcode bridge need. bmux polls
+/// commands on switchy's executor, which has no Tokio reactor, so network
+/// futures are spawned here and awaited from the command.
+static TOKIO: OnceLock<tokio::runtime::Handle> = OnceLock::new();
+
+/// Remember the current Tokio runtime (call from inside it).
+pub fn capture_tokio() {
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        let _ = TOKIO.set(handle);
+    }
+}
+
+/// Run `future` on the captured Tokio runtime (inline when none, as in tests).
+pub fn on_tokio<F>(future: F) -> impl Future<Output = Option<F::Output>> + Send
+where
+    F: Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    let handle = TOKIO.get().cloned();
+    async move {
+        match handle {
+            Some(handle) => handle.spawn(future).await.ok(),
+            None => Some(future.await),
+        }
+    }
+}
+
+/// Server version.
+pub fn version(client: &Client) -> Command<Msg> {
+    let client = client.clone();
+    Command::replace(CommandKey::new("version"), async move {
+        on_tokio(async move { Some(Msg::Version(client.version().await.map_err(err))) })
+            .await
+            .flatten()
+    })
+}
+
+/// Code locations.
+pub fn locations(client: &Client) -> Command<Msg> {
+    let client = client.clone();
+    Command::replace(CommandKey::new("locations"), async move {
+        on_tokio(async move { Some(Msg::Locations(client.locations().await.map_err(err))) })
+            .await
+            .flatten()
+    })
+}
+
+/// The asset graph.
+pub fn graph(client: &Client) -> Command<Msg> {
+    let client = client.clone();
+    Command::replace(CommandKey::new("graph"), async move {
+        on_tokio(async move { Some(Msg::Graph(client.asset_graph().await.map_err(err))) })
+            .await
+            .flatten()
+    })
+}
+
+/// Latest status for `keys`.
+pub fn latest(client: &Client, keys: Vec<AssetKey>) -> Command<Msg> {
+    let client = client.clone();
+    Command::queue_latest(CommandKey::new("latest"), async move {
+        on_tokio(async move {
+            let mut all = Vec::new();
+            for chunk in keys.chunks(150) {
+                match client.assets_latest(chunk).await {
+                    Ok(infos) => all.extend(infos),
+                    Err(e) => return Some(Msg::Latest(keys, Err(err(e)))),
+                }
+            }
+            Some(Msg::Latest(keys, Ok(all)))
+        })
+        .await
+        .flatten()
+    })
+}
+
+/// One asset's stats and events.
+pub fn asset_detail(client: &Client, key: AssetKey) -> Command<Msg> {
+    let client = client.clone();
+    Command::replace(CommandKey::new("asset-detail"), async move {
+        on_tokio(async move {
+            let result = client.asset_detail(&key, 25).await.map_err(err);
+            Some(Msg::AssetDetail(key, result))
+        })
+        .await
+        .flatten()
+    })
+}
+
+/// One asset's partitions.
+pub fn asset_partitions(client: &Client, key: AssetKey) -> Command<Msg> {
+    let client = client.clone();
+    Command::replace(CommandKey::new("asset-partitions"), async move {
+        on_tokio(async move {
+            let result = client.asset_partitions(&key).await.map_err(err);
+            Some(Msg::AssetPartitions(key, result))
+        })
+        .await
+        .flatten()
+    })
+}
+
+/// The runs list.
+pub fn runs(client: &Client, filter: RunsFilter) -> Command<Msg> {
+    let client = client.clone();
+    Command::replace(CommandKey::new("runs"), async move {
+        on_tokio(async move {
+            Some(Msg::Runs(
+                client.runs(&filter, None, 200).await.map_err(err),
+            ))
+        })
+        .await
+        .flatten()
+    })
+}
+
+/// A run's detail.
+pub fn run_detail(client: &Client, run_id: String, key: &str) -> Command<Msg> {
+    let client = client.clone();
+    Command::replace(CommandKey::new(key.to_owned()), async move {
+        on_tokio(async move {
+            let result = client.run_detail(&run_id).await.map_err(err);
+            Some(Msg::RunDetail(run_id, result))
+        })
+        .await
+        .flatten()
+    })
+}
+
+/// The next page of a run's log.
+pub fn run_logs(client: &Client, run_id: String, cursor: Option<String>) -> Command<Msg> {
+    let client = client.clone();
+    Command::start_if_idle(CommandKey::new("run-logs"), async move {
+        on_tokio(async move {
+            let result = client
+                .run_logs(&run_id, cursor.as_deref(), 2000)
+                .await
+                .map_err(err);
+            Some(Msg::RunLogs(run_id, result))
+        })
+        .await
+        .flatten()
+    })
+}
+
+/// Captured stdout/stderr for a step.
+pub fn compute(client: &Client, run_id: String, step: String, file_key: String) -> Command<Msg> {
+    let client = client.clone();
+    Command::replace(CommandKey::new("compute"), async move {
+        on_tokio(async move {
+            let result = client.captured_logs(&run_id, &file_key).await.map_err(err);
+            Some(Msg::Compute(run_id, step, result))
+        })
+        .await
+        .flatten()
+    })
+}
+
+/// Sensors and schedules.
+pub fn instigators(client: &Client) -> Command<Msg> {
+    let client = client.clone();
+    Command::replace(CommandKey::new("instigators"), async move {
+        on_tokio(async move { Some(Msg::Instigators(client.instigators(5).await.map_err(err))) })
+            .await
+            .flatten()
+    })
+}
+
+/// More ticks for one instigator.
+pub fn ticks(
+    client: &Client,
+    address: bdag_client::models::RepoAddress,
+    name: String,
+) -> Command<Msg> {
+    let client = client.clone();
+    Command::replace(CommandKey::new("ticks"), async move {
+        on_tokio(async move {
+            let key = format!("{}/{name}", address.location);
+            let result = client
+                .instigator_ticks(&address, &name, 50)
+                .await
+                .map_err(err);
+            Some(Msg::Ticks(key, result))
+        })
+        .await
+        .flatten()
+    })
+}
+
+/// Backfills.
+pub fn backfills(client: &Client) -> Command<Msg> {
+    let client = client.clone();
+    Command::replace(CommandKey::new("backfills"), async move {
+        on_tokio(async move {
+            Some(Msg::Backfills(
+                client.backfills(None, 100).await.map_err(err),
+            ))
+        })
+        .await
+        .flatten()
+    })
+}
+
+/// Tags every write from bdag carries, so runs are traceable.
+fn tags(source: &str) -> Vec<(String, String)> {
+    let user = std::env::var("USER").unwrap_or_else(|_| "unknown".to_owned());
+    vec![
+        ("bdag/launched_by".to_owned(), user),
+        ("bdag/source".to_owned(), source.to_owned()),
+    ]
+}
+
+/// Run a confirmed write.
+pub fn execute(
+    client: &Client,
+    graph: Option<Arc<AssetGraph>>,
+    instigators: Vec<bdag_client::models::Instigator>,
+    action: AppAction,
+    reply: Option<Reply>,
+) -> Command<Msg> {
+    let client = client.clone();
+    let source = if reply.is_some() { "assistant" } else { "tui" };
+    Command::concurrent(async move {
+        on_tokio(async move {
+            let result = run_action(&client, graph.as_deref(), &instigators, &action, source).await;
+            Some(Msg::ActionDone {
+                action,
+                result,
+                reply,
+            })
+        })
+        .await
+        .flatten()
+    })
+}
+
+async fn run_action(
+    client: &Client,
+    graph: Option<&AssetGraph>,
+    instigators: &[bdag_client::models::Instigator],
+    action: &AppAction,
+    source: &str,
+) -> Result<String, String> {
+    let tags = tags(source);
+    match action {
+        AppAction::Materialize { assets, partition } => {
+            let graph = graph.ok_or("the asset graph is not loaded")?;
+            let nodes = assets
+                .iter()
+                .map(|k| {
+                    graph
+                        .get(&AssetKey::parse(k))
+                        .cloned()
+                        .ok_or_else(|| format!("unknown asset {k}"))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            client
+                .materialize(&nodes, partition.as_deref(), &tags)
+                .await
+                .map(|id| format!("run {id}"))
+                .map_err(err)
+        }
+        AppAction::Backfill { assets, partitions } => {
+            let keys: Vec<AssetKey> = assets.iter().map(|k| AssetKey::parse(k)).collect();
+            let selection = if partitions.is_empty() {
+                PartitionSelection::All
+            } else {
+                PartitionSelection::Keys(partitions.clone())
+            };
+            client
+                .launch_backfill(&keys, &selection, None, &tags)
+                .await
+                .map(|id| format!("backfill {id}"))
+                .map_err(err)
+        }
+        AppAction::Reexecute { run_id, all_steps } => {
+            let strategy = if *all_steps {
+                ReexecuteStrategy::AllSteps
+            } else {
+                ReexecuteStrategy::FromFailure
+            };
+            client
+                .reexecute(run_id, strategy)
+                .await
+                .map(|id| format!("run {id}"))
+                .map_err(err)
+        }
+        AppAction::Terminate { run_id } => client
+            .terminate(run_id, false)
+            .await
+            .map(|()| format!("terminating {run_id}"))
+            .map_err(err),
+        AppAction::RetryBackfill { id } => client
+            .reexecute_backfill(id)
+            .await
+            .map(|new| format!("backfill {new}"))
+            .map_err(err),
+        AppAction::CancelBackfill { id } => client
+            .cancel_backfill(id)
+            .await
+            .map(|()| format!("canceling backfill {id}"))
+            .map_err(err),
+        AppAction::SetInstigator {
+            name,
+            location,
+            running,
+        } => {
+            let instigator =
+                crate::actions::find_instigator(instigators, name, location.as_deref())?;
+            client
+                .set_instigator(instigator, *running)
+                .await
+                .map(|()| format!("{} {name}", if *running { "started" } else { "stopped" }))
+                .map_err(err)
+        }
+        AppAction::ReloadLocation { name } => client
+            .reload_location(name)
+            .await
+            .map(|()| format!("reloading {name}"))
+            .map_err(err),
+    }
+}

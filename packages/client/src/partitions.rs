@@ -12,14 +12,12 @@ use bdag_client_models::{PartitionState, PartitionStatus};
 use serde_json::Value;
 
 fn strings(value: &Value) -> Vec<String> {
-    value
-        .as_array()
-        .map_or_default(|items| {
-            items
-                .iter()
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect()
-        })
+    value.as_array().map_or_default(|items| {
+        items
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect()
+    })
 }
 
 fn range_state(status: &Value) -> PartitionState {
@@ -80,21 +78,21 @@ fn one_dimension(keys: &[String], statuses: &Value) -> BTreeMap<String, Partitio
 /// `assetPartitionStatuses`.
 #[must_use]
 pub fn resolve_partition_statuses(dimensions: &Value, statuses: &Value) -> Vec<PartitionStatus> {
-    let dims: Vec<(String, Vec<String>)> = dimensions
-        .as_array()
-        .map_or_default(|dims| {
-            dims.iter()
-                .map(|d| {
-                    (
-                        d["name"].as_str().unwrap_or_default().to_owned(),
-                        strings(&d["partitionKeys"]),
-                    )
-                })
-                .collect()
-        });
+    let dims: Vec<(String, Vec<String>)> = dimensions.as_array().map_or_default(|dims| {
+        dims.iter()
+            .map(|d| {
+                (
+                    d["name"].as_str().unwrap_or_default().to_owned(),
+                    strings(&d["partitionKeys"]),
+                )
+            })
+            .collect()
+    });
 
     if statuses["__typename"] == "MultiPartitionStatuses" && dims.len() == 2 {
-        let primary_name = statuses["primaryDimensionName"].as_str().unwrap_or_default();
+        let primary_name = statuses["primaryDimensionName"]
+            .as_str()
+            .unwrap_or_default();
         let (primary, secondary) = if dims[1].0 == primary_name {
             (&dims[1], &dims[0])
         } else {
@@ -152,28 +150,28 @@ pub fn resolve_partition_statuses(dimensions: &Value, statuses: &Value) -> Vec<P
         return out;
     }
 
-    let keys: Vec<String> = dims.first().map_or_else(|| {
-        // No dimension info: fall back to whatever keys the status lists.
-        let mut all: Vec<String> = [
-            "materializedPartitions",
-            "failedPartitions",
-            "materializingPartitions",
-            "unmaterializedPartitions",
-        ]
-        .iter()
-        .flat_map(|f| strings(&statuses[*f]))
-        .collect();
-        all.sort();
-        all.dedup();
-        all
-    }, |d| d.1.clone());
+    let keys: Vec<String> = dims.first().map_or_else(
+        || {
+            // No dimension info: fall back to whatever keys the status lists.
+            let mut all: Vec<String> = [
+                "materializedPartitions",
+                "failedPartitions",
+                "materializingPartitions",
+                "unmaterializedPartitions",
+            ]
+            .iter()
+            .flat_map(|f| strings(&statuses[*f]))
+            .collect();
+            all.sort();
+            all.dedup();
+            all
+        },
+        |d| d.1.clone(),
+    );
     let states = one_dimension(&keys, statuses);
     keys.into_iter()
         .map(|key| PartitionStatus {
-            state: states
-                .get(&key)
-                .copied()
-                .unwrap_or(PartitionState::Missing),
+            state: states.get(&key).copied().unwrap_or(PartitionState::Missing),
             key,
         })
         .collect()

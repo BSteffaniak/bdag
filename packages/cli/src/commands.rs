@@ -129,8 +129,13 @@ async fn doctor(ctx: &Ctx) -> Result<()> {
             eprintln!("{} dns        {host} → {}", mark(true), addrs.join(", "));
         }
         Err(e) => {
-            let hint = if !host.contains('.') || host.ends_with(".internal") || host.ends_with(".local") {
-                format!("\n  {DIM}private names usually resolve only on their network: is your VPN connected?{RESET}")
+            let hint = if !host.contains('.')
+                || host.ends_with(".internal")
+                || host.ends_with(".local")
+            {
+                format!(
+                    "\n  {DIM}private names usually resolve only on their network: is your VPN connected?{RESET}"
+                )
             } else {
                 String::new()
             };
@@ -353,9 +358,9 @@ async fn runs(
         ..RunsFilter::default()
     };
     for s in status {
-        filter.statuses.push(
-            RunStatus::parse(s).with_context(|| format!("unknown run status `{s}`"))?,
-        );
+        filter
+            .statuses
+            .push(RunStatus::parse(s).with_context(|| format!("unknown run status `{s}`"))?);
     }
     for tag in tags {
         let (k, v) = tag.split_once('=').context("--tag must be key=value")?;
@@ -461,7 +466,10 @@ async fn logs(ctx: &Ctx, reference: &str, errors: bool, follow: bool) -> Result<
             eprintln!("{}{}{RESET}", status_color(status), status.label());
             break;
         }
-        tokio::time::sleep(Duration::from_secs(ctx.loaded.config.ui.log_poll_secs.max(1))).await;
+        tokio::time::sleep(Duration::from_secs(
+            ctx.loaded.config.ui.log_poll_secs.max(1),
+        ))
+        .await;
     }
     Ok(())
 }

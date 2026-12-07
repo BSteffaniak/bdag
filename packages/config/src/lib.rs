@@ -165,8 +165,8 @@ pub fn load() -> Result<Loaded, ConfigError> {
 ///
 /// * [`ConfigError`] as for [`load`]
 pub fn load_from(user: Option<&Path>, project: Option<&Path>) -> Result<Loaded, ConfigError> {
-    let mut merged = Value::try_from(Config::default())
-        .map_err(|e| ConfigError::Invalid(e.to_string()))?;
+    let mut merged =
+        Value::try_from(Config::default()).map_err(|e| ConfigError::Invalid(e.to_string()))?;
     let mut sources = Vec::new();
     let mut warnings = Vec::new();
 
@@ -245,7 +245,9 @@ fn merge(base: &mut Value, overlay: Value) {
 
 fn validate(config: &Config) -> Result<(), ConfigError> {
     if config.env.is_empty() {
-        return Err(ConfigError::Invalid("no environments configured".to_owned()));
+        return Err(ConfigError::Invalid(
+            "no environments configured".to_owned(),
+        ));
     }
     for (name, env) in &config.env {
         let url = env.url.trim();

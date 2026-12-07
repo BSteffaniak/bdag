@@ -1,0 +1,323 @@
+//! Write tools. Each asks the app to preview the [`AppAction`] (refusing
+//! with a reason when it does not apply), then to perform it, which shows
+//! bdag's confirmation dialog: the same path as the UI's own keys. The
+//! assistant never calls a Dagster mutation itself.
+
+use bdag_assistant_models::{AppAction, HostQuery};
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::{ToolEnv, ToolError, ToolSpec, run, schema, tool_error};
+
+pub(super) const SPECS: [ToolSpec; 8] = [
+    ToolSpec {
+        name: "materialize",
+        description: "Materialize assets (one partition, or none for unpartitioned assets) \
+                      after the user confirms in bdag. Assets must share a code location.",
+        read_only: false,
+        schema: schema::<MaterializeInput>,
+    },
+    ToolSpec {
+        name: "launch_backfill",
+        description: "Launch a backfill of assets over partitions after the user confirms in \
+                      bdag. Give `partitions`, or set `all_partitions` to backfill every one.",
+        read_only: false,
+        schema: schema::<BackfillInput>,
+    },
+    ToolSpec {
+        name: "reexecute_run",
+        description: "Re-execute a run (from failure by default, or all steps) after the user \
+                      confirms in bdag.",
+        read_only: false,
+        schema: schema::<ReexecuteInput>,
+    },
+    ToolSpec {
+        name: "terminate_run",
+        description: "Terminate a queued or running run after the user confirms in bdag.",
+        read_only: false,
+        schema: schema::<RunIdInput>,
+    },
+    ToolSpec {
+        name: "retry_backfill",
+        description: "Re-run a backfill's failed partitions after the user confirms in bdag.",
+        read_only: false,
+        schema: schema::<BackfillIdInput>,
+    },
+    ToolSpec {
+        name: "cancel_backfill",
+        description: "Cancel a backfill after the user confirms in bdag.",
+        read_only: false,
+        schema: schema::<BackfillIdInput>,
+    },
+    ToolSpec {
+        name: "set_instigator",
+        description: "Start or stop a sensor or schedule after the user confirms in bdag.",
+        read_only: false,
+        schema: schema::<SetInstigatorInput>,
+    },
+    ToolSpec {
+        name: "reload_location",
+        description: "Reload a code location after the user confirms in bdag.",
+        read_only: false,
+        schema: schema::<LocationNameInput>,
+    },
+];
+
+pub(super) async fn call(
+    env: &ToolEnv,
+    name: &str,
+    arguments: Value,
+) -> Option<Result<Value, ToolError>> {
+    let action = |action: Result<AppAction, ToolError>| async move { perform(env, action?).await };
+    Some(match name {
+        "materialize" => {
+            run(arguments, |input: MaterializeInput| {
+                action(Ok(AppAction::Materialize {
+                    assets: input.assets,
+                    partition: input.partition,
+                }))
+            })
+            .await
+        }
+        "launch_backfill" => {
+            run(arguments, |input: BackfillInput| {
+                let partitions = input.partitions.unwrap_or_default();
+                let checked = if partitions.is_empty() && !input.all_partitions.unwrap_or(false) {
+                    Err(tool_error(
+                        "INVALID_ARGUMENTS",
+                        "give `partitions`, or set `all_partitions` to true to backfill every \
+                         partition",
+                    ))
+                } else {
+                    Ok(AppAction::Backfill {
+                        assets: input.assets,
+                        partitions,
+                    })
+                };
+                action(checked)
+            })
+            .await
+        }
+        "reexecute_run" => {
+            run(arguments, |input: ReexecuteInput| {
+                action(Ok(AppAction::Reexecute {
+                    run_id: input.run_id,
+                    all_steps: input.all_steps.unwrap_or(false),
+                }))
+            })
+            .await
+        }
+        "terminate_run" => {
+            run(arguments, |input: RunIdInput| {
+                action(Ok(AppAction::Terminate {
+                    run_id: input.run_id,
+                }))
+            })
+            .await
+        }
+        "retry_backfill" => {
+            run(arguments, |input: BackfillIdInput| {
+                action(Ok(AppAction::RetryBackfill { id: input.id }))
+            })
+            .await
+        }
+        "cancel_backfill" => {
+            run(arguments, |input: BackfillIdInput| {
+                action(Ok(AppAction::CancelBackfill { id: input.id }))
+            })
+            .await
+        }
+        "set_instigator" => {
+            run(arguments, |input: SetInstigatorInput| {
+                action(Ok(AppAction::SetInstigator {
+                    name: input.name,
+                    location: input.location,
+                    running: input.running,
+                }))
+            })
+            .await
+        }
+        "reload_location" => {
+            run(arguments, |input: LocationNameInput| {
+                action(Ok(AppAction::ReloadLocation { name: input.name }))
+            })
+            .await
+        }
+        _ => return None,
+    })
+}
+
+/// Preview, then perform through the app's confirmation.
+async fn perform(env: &ToolEnv, action: AppAction) -> Result<Value, ToolError> {
+    let environment = env.env();
+    let preview =
+        env.host(HostQuery::Preview(action.clone()))
+            .await
+            .map_err(|error| match error.code.as_str() {
+                "HOST" => tool_error("NOT_APPLICABLE", error.message),
+                _ => error,
+            })?;
+    let result =
+        env.host(HostQuery::Act(action))
+            .await
+            .map_err(|error| match error.code.as_str() {
+                "HOST" => tool_error("DECLINED_OR_FAILED", error.message),
+                _ => error,
+            })?;
+    Ok(json!({
+        "env": environment.name,
+        "protected": environment.profile.protected,
+        "preview": preview,
+        "result": result,
+    }))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct MaterializeInput {
+    /// Asset keys, slash-joined (same code location).
+    assets: Vec<String>,
+    /// One partition key, for partitioned assets.
+    partition: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct BackfillInput {
+    /// Asset keys, slash-joined.
+    assets: Vec<String>,
+    /// Partition keys.
+    partitions: Option<Vec<String>>,
+    /// Backfill every partition (when `partitions` is empty).
+    all_partitions: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct ReexecuteInput {
+    /// Run id.
+    run_id: String,
+    /// Re-run every step instead of only the failed ones.
+    all_steps: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct RunIdInput {
+    /// Run id.
+    run_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct BackfillIdInput {
+    /// Backfill id.
+    id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct SetInstigatorInput {
+    /// Sensor or schedule name.
+    name: String,
+    /// Its code location (when the name is not unique).
+    location: Option<String>,
+    /// Start (true) or stop (false).
+    running: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct LocationNameInput {
+    /// Code location name.
+    name: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use bdag_assistant_models::{AppAction, AssistantEvent, HostQuery};
+
+    use super::super::invoke;
+    use super::super::tests::{completed, env_with, failed, graph_canned};
+
+    /// An app that answers previews with `preview` and acts with `act`,
+    /// recording every query.
+    fn app(
+        mut rx: tokio::sync::mpsc::UnboundedReceiver<AssistantEvent>,
+        preview: Result<&'static str, &'static str>,
+        act: Result<&'static str, &'static str>,
+    ) -> tokio::task::JoinHandle<Vec<HostQuery>> {
+        tokio::spawn(async move {
+            let mut seen = Vec::new();
+            while let Some(AssistantEvent::Host(request)) = rx.recv().await {
+                let answer = match &request.query {
+                    HostQuery::Preview(_) => preview,
+                    _ => act,
+                };
+                seen.push(request.query);
+                let _ = request.reply.send(
+                    answer
+                        .map(|text| serde_json::json!(text))
+                        .map_err(str::to_owned),
+                );
+            }
+            seen
+        })
+    }
+
+    #[tokio::test]
+    async fn writes_preview_then_act_through_the_app() {
+        let (env, rx) = env_with(&graph_canned(), None);
+        let app = app(
+            rx,
+            Ok("Re-execute run abc from failure"),
+            Ok("launched run def"),
+        );
+        let out = completed(invoke(&env, "bdag.reexecute_run", r#"{"run_id": "abc"}"#).await);
+        assert_eq!(out["preview"], "Re-execute run abc from failure");
+        assert_eq!(out["result"], "launched run def");
+        assert_eq!(out["env"], "dev");
+        drop(env);
+        let seen = app.await.unwrap();
+        let action = AppAction::Reexecute {
+            run_id: "abc".to_owned(),
+            all_steps: false,
+        };
+        assert_eq!(
+            seen,
+            [HostQuery::Preview(action.clone()), HostQuery::Act(action)]
+        );
+    }
+
+    #[tokio::test]
+    async fn refused_previews_never_act_and_declines_are_reported() {
+        let (env, rx) = env_with(&graph_canned(), None);
+        let app1 = app(rx, Err("run abc is not failed"), Ok("unused"));
+        let (code, message) =
+            failed(invoke(&env, "bdag.terminate_run", r#"{"run_id": "abc"}"#).await);
+        assert_eq!(code, "NOT_APPLICABLE");
+        assert!(message.contains("not failed"));
+        drop(env);
+        assert_eq!(
+            app1.await.unwrap().len(),
+            1,
+            "no Act after a refused preview"
+        );
+
+        let (env, rx) = env_with(&graph_canned(), None);
+        let app2 = app(rx, Ok("Stop sensor x"), Err("the user declined"));
+        let (code, _) = failed(
+            invoke(
+                &env,
+                "bdag.set_instigator",
+                r#"{"name": "x", "running": false}"#,
+            )
+            .await,
+        );
+        assert_eq!(code, "DECLINED_OR_FAILED");
+        drop(env);
+        app2.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn backfills_need_partitions_or_an_explicit_all() {
+        let (env, _rx) = env_with(&graph_canned(), None);
+        let (code, _) =
+            failed(invoke(&env, "bdag.launch_backfill", r#"{"assets": ["a/b"]}"#).await);
+        assert_eq!(code, "INVALID_ARGUMENTS");
+    }
+}

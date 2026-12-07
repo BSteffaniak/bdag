@@ -63,7 +63,11 @@ pub fn operation_name(document: &str) -> String {
 }
 
 impl Transport for Canned {
-    fn execute(&self, document: String, variables: Value) -> BoxFuture<'_, Result<Value, ClientError>> {
+    fn execute(
+        &self,
+        document: String,
+        variables: Value,
+    ) -> BoxFuture<'_, Result<Value, ClientError>> {
         let name = operation_name(&document);
         self.requests
             .lock()
@@ -75,7 +79,11 @@ impl Transport for Canned {
             .expect("canned responses lock")
             .get(&name)
             .cloned()
-            .unwrap_or_else(|| Err(ClientError::NotFound(format!("no canned response for {name}"))));
+            .unwrap_or_else(|| {
+                Err(ClientError::NotFound(format!(
+                    "no canned response for {name}"
+                )))
+            });
         Box::pin(async move { result })
     }
 }

@@ -1,0 +1,63 @@
+//! Runtime messages: results of background work, ticks, and assistant events.
+
+use bdag_assistant_models::{AppAction, AssistantEvent};
+use bdag_client::AssetDetail;
+use bdag_client::models::{
+    AssetKey, AssetLatestInfo, AssetNode, Backfill, CapturedLogs, Instigator, LocationStatus,
+    LogsPage, PartitionStatus, RunDetail, RunSummary, Tick,
+};
+use tokio::sync::oneshot;
+
+/// The assistant's reply channel for a write it requested.
+pub type Reply = oneshot::Sender<Result<serde_json::Value, String>>;
+
+/// A message delivered to the program.
+#[derive(Debug)]
+pub enum Msg {
+    /// Kick off initial loads.
+    Start,
+    /// Animation / housekeeping tick.
+    Tick,
+    /// Terminal input failed.
+    InputError(std::io::Error),
+    /// The server version.
+    Version(Result<String, String>),
+    /// Code locations.
+    Locations(Result<Vec<LocationStatus>, String>),
+    /// The asset graph.
+    Graph(Result<Vec<AssetNode>, String>),
+    /// Latest status for some assets.
+    Latest(Vec<AssetKey>, Result<Vec<AssetLatestInfo>, String>),
+    /// One asset's stats and events.
+    AssetDetail(AssetKey, Result<AssetDetail, String>),
+    /// One asset's partitions.
+    AssetPartitions(AssetKey, Result<Vec<PartitionStatus>, String>),
+    /// The runs list.
+    Runs(Result<Vec<RunSummary>, String>),
+    /// A run's detail (preview or page).
+    RunDetail(String, Result<RunDetail, String>),
+    /// A page of a run's log.
+    RunLogs(String, Result<LogsPage, String>),
+    /// Captured output for (run, step).
+    Compute(String, String, Result<CapturedLogs, String>),
+    /// Sensors and schedules.
+    Instigators(Result<Vec<Instigator>, String>),
+    /// More ticks for one instigator (`location/name`).
+    Ticks(String, Result<Vec<Tick>, String>),
+    /// Backfills.
+    Backfills(Result<Vec<Backfill>, String>),
+    /// A write finished: `Ok(id or message)`.
+    ActionDone {
+        /// What ran.
+        action: AppAction,
+        /// Outcome.
+        result: Result<String, String>,
+        /// The assistant, if it asked.
+        reply: Option<Reply>,
+    },
+    /// Something from the assistant.
+    Assistant(AssistantEvent),
+    /// Attaching to Bcode finished.
+    #[cfg(feature = "assistant")]
+    AssistantAttached(Result<bdag_assistant::Assistant, String>),
+}

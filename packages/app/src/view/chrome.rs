@@ -1,0 +1,419 @@
+//! Header, tabs, status bar, key hints, and toasts.
+
+use bdag_assistant_models::Screen;
+use bdag_theme::{Tone, color};
+use bmux_tui::geometry::Rect;
+use bmux_tui::paint::PaintCx;
+use bmux_tui::style::{Modifier, Style};
+use bmux_tui::text::{Line, Span};
+
+use crate::state::{App, AssetTab, Focus, RunPane, TABS, tab_icon, tab_label};
+use crate::ui;
+
+#[allow(clippy::too_many_lines)] // one top-to-bottom layout reads best in one place
+pub fn header(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+    let theme = app.theme;
+    let raised = color(theme.raised);
+    let top = ui::row(area, 0);
+    ui::fill(cx, top, theme.raised());
+
+    let mark = theme.gradient_text(
+        " ◆ bdag ",
+        Style::new().bg(raised).add_modifier(Modifier::BOLD),
+    );
+    ui::put(cx, top.x, top.y, top.width, &mark);
+    let mut x = top.x + ui::line_width(&mark);
+
+    // Env badge: red for protected envs.
+    let tone = if app.env.protected {
+        Tone::Error
+    } else if app.env_name == "local" {
+        Tone::Special
+    } else {
+        Tone::Info
+    };
+    let mut badge = format!(" {} ", app.env_name.to_uppercase());
+    if app.read_only() {
+        badge.push_str("· READ-ONLY ");
+    }
+    let badge_line = Line::from_spans(vec![ui::badge(badge.trim(), theme.badge(tone))]);
+    ui::put(
+        cx,
+        x + 1,
+        top.y,
+        top.width.saturating_sub(x + 1),
+        &badge_line,
+    );
+    x += ui::line_width(&badge_line) + 2;
+
+    let mut right: Vec<Span> = Vec::new();
+    if app.busy() {
+        right.push(Span::styled(
+            format!("{} ", ui::spinner(app.tick)),
+            theme.accent().bg(raised),
+        ));
+    }
+    let active = app.active_runs();
+    if active > 0 {
+        right.push(Span::styled(
+            format!("● {active} active  "),
+            theme.tone_text(Tone::Info).bg(raised),
+        ));
+    }
+    if let Some(locations) = &app.locations.data {
+        let failed = locations.iter().filter(|l| l.error.is_some()).count();
+        let loading = locations.iter().filter(|l| l.loading).count();
+        let (text, tone) = if failed > 0 {
+            (format!("⌂ {failed} failed  "), Tone::Error)
+        } else if loading > 0 {
+            (format!("⌂ {loading} reloading  "), Tone::Warning)
+        } else {
+            (format!("⌂ {} ok  ", locations.len()), Tone::Success)
+        };
+        right.push(Span::styled(text, theme.tone_text(tone).bg(raised)));
+    }
+    match (&app.version.data, &app.version.error) {
+        (Some(v), _) => right.push(Span::styled(
+            format!("dagster {v}  "),
+            theme.muted().bg(raised),
+        )),
+        (None, Some(_)) => right.push(Span::styled(
+            "✗ unreachable  ",
+            theme.tone_text(Tone::Error).bg(raised),
+        )),
+        _ => {}
+    }
+    let host = app
+        .env
+        .url
+        .split("://")
+        .nth(1)
+        .and_then(|r| r.split('/').next())
+        .unwrap_or_default()
+        .to_owned();
+    right.push(Span::styled(format!("{host} "), theme.muted().bg(raised)));
+    if !matches!(app.assistant.status, crate::assistant::Status::Off(_)) {
+        right.push(Span::styled(
+            if app.assistant.open {
+                " ✦ ask "
+            } else {
+                " ✦ ask ^K "
+            },
+            theme.key(),
+        ));
+    }
+    let right = Line::from_spans(right);
+    let rw = ui::line_width(&right);
+    if rw + x < top.right() {
+        ui::put(cx, top.right() - rw, top.y, rw, &right);
+    }
+
+    // Tabs.
+    let tabs_row = ui::row(area, 1);
+    let rule_row = ui::row(area, 2);
+    ui::fill(cx, tabs_row, theme.base());
+    ui::put_str(
+        cx,
+        rule_row.x,
+        rule_row.y,
+        rule_row.width,
+        &"─".repeat(usize::from(rule_row.width)),
+        theme.border(),
+    );
+    let mut x = tabs_row.x + 1;
+    for (i, tab) in TABS.iter().enumerate() {
+        let count = match tab {
+            Screen::Assets => app.graph().map(|g| {
+                if app.assets.visible.len() == g.len() {
+                    g.len().to_string()
+                } else {
+                    format!("{}/{}", app.assets.visible.len(), g.len())
+                }
+            }),
+            Screen::Runs => (active > 0).then(|| active.to_string()),
+            Screen::Automation => app.automation.list.data.as_ref().map(|all| {
+                all.iter()
+                    .filter(|i| i.status == bdag_client::models::InstigationStatus::Running)
+                    .count()
+                    .to_string()
+            }),
+            Screen::Backfills => app.backfills.list.data.as_ref().and_then(|all| {
+                let n = all.iter().filter(|b| b.status.is_active()).count();
+                (n > 0).then(|| n.to_string())
+            }),
+            Screen::Locations => None,
+        };
+        let is_active = *tab == app.tab;
+        let label = format!(" {} {} ", tab_icon(*tab), tab_label(*tab));
+        let mut spans = vec![Span::styled(
+            format!("{}", i + 1),
+            if is_active {
+                theme.accent()
+            } else {
+                theme.muted()
+            }
+            .add_modifier(Modifier::DIM),
+        )];
+        if is_active {
+            spans.extend(
+                theme
+                    .gradient_text(&label, Style::new().add_modifier(Modifier::BOLD))
+                    .spans
+                    .iter()
+                    .cloned(),
+            );
+        } else {
+            spans.push(Span::styled(label, theme.muted()));
+        }
+        if let Some(count) = &count {
+            spans.push(Span::styled(
+                format!("{count} "),
+                if is_active {
+                    theme.badge(Tone::Info)
+                } else {
+                    theme.muted().add_modifier(Modifier::BOLD)
+                },
+            ));
+        }
+        let line = Line::from_spans(spans);
+        let w = ui::line_width(&line);
+        if x + w >= tabs_row.right() {
+            break;
+        }
+        ui::put(cx, x, tabs_row.y, w, &line);
+        if is_active {
+            for j in 0..w {
+                ui::put_str(
+                    cx,
+                    x + j,
+                    rule_row.y,
+                    1,
+                    "━",
+                    Style::new().fg(theme.gradient_at(u64::from(j), u64::from(w))),
+                );
+            }
+        }
+        x += w + 2;
+    }
+}
+
+pub fn status(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+    let theme = app.theme;
+    let raised = color(theme.raised);
+    ui::fill(cx, area, theme.raised());
+    let (field, editing) = match app.tab {
+        Screen::Assets => (Some(&app.assets.filter), app.assets.filter_editing),
+        Screen::Runs => app
+            .runs
+            .page
+            .as_ref()
+            .map_or((Some(&app.runs.filter), app.runs.filter_editing), |page| {
+                (Some(&page.search), page.search_editing)
+            }),
+        Screen::Automation => (Some(&app.automation.filter), app.automation.filter_editing),
+        _ => (None, false),
+    };
+    let left = match field {
+        Some(field) if editing || !field.is_empty() => {
+            let value = field.value();
+            let shown = if value.is_empty() && editing {
+                Span::styled(format!(" {}", field.placeholder), theme.muted().bg(raised))
+            } else {
+                Span::styled(format!(" {value}"), theme.text().bg(raised))
+            };
+            Line::from_spans(vec![
+                Span::styled(" / ", theme.key()),
+                shown,
+                Span::styled(
+                    if editing { "▏" } else { "" }.to_owned(),
+                    theme.accent().bg(raised),
+                ),
+            ])
+        }
+        _ => Line::from_spans(vec![Span::styled(
+            app.current_target()
+                .map_or_default(|t| format!(" {}", crate::assistant::describe(&t))),
+            theme.muted().bg(raised),
+        )]),
+    };
+    ui::put(cx, area.x, area.y, area.width, &left);
+
+    let mut right = Vec::new();
+    if !app.back.is_empty() {
+        right.push(Span::styled(
+            format!("[ back ({})  ", app.back.len()),
+            theme.muted().bg(raised),
+        ));
+    }
+    right.push(Span::styled(
+        format!("theme {} ", theme.name),
+        theme.muted().bg(raised).add_modifier(Modifier::DIM),
+    ));
+    let right = Line::from_spans(right);
+    let rw = ui::line_width(&right);
+    if rw + ui::line_width(&left) + 2 < area.width {
+        ui::put(cx, area.right() - rw, area.y, rw, &right);
+    }
+}
+
+#[allow(clippy::too_many_lines)] // the hint table for every screen
+pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+    let theme = app.theme;
+    let bg = color(theme.bg);
+    let hints: Vec<(&str, &str)> = if app.modal.is_some() {
+        vec![("esc", "close")]
+    } else if app.focus == Focus::Assistant && app.assistant.open {
+        if app.assistant.pending_permission().is_some() {
+            vec![
+                ("y", "allow"),
+                ("a", "always"),
+                ("n", "deny"),
+                ("d", "never"),
+                ("tab", "focus"),
+            ]
+        } else {
+            vec![
+                ("enter", "send"),
+                (
+                    "esc",
+                    if app.assistant.busy() {
+                        "stop"
+                    } else {
+                        "leave"
+                    },
+                ),
+                ("alt+n", "new"),
+                ("alt+h", "history"),
+                ("alt+m", "model"),
+                ("pgup", "scroll"),
+                ("^K", "close"),
+            ]
+        }
+    } else if app.editing() {
+        vec![("enter", "done"), ("esc", "clear")]
+    } else {
+        match app.tab {
+            Screen::Assets => match app.focus {
+                Focus::Sidebar => vec![
+                    ("enter", "scope"),
+                    ("esc", "all"),
+                    ("tab", "focus"),
+                    (":", "jump"),
+                    ("?", "help"),
+                ],
+                Focus::Detail => match app.assets.tab {
+                    AssetTab::Lineage => vec![
+                        ("enter", "go"),
+                        ("space", "expand"),
+                        ("h/l", "fold"),
+                        ("<>", "tabs"),
+                        ("m", "materialize"),
+                        ("esc", "back"),
+                    ],
+                    AssetTab::Partitions => vec![
+                        ("←↑↓→", "move"),
+                        ("m", "materialize"),
+                        ("f", "backfill failed"),
+                        ("B", "backfill missing"),
+                        ("n", "runs"),
+                        ("esc", "back"),
+                    ],
+                    AssetTab::Events => vec![("enter", "run"), ("<>", "tabs"), ("esc", "back")],
+                    AssetTab::Overview => vec![
+                        ("enter", "latest run"),
+                        ("←→", "tabs"),
+                        ("m", "materialize"),
+                        ("n", "runs"),
+                        ("esc", "back"),
+                    ],
+                },
+                _ => vec![
+                    ("/", "filter"),
+                    ("enter", "detail"),
+                    ("m", "materialize"),
+                    ("L", "lineage"),
+                    ("P", "partitions"),
+                    (":", "jump"),
+                    ("^K", "ask"),
+                    ("?", "help"),
+                ],
+            },
+            Screen::Runs => match &app.runs.page {
+                Some(page) if page.pane == RunPane::Steps => vec![
+                    ("j/k", "step"),
+                    ("enter", "logs"),
+                    ("c", "stdout/err"),
+                    ("R", "re-execute"),
+                    ("X", "terminate"),
+                    ("esc", "back"),
+                ],
+                Some(_) => vec![
+                    ("/", "search"),
+                    ("e", "errors"),
+                    ("-", "level"),
+                    ("F", "follow"),
+                    ("enter", "detail"),
+                    ("c", "compute"),
+                    ("R", "re-exec"),
+                    ("esc", "back"),
+                ],
+                None => vec![
+                    ("/", "filter"),
+                    ("f", "failures"),
+                    ("enter", "open"),
+                    ("R", "re-execute"),
+                    ("X", "terminate"),
+                    (":", "jump"),
+                    ("?", "help"),
+                ],
+            },
+            Screen::Automation => vec![
+                ("/", "filter"),
+                ("space", "start/stop"),
+                ("enter", "ticks"),
+                ("n", "runs"),
+                ("?", "help"),
+            ],
+            Screen::Backfills => vec![
+                ("enter", "runs"),
+                ("R", "retry failed"),
+                ("X", "cancel"),
+                ("?", "help"),
+            ],
+            Screen::Locations => vec![("enter", "assets/error"), ("L", "reload"), ("?", "help")],
+        }
+    };
+    ui::key_hints(cx, area, &hints, &theme, bg);
+}
+
+pub fn toasts(app: &App, cx: &mut PaintCx<'_, '_>, full: Rect) {
+    let theme = app.theme;
+    let mut y = full.bottom().saturating_sub(3);
+    for toast in app.toasts.iter().rev() {
+        let icon = match toast.tone {
+            Tone::Success => "✓",
+            Tone::Error => "✗",
+            Tone::Warning => "!",
+            _ => "•",
+        };
+        let max = usize::from(full.width.saturating_sub(8)).min(90);
+        let text = ui::ellipsize(&format!(" {icon} {} ", toast.text), max);
+        let w = ui::width_of(&text);
+        if y <= full.y + 3 {
+            break;
+        }
+        let x = full.right().saturating_sub(w + 2);
+        ui::put_str(
+            cx,
+            x,
+            y,
+            w,
+            &text,
+            theme
+                .tone_text(toast.tone)
+                .bg(color(theme.overlay))
+                .add_modifier(Modifier::BOLD),
+        );
+        y -= 1;
+    }
+}

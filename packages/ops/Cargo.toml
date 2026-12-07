@@ -1,0 +1,35 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "Read-only Postgres and kubectl helpers for bdag's assistant"
+edition.workspace    = true
+keywords             = ["dagster", "postgres", "kubernetes"]
+license.workspace    = true
+name                 = "bdag_ops"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+bdag_client           = { workspace = true }
+bdag_config_models    = { workspace = true }
+log                   = { workspace = true }
+rustls                = { workspace = true }
+serde                 = { workspace = true }
+serde_json            = { workspace = true }
+thiserror             = { workspace = true }
+tokio                 = { workspace = true, features = ["io-util", "process", "rt", "time"] }
+tokio-postgres        = { workspace = true }
+tokio-postgres-rustls = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio    = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[features]
+default = []
+
+fail-on-warnings = [
+    "bdag_client/fail-on-warnings",
+    "bdag_config_models/fail-on-warnings",
+]

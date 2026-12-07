@@ -1,0 +1,491 @@
+//! Headless rendering and interaction tests (no network).
+
+use bdag_assistant_models::{AppAction, Screen, Target};
+use bdag_client::models::{
+    AssetKey, AssetNode, InstigationStatus, InstigationType, Instigator, LogsPage, RepoAddress,
+    RunEvent, RunStatus, RunSummary,
+};
+use bdag_config::{Config, default_envs};
+use bmux_keyboard::{KeyCode, KeyStroke, Modifiers};
+use bmux_tui::event::Event;
+use serde_json::json;
+
+use crate::msg::Msg;
+use crate::render_to_text;
+use crate::state::{App, AssetTab, Focus, Launch, Modal};
+
+fn key(code: KeyCode) -> Event {
+    Event::Key(KeyStroke {
+        key: code,
+        modifiers: Modifiers::NONE,
+    })
+}
+
+fn ch(c: char) -> Event {
+    key(KeyCode::Char(c))
+}
+
+/// A config with example `staging` and protected `prod` envs.
+fn test_config() -> Config {
+    let mut config = Config::default();
+    let env = |url: &str, protected: bool| {
+        let mut e = default_envs()["local"].clone();
+        e.url = url.to_owned();
+        e.web_url = None;
+        e.protected = protected;
+        e
+    };
+    config.env.insert(
+        "staging".to_owned(),
+        env("https://dagster.staging.example.com/graphql", false),
+    );
+    config.env.insert(
+        "prod".to_owned(),
+        env("https://dagster.example.com/graphql", true),
+    );
+    config
+}
+
+fn launch(env: &str) -> Launch {
+    let config = test_config();
+    Launch {
+        env: config.env[env].clone(),
+        env_name: env.to_owned(),
+        config,
+        open: None,
+        filter: None,
+        bcode: None,
+        warnings: Vec::new(),
+    }
+}
+
+/// The loaded user config and an env from it, for the live preview.
+fn live_launch(env: Option<&str>) -> Launch {
+    let loaded = bdag_config::load().expect("config");
+    let (env_name, env) = loaded.env(env).expect("env");
+    Launch {
+        env,
+        env_name,
+        config: loaded.config,
+        open: None,
+        filter: None,
+        bcode: None,
+        warnings: Vec::new(),
+    }
+}
+
+fn node(key: &str, group: &str, location: &str, deps: &[&str], partitioned: bool) -> AssetNode {
+    serde_json::from_value(json!({
+        "id": key,
+        "assetKey": {"path": key.split('/').collect::<Vec<_>>()},
+        "groupName": group,
+        "jobNames": ["__ASSET_JOB"],
+        "isPartitioned": partitioned,
+        "isMaterializable": true,
+        "dependencyKeys": deps.iter().map(|d| json!({"path": d.split('/').collect::<Vec<_>>()})).collect::<Vec<_>>(),
+        "repository": {"name": "__repository__", "location": {"name": location}},
+    }))
+    .unwrap()
+}
+
+/// Fill `dependedByKeys` like the server does.
+fn with_reverse_edges(mut nodes: Vec<AssetNode>) -> Vec<AssetNode> {
+    let edges: Vec<(AssetKey, AssetKey)> = nodes
+        .iter()
+        .flat_map(|n| {
+            n.dependency_keys
+                .iter()
+                .map(|d| (d.clone(), n.asset_key.clone()))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    for (up, down) in edges {
+        if let Some(n) = nodes.iter_mut().find(|n| n.asset_key == up) {
+            n.depended_by_keys.push(down);
+        }
+    }
+    nodes
+}
+
+fn run(id: &str, status: RunStatus, target: &str) -> RunSummary {
+    serde_json::from_value(json!({
+        "runId": id, "status": status, "jobName": "__ASSET_JOB", "creationTime": 1.0e9,
+        "startTime": 1.0e9, "endTime": 1.0e9 + 30.0,
+        "tags": [{"key": "dagster/partition", "value": "eu"}],
+        "assetSelection": [{"path": target.split('/').collect::<Vec<_>>()}],
+        "canTerminate": false
+    }))
+    .unwrap()
+}
+
+/// An app with sample data loaded (no network).
+fn app_with_data(env: &str) -> App {
+    let mut app = App::new(launch(env));
+    app.client = None;
+    let _ = app.on_message(Msg::Graph(Ok(with_reverse_edges(vec![
+        node(
+            "bronze/eu/orders/orders_raw",
+            "sales",
+            "ingest_eu",
+            &[],
+            true,
+        ),
+        node(
+            "silver/eu/orders/orders_daily",
+            "sales",
+            "ingest_eu",
+            &["bronze/eu/orders/orders_raw"],
+            true,
+        ),
+        node(
+            "gold/sales/revenue",
+            "sales",
+            "analytics",
+            &["silver/eu/orders/orders_daily"],
+            false,
+        ),
+        node(
+            "silver/eu/billing/invoices",
+            "billing",
+            "ingest_eu",
+            &[],
+            false,
+        ),
+    ]))));
+    let _ = app.on_message(Msg::Runs(Ok(vec![
+        run(
+            "aaaaaaaa-1111",
+            RunStatus::Failure,
+            "silver/eu/orders/orders_daily",
+        ),
+        run("bbbbbbbb-2222", RunStatus::Started, "gold/sales/revenue"),
+    ])));
+    let _ = app.on_message(Msg::Instigators(Ok(vec![Instigator {
+        name: "orders_weekly".to_owned(),
+        kind: InstigationType::Schedule,
+        status: InstigationStatus::Stopped,
+        address: RepoAddress {
+            location: "analytics".to_owned(),
+            repository: "__repository__".to_owned(),
+        },
+        state_id: "s".to_owned(),
+        selector_id: "sel".to_owned(),
+        cron: Some("0 6 * * 1".to_owned()),
+        timezone: Some("UTC".to_owned()),
+        sensor_type: None,
+        min_interval_secs: None,
+        description: None,
+        next_tick: None,
+        cursor: None,
+        ticks: Vec::new(),
+        targets: vec!["orders_job".to_owned()],
+    }])));
+    app
+}
+
+fn screen(app: &mut App, w: u16, h: u16) -> String {
+    render_to_text(app, w, h).join("\n")
+}
+
+#[test]
+fn assets_tab_lists_and_docks_detail() {
+    let mut app = app_with_data("staging");
+    let text = screen(&mut app, 160, 40);
+    assert!(text.contains("bdag"), "{text}");
+    assert!(text.contains("STAGING"), "{text}");
+    assert!(text.contains("silver/eu/orders/orders_daily"), "{text}");
+    assert!(text.contains("Overview"), "{text}");
+    assert!(text.contains("ingest_eu"), "{text}");
+}
+
+#[test]
+fn prod_badge_and_typed_confirmation() {
+    let mut app = app_with_data("prod");
+    assert!(screen(&mut app, 140, 30).contains("PROD"));
+    // gold/sales/revenue is unpartitioned: m opens a protected confirm.
+    let _ = app.go(Target::Asset {
+        key: "gold/sales/revenue".to_owned(),
+    });
+    let _ = app.on_event(&ch('m'));
+    match &app.modal {
+        Some(Modal::Confirm(c)) => {
+            assert!(c.typed.is_some(), "prod needs the env name typed");
+            assert!(c.lines.iter().any(|l| l.contains("PROTECTED")));
+        }
+        other => panic!("expected confirm, got {other:?}"),
+    }
+    let text = screen(&mut app, 140, 30);
+    assert!(text.contains("type prod to confirm"), "{text}");
+    // Wrong name: still open.
+    for c in "staging".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    let _ = app.on_event(&key(KeyCode::Enter));
+    assert!(matches!(app.modal, Some(Modal::Confirm(_))));
+    let _ = app.on_event(&key(KeyCode::Escape));
+    assert!(app.modal.is_none());
+}
+
+#[test]
+fn filter_uses_selection_syntax() {
+    let mut app = app_with_data("staging");
+    let _ = app.on_event(&ch('/'));
+    for c in "group:billing".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    assert_eq!(app.assets.visible.len(), 1);
+    let _ = app.on_event(&key(KeyCode::Escape));
+    assert_eq!(app.assets.visible.len(), 4);
+}
+
+#[test]
+fn lineage_tab_shows_neighbors() {
+    let mut app = app_with_data("staging");
+    let _ = app.go(Target::Asset {
+        key: "silver/eu/orders/orders_daily".to_owned(),
+    });
+    let _ = app.on_event(&ch('L'));
+    assert_eq!(app.assets.tab, AssetTab::Lineage);
+    let text = screen(&mut app, 160, 40);
+    assert!(text.contains("Upstream (1)"), "{text}");
+    assert!(text.contains("Downstream (1)"), "{text}");
+    assert!(text.contains("bronze/eu/orders/orders_raw"), "{text}");
+}
+
+#[test]
+fn partitioned_materialize_needs_a_partition() {
+    let mut app = app_with_data("staging");
+    let _ = app.go(Target::Asset {
+        key: "silver/eu/orders/orders_daily".to_owned(),
+    });
+    let _ = app.on_event(&ch('m'));
+    assert!(app.modal.is_none());
+    assert_eq!(app.assets.tab, AssetTab::Partitions);
+}
+
+#[test]
+fn runs_tab_and_run_page() {
+    let mut app = app_with_data("staging");
+    let _ = app.on_event(&ch('2'));
+    let text = screen(&mut app, 160, 40);
+    assert!(text.contains("aaaaaaaa"), "{text}");
+    assert!(text.contains("failure"), "{text}");
+    let _ = app.on_event(&key(KeyCode::Enter));
+    assert!(app.runs.page.is_some());
+    assert_eq!(app.focus, Focus::Detail);
+    let detail: bdag_client::models::RunDetail = serde_json::from_value(json!({
+        "runId": "aaaaaaaa-1111", "status": "FAILURE", "jobName": "__ASSET_JOB",
+        "creationTime": 1.0e9, "startTime": 1.0e9, "endTime": 1.0e9 + 30.0, "tags": [],
+        "canTerminate": false, "runConfigYaml": "{}",
+        "stepStats": [{"stepKey": "orders_daily", "status": "FAILURE",
+            "startTime": 1.0e9, "endTime": 1.0e9 + 20.0, "attempts": [{}]}]
+    }))
+    .unwrap();
+    let _ = app.on_message(Msg::RunDetail("aaaaaaaa-1111".to_owned(), Ok(detail)));
+    let events: Vec<RunEvent> = serde_json::from_value(json!([
+        {"__typename": "RunStartEvent", "message": "Started.", "timestamp": "1000000000000", "level": "DEBUG"},
+        {"__typename": "ExecutionStepFailureEvent", "message": "Execution of step failed.",
+         "timestamp": "1000000020000", "level": "ERROR", "stepKey": "orders_daily",
+         "error": {"message": "KeyError: 'customer_id'", "stack": ["  File x.py, line 3\n"], "errorChain": []}}
+    ]))
+    .unwrap();
+    let _ = app.on_message(Msg::RunLogs(
+        "aaaaaaaa-1111".to_owned(),
+        Ok(LogsPage {
+            events,
+            cursor: "c".to_owned(),
+            has_more: false,
+        }),
+    ));
+    let text = screen(&mut app, 160, 40);
+    assert!(text.contains("orders_daily"), "{text}");
+    assert!(text.contains("KeyError"), "{text}");
+    // Errors-only and enter opens the stack.
+    let _ = app.on_event(&ch('e'));
+    let _ = app.on_event(&key(KeyCode::Enter));
+    match &app.modal {
+        Some(Modal::Text { lines, .. }) => assert!(lines.iter().any(|l| l.contains("x.py"))),
+        other => panic!("expected the stack, got {other:?}"),
+    }
+}
+
+#[test]
+fn palette_finds_assets_and_runs() {
+    let mut app = app_with_data("staging");
+    let _ = app.on_event(&ch(':'));
+    for c in "revenue".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    match &app.modal {
+        Some(Modal::Palette { items, .. }) => {
+            assert!(
+                items.iter().any(|i| i.label == "gold/sales/revenue"),
+                "{items:?}"
+            );
+        }
+        other => panic!("expected palette, got {other:?}"),
+    }
+    let _ = app.on_event(&key(KeyCode::Enter));
+    assert_eq!(app.tab, Screen::Assets);
+    assert_eq!(
+        app.selected_asset(),
+        Some(&AssetKey::parse("gold/sales/revenue"))
+    );
+}
+
+#[test]
+fn history_goes_back() {
+    let mut app = app_with_data("staging");
+    let _ = app.open_target(Target::Asset {
+        key: "gold/sales/revenue".to_owned(),
+    });
+    let _ = app.open_target(Target::Asset {
+        key: "silver/eu/billing/invoices".to_owned(),
+    });
+    let _ = app.on_event(&ch('['));
+    assert_eq!(
+        app.selected_asset(),
+        Some(&AssetKey::parse("gold/sales/revenue"))
+    );
+}
+
+#[test]
+fn read_only_refuses_writes() {
+    let mut app = app_with_data("staging");
+    app.env.read_only = true;
+    let preview = crate::actions::preview(
+        &app,
+        &AppAction::Terminate {
+            run_id: "x".to_owned(),
+        },
+    );
+    assert!(preview.unwrap_err().contains("read-only"));
+}
+
+#[test]
+fn assistant_host_requests_preview_and_screen() {
+    let mut app = app_with_data("staging");
+    let (tx, mut rx) = tokio::sync::oneshot::channel();
+    let _ = app.answer_host(bdag_assistant_models::HostRequest {
+        query: bdag_assistant_models::HostQuery::Screen,
+        reply: tx,
+    });
+    let screen = rx.try_recv().unwrap().unwrap();
+    assert_eq!(screen["env"], "staging");
+    let (tx, mut rx) = tokio::sync::oneshot::channel();
+    let _ = app.answer_host(bdag_assistant_models::HostRequest {
+        query: bdag_assistant_models::HostQuery::Preview(AppAction::Materialize {
+            assets: vec!["silver/eu/orders/orders_daily".to_owned()],
+            partition: None,
+        }),
+        reply: tx,
+    });
+    let err = rx.try_recv().unwrap().unwrap_err();
+    assert!(err.contains("partitioned"), "{err}");
+}
+
+#[test]
+fn narrow_terminals_still_render() {
+    let mut app = app_with_data("staging");
+    for (w, h) in [(60, 14), (80, 24), (100, 30)] {
+        let text = screen(&mut app, w, h);
+        assert!(text.contains("bdag"), "{w}x{h}\n{text}");
+    }
+    let mut tiny = app_with_data("staging");
+    assert!(screen(&mut tiny, 40, 10).contains("at least"));
+}
+
+/// Load real data from an environment and print frames:
+/// `BDAG_PREVIEW_ENV=<env from your config> cargo test -p bdag_app live_preview -- --ignored --nocapture`
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs network access to a Dagster env"]
+async fn live_preview() {
+    let env = std::env::var("BDAG_PREVIEW_ENV").ok();
+    let mut app = App::new(live_launch(env.as_deref()));
+    let client = app.client.clone().expect("client");
+    let (graph, runs, instigators, backfills, locations, version) = (
+        client.asset_graph().await,
+        client
+            .runs(&bdag_client::RunsFilter::default(), None, 100)
+            .await,
+        client.instigators(5).await,
+        client.backfills(None, 50).await,
+        client.locations().await,
+        client.version().await,
+    );
+    let e = |e: bdag_client::ClientError| e.to_string();
+    let _ = app.on_message(Msg::Version(version.map_err(e)));
+    let _ = app.on_message(Msg::Locations(locations.map_err(e)));
+    let _ = app.on_message(Msg::Graph(graph.map_err(e)));
+    let _ = app.on_message(Msg::Runs(runs.map_err(e)));
+    let _ = app.on_message(Msg::Instigators(instigators.map_err(e)));
+    let _ = app.on_message(Msg::Backfills(backfills.map_err(e)));
+    let filter = std::env::var("BDAG_PREVIEW_FILTER").unwrap_or_default();
+    let _ = app.go(Target::Screen {
+        screen: Screen::Assets,
+        filter: Some(filter),
+    });
+    let _ = render_to_text(&mut app, 170, 45);
+    if let Ok(key) = std::env::var("BDAG_PREVIEW_ASSET") {
+        let _ = app.go(Target::Asset { key });
+    }
+    let keys: Vec<AssetKey> = app
+        .assets
+        .visible
+        .iter()
+        .take(60)
+        .filter_map(|i| app.graph().map(|g| g.nodes()[*i].asset_key.clone()))
+        .collect();
+    let latest = client.assets_latest(&keys).await;
+    let _ = app.on_message(Msg::Latest(keys, latest.map_err(e)));
+    if let Some(key) = app.assets.detail_key.clone() {
+        let detail = client.asset_detail(&key, 25).await;
+        let _ = app.on_message(Msg::AssetDetail(key.clone(), detail.map_err(e)));
+    }
+    let print = |app: &mut App, title: &str| {
+        println!("\n===== {title} =====");
+        println!("{}", render_to_text(app, 170, 45).join("\n"));
+    };
+    print(&mut app, "assets");
+    app.assets.tab = AssetTab::Lineage;
+    print(&mut app, "lineage");
+    if let Some(key) = app.assets.detail_key.clone()
+        && app
+            .graph()
+            .and_then(|g| g.get(&key))
+            .is_some_and(|n| n.is_partitioned)
+    {
+        app.assets.tab = AssetTab::Partitions;
+        let parts = client.asset_partitions(&key).await;
+        let _ = app.on_message(Msg::AssetPartitions(key, parts.map_err(e)));
+        print(&mut app, "partitions");
+    }
+    app.assets.tab = AssetTab::Events;
+    print(&mut app, "events");
+    app.tab = Screen::Runs;
+    let _ = app.on_event(&ch('f'));
+    let failed = client
+        .runs(&crate::nav::runs_filter("failure"), None, 50)
+        .await;
+    let _ = app.on_message(Msg::Runs(failed.map_err(e)));
+    if let Some(id) = app.runs.preview.as_ref().map(|(id, _)| id.clone()) {
+        let detail = client.run_detail(&id).await;
+        let _ = app.on_message(Msg::RunDetail(id, detail.map_err(e)));
+    }
+    print(&mut app, "runs (failures)");
+    if let Some(run_id) = app.selected_run().map(|r| r.run_id.clone()) {
+        let _ = app.open_run_page(run_id.clone());
+        let detail = client.run_detail(&run_id).await;
+        let _ = app.on_message(Msg::RunDetail(run_id.clone(), detail.map_err(e)));
+        let logs = client.run_logs(&run_id, None, 2000).await;
+        let _ = app.on_message(Msg::RunLogs(run_id, logs.map_err(e)));
+        print(&mut app, "run page");
+    }
+    app.runs.page = None;
+    app.tab = Screen::Automation;
+    print(&mut app, "automation");
+    app.tab = Screen::Backfills;
+    print(&mut app, "backfills");
+    app.tab = Screen::Locations;
+    print(&mut app, "locations");
+}

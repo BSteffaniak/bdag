@@ -44,6 +44,9 @@
             "x86_64-unknown-linux-gnu"
             "aarch64-unknown-linux-gnu"
             "x86_64-pc-windows-msvc"
+            # The embedded Bcode links bmux_mermaid_render, whose build script
+            # compiles a wasm guest (same as bdata).
+            "wasm32-unknown-unknown"
           ];
         };
 
