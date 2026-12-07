@@ -55,7 +55,8 @@ pub fn run() -> ExitCode {
 }
 
 async fn main(cli: Cli) -> Result<()> {
-    let loaded = bdag_config::load().context("loading configuration")?;
+    let options = bdag_config::LoadOptions::standard(cli.config.clone())?;
+    let loaded = bdag_config::load_with(&options).context("loading configuration")?;
     let (env_name, mut env) = loaded.env(cli.env.as_deref())?;
     if cli.read_only {
         env.read_only = true;

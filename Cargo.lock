@@ -3562,6 +3562,7 @@ name = "bdag_config"
 version = "0.1.0"
 dependencies = [
  "bdag_config_models",
+ "bmux_config_composition",
  "dirs 7.0.0",
  "serde",
  "tempfile",

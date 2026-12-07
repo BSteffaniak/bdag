@@ -129,10 +129,10 @@ async fn doctor(ctx: &Ctx) -> Result<()> {
             eprintln!("{} dns        {host} → {}", mark(true), addrs.join(", "));
         }
         Err(e) => {
-            let hint = if !host.contains('.')
-                || host.ends_with(".internal")
-                || host.ends_with(".local")
-            {
+            let private_tld = host
+                .rsplit_once('.')
+                .is_none_or(|(_, tld)| matches!(tld, "internal" | "local" | "lan" | "corp"));
+            let hint = if private_tld {
                 format!(
                     "\n  {DIM}private names usually resolve only on their network: is your VPN connected?{RESET}"
                 )
@@ -536,7 +536,13 @@ async fn backfills(ctx: &Ctx, limit: u32) -> Result<()> {
 
 fn config_command(ctx: &Ctx, command: &ConfigCommand) -> Result<()> {
     match command {
-        ConfigCommand::Path => println!("{}", bdag_config::user_config_path()?.display()),
+        ConfigCommand::Path => {
+            let user = bdag_config::user_config_path()?;
+            println!("{}", user.display());
+            if let Some(dir) = user.parent() {
+                println!("{}", dir.join(bdag_config::FRAGMENTS_DIR).display());
+            }
+        }
         ConfigCommand::Init => {
             let (path, created) = bdag_config::init()?;
             if created {
@@ -545,7 +551,12 @@ fn config_command(ctx: &Ctx, command: &ConfigCommand) -> Result<()> {
                 eprintln!("{} already exists", path.display());
             }
         }
-        ConfigCommand::Show => println!("{}", serde_json::to_string_pretty(&ctx.loaded.config)?),
+        ConfigCommand::Show => {
+            for source in &ctx.loaded.sources {
+                eprintln!("{DIM}# from {}{RESET}", source.display());
+            }
+            println!("{}", serde_json::to_string_pretty(&ctx.loaded.config)?);
+        }
     }
     Ok(())
 }

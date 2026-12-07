@@ -86,8 +86,7 @@ async fn locate_source(env: &ToolEnv, input: LocateInput) -> Result<Value, ToolE
         "op_name": op,
     });
     let Some(root) = env.env().source.clone() else {
-        out["note"] =
-            json!("no source checkout is configured (`[source] path` in bdag's config)");
+        out["note"] = json!("no source checkout is configured (`[source] path` in bdag's config)");
         return Ok(out);
     };
     let names: Vec<String> = [op.clone(), Some(asset.clone())]
@@ -254,17 +253,9 @@ mod tests {
             "deps = ['orders_daily']\n# orders_daily_old is different\n",
         )
         .unwrap();
-        std::fs::write(
-            dags.join(".venv/x.py"),
-            "def orders_daily(): pass\n",
-        )
-        .unwrap();
+        std::fs::write(dags.join(".venv/x.py"), "def orders_daily(): pass\n").unwrap();
         std::fs::write(dags.join(".env"), "orders_daily=1\n").unwrap();
-        let found = search(
-            dir.path(),
-            &["orders_daily".to_owned()],
-            "ingest",
-        );
+        let found = search(dir.path(), &["orders_daily".to_owned()], "ingest");
         assert_eq!(found.candidates.len(), 2, "{:?}", found.candidates);
         assert_eq!(
             found.candidates[0].path,

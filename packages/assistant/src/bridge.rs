@@ -138,6 +138,7 @@ pub struct Attached {
     client: BridgeClient,
     claimed: Arc<Mutex<BTreeSet<String>>>,
     runtime: Arc<ActiveRuntime>,
+    site: Option<Arc<str>>,
 }
 
 /// The origin of a conversation started in `env`.
@@ -158,7 +159,7 @@ pub fn origin(env: Option<&str>) -> Origin {
 /// The `bdag.ops` agent profile: Bcode's `build` agent with bdag's tools
 /// and instructions.
 #[must_use]
-pub fn profile() -> AgentProfile {
+pub fn profile(site: Option<&str>) -> AgentProfile {
     AgentProfile {
         id: PROFILE_ID.to_owned(),
         name: "bdag ops".to_owned(),
@@ -166,7 +167,7 @@ pub fn profile() -> AgentProfile {
                       sensors and backfills, and acts through bdag's confirmations"
             .to_owned(),
         base_agent: "build".to_owned(),
-        instructions: crate::context::instructions(),
+        instructions: crate::context::instructions(site),
         tools: crate::tools::descriptors()
             .into_iter()
             .map(|tool| tool.name)
@@ -261,6 +262,7 @@ impl Attached {
                 client: attached.client,
                 claimed: Arc::new(Mutex::new(BTreeSet::new())),
                 runtime: Arc::new(runtime),
+                site: None,
             },
             attached.events,
         )
@@ -278,6 +280,14 @@ impl Attached {
         self.client.hello()
     }
 
+    /// Add deployment-specific notes to the agent profile's instructions
+    /// (applies at the next [`Attached::register`]).
+    #[must_use]
+    pub fn with_site_instructions(mut self, site: Option<String>) -> Self {
+        self.site = site.filter(|s| !s.trim().is_empty()).map(Arc::from);
+        self
+    }
+
     /// Register bdag's tools and the `bdag.ops` profile.
     ///
     /// # Errors
@@ -286,7 +296,11 @@ impl Attached {
     ///   the bridge is gone
     pub async fn register(&self) -> Result<(), AssistantError> {
         self.client
-            .register_tools(APP_ID, crate::tools::descriptors(), vec![profile()])
+            .register_tools(
+                APP_ID,
+                crate::tools::descriptors(),
+                vec![profile(self.site.as_deref())],
+            )
             .await?;
         Ok(())
     }
@@ -617,7 +631,8 @@ pub(crate) mod tests {
 
     #[test]
     fn the_profile_builds_on_build_with_bdags_tools() {
-        let profile = profile();
+        let profile = profile(Some("Assets under `raw/` are ingested hourly."));
+        assert!(profile.instructions.contains("ingested hourly"));
         assert_eq!(profile.id, PROFILE_ID);
         assert_eq!(profile.base_agent, "build");
         assert!(profile.tools.iter().all(|tool| tool.starts_with("bdag.")));

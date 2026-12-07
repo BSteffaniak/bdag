@@ -19,9 +19,20 @@ const MAX_FOCUS_BLOCK: usize = 11 * 1024;
 /// Most visible rows quoted in the screen block.
 const MAX_VISIBLE: usize = 20;
 
-/// The `bdag.ops` agent's standing instructions.
+/// The `bdag.ops` agent's standing instructions, plus `site` notes from the
+/// user's configuration (what this deployment's assets and locations mean).
 #[must_use]
-pub fn instructions() -> String {
+pub fn instructions(site: Option<&str>) -> String {
+    let mut text = base_instructions();
+    if let Some(site) = site.map(str::trim).filter(|s| !s.is_empty()) {
+        text.push_str("\nNotes about this deployment (from the user's bdag configuration):\n");
+        text.push_str(site);
+        text.push('\n');
+    }
+    text
+}
+
+fn base_instructions() -> String {
     "You are the assistant inside bdag, a terminal client for Dagster. You help the user \
      understand and operate their data pipelines: why an asset is stale or failing, what a \
      run did, why a sensor skipped, how a backfill is going, and what to do about it.\n\n\
@@ -216,7 +227,9 @@ mod tests {
 
     #[test]
     fn instructions_cover_the_essentials() {
-        let text = instructions();
+        let text = instructions(None);
+        assert!(!text.contains("Notes about this deployment"));
+        assert!(instructions(Some("x")).ends_with("x\n"));
         for needle in [
             "Investigate before acting",
             "confirmation",

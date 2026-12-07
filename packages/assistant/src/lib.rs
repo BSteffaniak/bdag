@@ -90,6 +90,9 @@ pub struct AssistantOptions {
     /// The conversations' working directory: the source checkout when
     /// `None` and known, else the current directory.
     pub directory: Option<PathBuf>,
+    /// Deployment notes for the agent profile (`[assistant] instructions`
+    /// and `instructions_file`).
+    pub site_instructions: Option<String>,
 }
 
 impl AssistantOptions {
@@ -106,12 +109,27 @@ impl AssistantOptions {
             },
             private_env: private_env(&sources),
             directory: None,
+            site_instructions: site_instructions(config),
             env,
         }
     }
 }
 
 /// `~/x` → `$HOME/x`.
+/// `instructions` followed by the contents of `instructions_file`.
+fn site_instructions(config: &AssistantConfig) -> Option<String> {
+    let mut parts: Vec<String> = config.instructions.iter().cloned().collect();
+    if let Some(file) = &config.instructions_file {
+        let path = expand_home(file);
+        match std::fs::read_to_string(&path) {
+            Ok(text) => parts.push(text),
+            Err(e) => log::warn!("assistant: cannot read {}: {e}", path.display()),
+        }
+    }
+    let text = parts.join("\n\n");
+    (!text.trim().is_empty()).then_some(text)
+}
+
 fn expand_home(path: &str) -> PathBuf {
     match (path.strip_prefix("~/"), std::env::var_os("HOME")) {
         (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
@@ -172,6 +190,7 @@ impl Assistant {
         let (bridge, bridge_events) = bridge::attach(attach_options, options.runtime)
             .await
             .map_err(|error| error.to_string())?;
+        let bridge = bridge.with_site_instructions(options.site_instructions);
         Self::start(bridge, bridge_events, options.env, directory).await
     }
 

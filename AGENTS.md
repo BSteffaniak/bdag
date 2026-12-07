@@ -32,7 +32,7 @@ building.
 | Crate | Owns | Must not |
 |---|---|---|
 | `bdag_config_models` | config types | do I/O |
-| `bdag_config` | config file I/O, layering, project-file restrictions | talk to Dagster |
+| `bdag_config` | layered loading (`bmux_config_composition`), project-file restrictions | talk to Dagster |
 | `bdag_client_models` | Dagster data types, formatting helpers | do I/O |
 | `bdag_client` | GraphQL operations, transport, TLS | render anything |
 | `bdag_graph` | asset index, lineage, selection syntax | do I/O |
@@ -52,6 +52,10 @@ building.
   `every_operation_validates_against_the_pinned_schema` must pass. Refresh
   the schema with `scripts/refresh-schema.sh` when Dagster is upgraded.
 - Every theme must pass the contrast test in `bdag_theme`.
+- Nothing deployment-specific belongs in this repository: environments,
+  hostnames, credentials conventions and assistant notes come from the user's
+  configuration. Tests and examples use neutral names (`example.com`,
+  `silver/sales/orders`).
 
 ## Code Conventions (REQUIRED)
 

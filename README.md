@@ -12,21 +12,41 @@ bdag open '<dagster web URL>'   # jump straight to what a link shows
 bdag doctor          # check DNS, TLS, version, code locations
 ```
 
-## Environments
+## Configuration
 
-The only built-in env is `local` (`http://localhost:3000/graphql`). Add your
-deployments in `~/.config/bdag/config.toml` (`bdag config init` writes a
-commented starter):
+The only built-in env is `local` (`http://localhost:3000/graphql`). Everything
+else comes from layered TOML, lowest first:
+
+1. `~/.config/bdag/config.toml` (or `$BDAG_CONFIG`); `bdag config init`
+   writes a commented starter
+2. `~/.config/bdag/config.d/*.toml`, in filename order
+3. `./bdag.toml` in the current directory, limited to UI settings
+   (`default_env`, `theme`, `ui`, `source`) so a repository can't redirect
+   requests
+4. `--config FILE`, repeatable
+
+Tables merge recursively and scalars replace, so a fragment can add one env
+or change one field. `bdag config show` prints the merged result and the files
+it came from.
 
 ```toml
 default_env = "staging"
 
 [env.staging]
 url = "https://dagster.staging.example.com/graphql"
+web_url = "https://dagster.staging.example.com"
+kube_context = "staging"
+postgres = { source = "env", prefix = "APP_DB_", suffix = "_STAGING" }
 
 [env.prod]
 url = "https://dagster.example.com/graphql"
-protected = true
+protected = true          # writes need the env name typed
+
+[source]
+path = "~/src/my-dagster-project"   # the assistant's working directory
+
+[assistant]
+instructions_file = "~/.config/bdag/assistant.md"   # what your groups and locations mean
 ```
 
 A server reached by a private name whose certificate is issued for another

@@ -23,6 +23,10 @@ pub struct Cli {
     /// Print JSON instead of tables (scriptable commands).
     #[arg(long, global = true)]
     pub json: bool,
+    /// Apply this config file after the user file and `config.d/`
+    /// (repeatable; later files win).
+    #[arg(short = 'c', long = "config", value_name = "FILE", global = true)]
+    pub config: Vec<PathBuf>,
     /// An installed Bcode for the assistant (over `BCODE_BIN` and config).
     #[arg(long, value_name = "PATH", global = true)]
     pub bcode: Option<String>,
@@ -101,10 +105,10 @@ pub enum Command {
 /// `bdag config …`.
 #[derive(Debug, Subcommand)]
 pub enum ConfigCommand {
-    /// Print the config file path.
+    /// Print the config file and fragments directory paths.
     Path,
     /// Write a commented starter config if none exists.
     Init,
-    /// Print the merged configuration.
+    /// Print the merged configuration and the files it came from.
     Show,
 }

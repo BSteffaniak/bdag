@@ -1317,10 +1317,7 @@ mod tests {
             completed(invoke(&env, "bdag.search_assets", r#"{"query": "key:silver/*"}"#).await);
         assert_eq!(out["match"], "selection");
         assert_eq!(out["total"], 1);
-        assert_eq!(
-            out["assets"][0]["key"],
-            "silver/eu/orders/orders_daily"
-        );
+        assert_eq!(out["assets"][0]["key"], "silver/eu/orders/orders_daily");
         assert_eq!(out["assets"][0]["partitioned"], true);
         assert_eq!(out["assets"][0]["location"], "ingest");
         let out = completed(
@@ -1334,10 +1331,7 @@ mod tests {
         assert_eq!(out["assets"][0]["key"], "gold/sales/orders_all");
         let out = completed(invoke(&env, "bdag.search_assets", r#"{"query": "ordly"}"#).await);
         assert_eq!(out["match"], "fuzzy");
-        assert_eq!(
-            out["assets"][0]["key"],
-            "silver/eu/orders/orders_daily"
-        );
+        assert_eq!(out["assets"][0]["key"], "silver/eu/orders/orders_daily");
     }
 
     #[tokio::test]

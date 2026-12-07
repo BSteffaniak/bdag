@@ -165,6 +165,11 @@ pub struct AssistantConfig {
     pub runtime: BcodeRuntime,
     /// An installed Bcode executable (`~` allowed).
     pub bcode: Option<String>,
+    /// Notes about this deployment for the assistant (what assets, groups
+    /// and code locations mean; conventions; what to watch out for).
+    pub instructions: Option<String>,
+    /// A file with more notes (`~` allowed), appended after `instructions`.
+    pub instructions_file: Option<String>,
 }
 
 /// UI behavior.
