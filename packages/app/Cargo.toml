@@ -34,7 +34,11 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 default = []
 
 # The docked assistant (Bcode conversations, embedded or installed).
-assistant = ["dep:bdag_assistant"]
+assistant = [
+    "bdag_assistant/embedded-bcode",
+    "bdag_assistant/openai",
+    "dep:bdag_assistant",
+]
 
 fail-on-warnings = [
     "bdag_assistant?/fail-on-warnings",
