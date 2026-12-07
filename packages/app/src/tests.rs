@@ -21,8 +21,20 @@ fn key(code: KeyCode) -> Event {
     })
 }
 
+/// A key as the terminal reports it: Shift+letter is the lowercase letter
+/// with Shift (bmux's canonical form).
 fn ch(c: char) -> Event {
-    key(KeyCode::Char(c))
+    if c.is_ascii_uppercase() {
+        Event::Key(KeyStroke {
+            key: KeyCode::Char(c.to_ascii_lowercase()),
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::NONE
+            },
+        })
+    } else {
+        key(KeyCode::Char(c))
+    }
 }
 
 /// A config with example `staging` and protected `prod` envs.
@@ -616,6 +628,20 @@ fn graph_frames(zooms: &[f64]) -> Vec<String> {
         ));
     }
     out
+}
+
+#[test]
+fn shifted_letters_reach_uppercase_bindings_and_fields() {
+    let mut app = app_with_big_graph();
+    let _ = app.on_event(&ch('V'));
+    assert!(app.graph_active(), "V opens the graph");
+    let _ = app.on_event(&ch('V'));
+    assert!(!app.graph_active(), "V again returns to the list");
+    let _ = app.on_event(&ch('/'));
+    for c in "Gold".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    assert_eq!(app.assets.filter.value(), "Gold");
 }
 
 #[test]

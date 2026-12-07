@@ -22,6 +22,25 @@ fn ctrl(key: KeyStroke, c: char) -> bool {
     key.modifiers.ctrl && key.key == KeyCode::Char(c)
 }
 
+/// The stroke with Shift+letter as the uppercase character (Ctrl and Alt
+/// chords stay canonical).
+const fn typed(key: KeyStroke) -> KeyStroke {
+    match key.key {
+        KeyCode::Char(c)
+            if key.modifiers.shift
+                && !key.modifiers.ctrl
+                && !key.modifiers.alt
+                && c.is_ascii_lowercase() =>
+        {
+            KeyStroke {
+                key: KeyCode::Char(c.to_ascii_uppercase()),
+                ..key
+            }
+        }
+        _ => key,
+    }
+}
+
 fn plain(key: KeyStroke, c: char) -> bool {
     !key.modifiers.ctrl && !key.modifiers.alt && key.key == KeyCode::Char(c)
 }
@@ -411,7 +430,11 @@ impl App {
     }
 
     #[allow(clippy::too_many_lines)] // the global dispatch table reads best in one place
-    fn on_key(&mut self, key: KeyStroke) -> Option<Update<Msg>> {
+    fn on_key(&mut self, stroke: KeyStroke) -> Option<Update<Msg>> {
+        // bmux reports Shift+letter as the lowercase letter with Shift; the
+        // bindings and text fields here want the character typed. The
+        // assistant gets the canonical stroke, which Bcode expects.
+        let key = typed(stroke);
         if ctrl(key, 'c') {
             return None;
         }
@@ -423,7 +446,7 @@ impl App {
         }
         if self.focus == Focus::Assistant
             && self.assistant.open
-            && let Some(update) = self.on_assistant_key(key)
+            && let Some(update) = self.on_assistant_key(stroke)
         {
             return Some(update);
         }
