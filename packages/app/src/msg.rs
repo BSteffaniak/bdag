@@ -26,6 +26,8 @@ pub enum Msg {
     Locations(Result<Vec<LocationStatus>, String>),
     /// The asset graph.
     Graph(Result<Vec<AssetNode>, String>),
+    /// A background graph layout for these asset indices.
+    GraphLayout(Vec<usize>, std::sync::Arc<bdag_graph::Layout>),
     /// Latest status for some assets.
     Latest(Vec<AssetKey>, Result<Vec<AssetLatestInfo>, String>),
     /// One asset's stats and events.

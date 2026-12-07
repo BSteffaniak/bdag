@@ -399,6 +399,7 @@ fn narrow_terminals_still_render() {
 /// `BDAG_PREVIEW_ENV=<env from your config> cargo test -p bdag_app live_preview -- --ignored --nocapture`
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs network access to a Dagster env"]
+#[allow(clippy::too_many_lines)] // one walk through every screen
 async fn live_preview() {
     let env = std::env::var("BDAG_PREVIEW_ENV").ok();
     let mut app = App::new(live_launch(env.as_deref()));
@@ -449,6 +450,32 @@ async fn live_preview() {
     print(&mut app, "assets");
     app.assets.tab = AssetTab::Lineage;
     print(&mut app, "lineage");
+    // The graph: whole, then around the selection at a few zooms.
+    let _ = app.toggle_graph();
+    let _ = render_to_text(&mut app, 170, 45);
+    let keys = app.graph_status_keys();
+    let latest = client.assets_latest(&keys).await;
+    let _ = app.on_message(Msg::Latest(keys, latest.map_err(e)));
+    if let Some(bounds) = app.assets.graph.layout.as_ref().map(|l| l.bounds) {
+        app.assets.graph.frame(bounds);
+        app.assets.graph.settle();
+        print(&mut app, "graph: everything");
+    }
+    for zoom in [0.04, 0.12, 0.3, 1.0, 1.8] {
+        let selected = app
+            .selected_asset()
+            .and_then(|k| app.graph()?.index(k))
+            .and_then(|i| app.assets.graph.layout.as_ref()?.position(i));
+        if let Some(s) = selected {
+            app.assets.graph.focus(s, Some(zoom));
+            app.assets.graph.settle();
+            let keys = app.graph_status_keys();
+            let latest = client.assets_latest(&keys).await;
+            let _ = app.on_message(Msg::Latest(keys, latest.map_err(e)));
+            print(&mut app, &format!("graph at {zoom}"));
+        }
+    }
+    let _ = app.toggle_graph();
     if let Some(key) = app.assets.detail_key.clone()
         && app
             .graph()
@@ -488,4 +515,224 @@ async fn live_preview() {
     print(&mut app, "backfills");
     app.tab = Screen::Locations;
     print(&mut app, "locations");
+}
+
+/// A medallion-shaped graph: regions × tables through bronze → silver →
+/// gold, plus shared dimensions and a few isolated assets.
+fn app_with_big_graph() -> App {
+    let mut app = App::new(launch("staging"));
+    app.client = None;
+    let mut nodes = Vec::new();
+    let tables = ["orders", "customers", "invoices", "payments", "shipments"];
+    for region in ["eu", "us", "apac"] {
+        for t in tables {
+            nodes.push(node(
+                &format!("bronze/{region}/{t}_raw"),
+                "ingest",
+                region,
+                &[],
+                true,
+            ));
+            nodes.push(node(
+                &format!("silver/{region}/{t}"),
+                "clean",
+                region,
+                &[&format!("bronze/{region}/{t}_raw"), "dims/calendar"],
+                true,
+            ));
+        }
+    }
+    nodes.push(node("dims/calendar", "dims", "analytics", &[], false));
+    for t in tables {
+        let deps: Vec<String> = ["eu", "us", "apac"]
+            .iter()
+            .map(|r| format!("silver/{r}/{t}"))
+            .collect();
+        let deps: Vec<&str> = deps.iter().map(String::as_str).collect();
+        nodes.push(node(
+            &format!("gold/{t}_global"),
+            "marts",
+            "analytics",
+            &deps,
+            false,
+        ));
+    }
+    nodes.push(node(
+        "gold/revenue",
+        "marts",
+        "analytics",
+        &[
+            "gold/orders_global",
+            "gold/payments_global",
+            "dims/calendar",
+        ],
+        false,
+    ));
+    nodes.push(node(
+        "reports/board_pack",
+        "reports",
+        "analytics",
+        &[
+            "gold/revenue",
+            "gold/customers_global",
+            "bronze/eu/orders_raw",
+        ],
+        false,
+    ));
+    for i in 0..4 {
+        nodes.push(node(
+            &format!("misc/scratch_{i}"),
+            "misc",
+            "analytics",
+            &[],
+            false,
+        ));
+    }
+    let _ = app.on_message(Msg::Graph(Ok(with_reverse_edges(nodes))));
+    app
+}
+
+fn graph_frames(zooms: &[f64]) -> Vec<String> {
+    let mut app = app_with_big_graph();
+    let _ = app.go(Target::Asset {
+        key: "gold/revenue".to_owned(),
+    });
+    let _ = app.on_event(&ch('V'));
+    let mut out = Vec::new();
+    let _ = render_to_text(&mut app, 160, 44);
+    for zoom in zooms {
+        let view = &mut app.assets.graph;
+        view.target.zoom = *zoom;
+        let sel = app
+            .graph()
+            .and_then(|g| g.index(&AssetKey::parse("gold/revenue")))
+            .and_then(|i| app.assets.graph.layout.as_ref().unwrap().position(i))
+            .unwrap();
+        app.assets.graph.focus(sel, Some(*zoom));
+        app.assets.graph.settle();
+        out.push(format!(
+            "--- zoom {zoom} ---\n{}",
+            screen(&mut app, 160, 44)
+        ));
+    }
+    out
+}
+
+#[test]
+fn graph_view_renders_at_every_zoom() {
+    let frames = graph_frames(&[0.08, 0.3, 1.0, 2.2]);
+    if std::env::var("BDAG_PRINT_FRAMES").is_ok() {
+        for f in &frames {
+            println!("{f}");
+        }
+    }
+    // Dots and labels when far out; names on pills; full cards up close.
+    assert!(frames[0].contains("revenue"), "{}", frames[0]);
+    assert!(frames[1].contains("revenue"), "{}", frames[1]);
+    assert!(
+        frames[2].contains("materialized") || frames[2].contains('…'),
+        "{}",
+        frames[2]
+    );
+    assert!(frames[3].contains("upstream"), "{}", frames[3]);
+    assert!(frames.iter().all(|f| f.contains("Asset graph")));
+}
+
+#[test]
+#[ignore = "timing on a large synthetic graph"]
+fn graph_scale_timing() {
+    let mut app = App::new(launch("staging"));
+    app.client = None;
+    let n: usize = std::env::var("BDAG_GRAPH_N")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3000);
+    let mut nodes = Vec::new();
+    let mut seed: u64 = 7;
+    let mut rand = move |m: usize| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        usize::try_from(seed >> 33).unwrap() % m.max(1)
+    };
+    for i in 0..n {
+        let deps: Vec<String> = if i < n / 10 {
+            Vec::new()
+        } else {
+            (0..=rand(3))
+                .map(|_| {
+                    let up = rand(i);
+                    format!("g{}/a{up}", up % 40)
+                })
+                .collect()
+        };
+        let deps: Vec<&str> = deps.iter().map(String::as_str).collect();
+        nodes.push(node(
+            &format!("g{}/a{i}", i % 40),
+            &format!("grp{}", i % 40),
+            "loc",
+            &deps,
+            false,
+        ));
+    }
+    let _ = app.on_message(Msg::Graph(Ok(with_reverse_edges(nodes))));
+    let t = std::time::Instant::now();
+    let _ = app.on_event(&ch('V'));
+    println!("layout of {n}: {:?}", t.elapsed());
+    let _ = render_to_text(&mut app, 200, 60);
+    for zoom in [0.01, 0.1, 0.3, 1.0] {
+        app.assets.graph.target.zoom = zoom;
+        app.assets.graph.settle();
+        let t = std::time::Instant::now();
+        for _ in 0..10 {
+            let _ = render_to_text(&mut app, 200, 60);
+        }
+        println!("frame at {zoom}: {:?}", t.elapsed() / 10);
+        if std::env::var("BDAG_PRINT_FRAMES").is_ok() {
+            println!("{}", render_to_text(&mut app, 200, 60).join("\n"));
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs network access to a Dagster env"]
+async fn live_layout_stats() {
+    let env = std::env::var("BDAG_PREVIEW_ENV").ok();
+    let mut app = App::new(live_launch(env.as_deref()));
+    let client = app.client.clone().expect("client");
+    let graph = client.asset_graph().await.map_err(|e| e.to_string());
+    let _ = app.on_message(Msg::Graph(graph));
+    let _ = app.toggle_graph();
+    let layout = app.assets.graph.layout.clone().unwrap();
+    let mut columns: std::collections::BTreeMap<i64, usize> = std::collections::BTreeMap::new();
+    for n in &layout.nodes {
+        #[allow(clippy::cast_possible_truncation)]
+        let x = n.x as i64;
+        *columns.entry(x).or_default() += 1;
+    }
+    println!("bounds {:?}", layout.bounds);
+    println!("columns (x → count): {columns:?}");
+    let g = app.graph().unwrap().clone();
+    let mut groups: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for n in g.nodes() {
+        *groups
+            .entry(format!("{}/{}", n.repository.location.name, n.group_name))
+            .or_default() += 1;
+    }
+    println!("groups: {}", groups.len());
+    let mut locs: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for (k, v) in &groups {
+        *locs
+            .entry(k.split('/').next().unwrap().to_owned())
+            .or_default() += v;
+    }
+    println!("locations: {locs:?}");
+    let mut by_size: Vec<_> = groups.iter().collect();
+    by_size.sort_by_key(|(_, v)| std::cmp::Reverse(**v));
+    println!("largest groups: {:?}", &by_size[..12.min(by_size.len())]);
+    let isolated = layout
+        .nodes
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| layout.incoming[*i].is_empty() && layout.outgoing[*i].is_empty())
+        .count();
+    println!("isolated: {isolated}");
 }

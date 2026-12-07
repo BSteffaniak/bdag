@@ -42,10 +42,29 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("u / D", "show everything upstream / downstream"),
             ("n", "runs for the asset (and partition)"),
             ("R", "reload the asset graph"),
+            ("V", "switch between the list and the lineage graph"),
             (
                 "filter",
                 "key:\"*orders*\" group:x location:y kind:z +key:a key:b+2 status:failed not x",
             ),
+        ],
+    ),
+    (
+        "Graph",
+        &[
+            ("h j k l", "move to the nearest asset that way (arrows too)"),
+            (
+                "scroll  + -",
+                "zoom smoothly (around the pointer or the selection)",
+            ),
+            ("drag  H J K L", "pan"),
+            (
+                "0 / . / F",
+                "fit everything / focus the selection / fit its lineage",
+            ),
+            ("click", "select; click again for details"),
+            ("t", "trace: dim everything outside the selection's lineage"),
+            ("enter / esc", "open / close the detail pane"),
         ],
     ),
     (

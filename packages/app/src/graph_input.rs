@@ -1,0 +1,479 @@
+//! Keys, mouse, and animation frames for the asset graph canvas.
+
+use std::time::{Duration, Instant};
+
+use bdag_assistant_models::Screen;
+use bdag_client::models::AssetKey;
+use bdag_graph::Bounds;
+use bmux_keyboard::{KeyCode, KeyStroke};
+use bmux_tui::event::{MouseButton, MouseEvent, MouseEventKind};
+use bmux_tui_runtime::{TimerId, Update};
+
+use crate::graph_view::{Drag, Heading, READ_ZOOM};
+use crate::msg::Msg;
+use crate::state::{App, AssetView, Focus};
+
+/// The animation frame timer.
+pub const FRAME_TIMER: &str = "graph-frame";
+/// Frame spacing while the camera moves.
+const FRAME: Duration = Duration::from_millis(16);
+/// Zoom per scroll notch (trackpads send many small notches).
+const SCROLL_ZOOM: f64 = 1.1;
+/// Zoom per key press.
+const KEY_ZOOM: f64 = 1.6;
+/// Largest graph laid out on the UI thread (bigger ones go to a task).
+const INLINE_LAYOUT: usize = 400;
+/// Most statuses requested for what is on screen at once.
+const STATUS_BATCH: usize = 250;
+
+/// Squared visual distance from `(cx, cy)` (rows count double).
+fn d(p: (f64, f64), cx: f64, cy: f64) -> f64 {
+    let (dx, dy) = (p.0 - cx, (p.1 - cy) * 2.0);
+    dx.mul_add(dx, dy * dy)
+}
+
+impl App {
+    /// Whether the graph canvas is showing.
+    #[must_use]
+    pub fn graph_active(&self) -> bool {
+        self.tab == Screen::Assets && self.assets.view == AssetView::Graph
+    }
+
+    /// Switch the assets tab between list and graph.
+    pub fn toggle_graph(&mut self) -> Update<Msg> {
+        self.assets.view = match self.assets.view {
+            AssetView::List => AssetView::Graph,
+            AssetView::Graph => AssetView::List,
+        };
+        self.focus = Focus::List;
+        if self.assets.view == AssetView::Graph {
+            self.assets.graph.detail_open = false;
+            self.assets.graph.needs_framing = true;
+            return self
+                .sync_graph()
+                .merge(self.request_latest_window())
+                .merge(Update::redraw());
+        }
+        Update::redraw()
+    }
+
+    /// Rebuild the layout when the visible assets changed: inline for small
+    /// graphs, in the background for large ones (the old layout stays on
+    /// screen meanwhile).
+    pub fn sync_graph(&mut self) -> Update<Msg> {
+        if self.assets.view != AssetView::Graph {
+            return Update::none();
+        }
+        let Some(graph) = self.graph().cloned() else {
+            return Update::none();
+        };
+        let visible = self.assets.visible.clone();
+        let view = &mut self.assets.graph;
+        if !view.stale(&visible) || view.pending.as_ref() == Some(&visible) {
+            return Update::none();
+        }
+        if visible.len() <= INLINE_LAYOUT || self.hub.get().is_none() {
+            view.build(&graph, &visible);
+            return Update::redraw();
+        }
+        view.pending = Some(visible.clone());
+        Update::redraw().with_command(crate::tasks::graph_layout(graph, visible))
+    }
+
+    /// A background layout finished.
+    pub fn graph_layout_done(
+        &mut self,
+        visible: Vec<usize>,
+        layout: std::sync::Arc<bdag_graph::Layout>,
+    ) -> Update<Msg> {
+        // Ignore layouts for a filter the user has since changed.
+        if visible != self.assets.visible {
+            return Update::none();
+        }
+        self.assets.graph.install(visible, layout);
+        self.request_latest_window().merge(Update::redraw())
+    }
+
+    /// The selected asset's position in the layout.
+    fn graph_selected(&self) -> Option<usize> {
+        let layout = self.assets.graph.layout.as_ref()?;
+        let index = self.graph()?.index(self.selected_asset()?)?;
+        layout.position(index)
+    }
+
+    /// Select the asset at a layout position.
+    fn graph_select(&mut self, node: usize) -> Update<Msg> {
+        let Some(index) = self
+            .assets
+            .graph
+            .layout
+            .as_ref()
+            .and_then(|l| l.nodes.get(node))
+            .map(|n| n.index)
+        else {
+            return Update::none();
+        };
+        let Some(row) = self.assets.visible.iter().position(|v| *v == index) else {
+            return Update::none();
+        };
+        self.assets.rows.selected = row;
+        self.assets
+            .rows
+            .clamp(self.assets.visible.len(), self.viewport_rows);
+        self.assets.graph.reveal(node);
+        self.after_asset_selection().merge(self.kick())
+    }
+
+    /// After the selection moved elsewhere (palette, history, lineage
+    /// "go"): bring it into view.
+    pub fn graph_follow_selection(&mut self) -> Update<Msg> {
+        if !self.graph_active() {
+            return Update::none();
+        }
+        let Some(node) = self.graph_selected() else {
+            return Update::none();
+        };
+        self.assets.graph.reveal(node);
+        self.kick()
+    }
+
+    /// Start (or keep) the frame timer while the camera moves.
+    fn kick(&mut self) -> Update<Msg> {
+        let view = &mut self.assets.graph;
+        if view.animating() && !view.frame_scheduled {
+            match self.hub.get() {
+                Some(hub) => {
+                    view.frame_scheduled = true;
+                    hub.schedule_timer_after(TimerId::new(FRAME_TIMER), FRAME);
+                }
+                // Headless (tests): no runtime, so arrive at once.
+                None => view.settle(),
+            }
+        }
+        Update::redraw()
+    }
+
+    /// Advance the camera one frame.
+    pub fn on_graph_frame(&mut self) -> Update<Msg> {
+        self.assets.graph.frame_scheduled = false;
+        let moving = self.assets.graph.step(Instant::now());
+        let update = if moving {
+            self.kick()
+        } else {
+            self.request_latest_window().merge(Update::redraw())
+        };
+        update.merge(Update::redraw())
+    }
+
+    /// Housekeeping on the regular tick: start pending animations (such as
+    /// the opening glide) and fetch status for what came into view.
+    pub fn graph_tick(&mut self) -> Update<Msg> {
+        if !self.graph_active() {
+            return Update::none();
+        }
+        let update = if self.assets.graph.animating() && !self.assets.graph.frame_scheduled {
+            self.kick()
+        } else {
+            Update::none()
+        };
+        update.merge(self.request_latest_window())
+    }
+
+    /// Keys whose status should be fetched: what is on screen, nearest the
+    /// center first.
+    #[must_use]
+    pub fn graph_status_keys(&self) -> Vec<AssetKey> {
+        let (Some(layout), Some(graph)) = (self.assets.graph.layout.as_ref(), self.graph()) else {
+            return Vec::new();
+        };
+        let view = &self.assets.graph;
+        let mut visible = view.visible_nodes();
+        let (cx, cy) = (view.camera.x, view.camera.y);
+        visible.sort_by(|a, b| {
+            let da = layout.center(*a);
+            let db = layout.center(*b);
+            d(da, cx, cy).total_cmp(&d(db, cx, cy))
+        });
+        visible
+            .into_iter()
+            .take(STATUS_BATCH)
+            .map(|i| graph.nodes()[layout.nodes[i].index].asset_key.clone())
+            .collect()
+    }
+
+    /// Keys on the graph canvas. `None` lets the assets tab handle the key.
+    pub fn on_graph_key(&mut self, key: KeyStroke) -> Option<Update<Msg>> {
+        if !self.graph_active() {
+            return None;
+        }
+        if self.focus == Focus::Detail {
+            if key.key == KeyCode::Escape {
+                self.assets.graph.detail_open = false;
+                self.focus = Focus::List;
+                return Some(Update::redraw());
+            }
+            return None;
+        }
+        let m = key.modifiers;
+        if m.ctrl || m.alt {
+            return None;
+        }
+        let view = &self.assets.graph;
+        let (vw, vh) = (
+            f64::from(view.viewport.width),
+            f64::from(view.viewport.height),
+        );
+        let heading = match key.key {
+            KeyCode::Left | KeyCode::Char('h') if !m.shift => Some(Heading::Left),
+            KeyCode::Right | KeyCode::Char('l') if !m.shift => Some(Heading::Right),
+            KeyCode::Up | KeyCode::Char('k') if !m.shift => Some(Heading::Up),
+            KeyCode::Down | KeyCode::Char('j') if !m.shift => Some(Heading::Down),
+            _ => None,
+        };
+        if let Some(heading) = heading {
+            return Some(self.graph_move(heading));
+        }
+        let update = match key.key {
+            KeyCode::Char('H') | KeyCode::Left => self.graph_pan(-vw / 3.0, 0.0),
+            KeyCode::Char('L') | KeyCode::Right => self.graph_pan(vw / 3.0, 0.0),
+            KeyCode::Char('K') | KeyCode::Up | KeyCode::PageUp => self.graph_pan(0.0, -vh / 2.0),
+            KeyCode::Char('J') | KeyCode::Down | KeyCode::PageDown => self.graph_pan(0.0, vh / 2.0),
+            KeyCode::Char('+' | '=') => self.graph_zoom_key(KEY_ZOOM),
+            KeyCode::Char('-' | '_') => self.graph_zoom_key(1.0 / KEY_ZOOM),
+            KeyCode::Char('0') => {
+                if let Some(bounds) = self.assets.graph.layout.as_ref().map(|l| l.bounds) {
+                    self.assets.graph.frame(bounds);
+                }
+                self.kick()
+            }
+            KeyCode::Char('.') => self.graph_focus_selected(),
+            KeyCode::Char('F') => self.graph_frame_lineage(),
+            KeyCode::Char('t') => {
+                self.assets.graph.trace = !self.assets.graph.trace;
+                Update::redraw()
+            }
+            KeyCode::Enter => {
+                if self.selected_asset().is_none() {
+                    return Some(Update::none());
+                }
+                self.assets.graph.detail_open = true;
+                self.focus = Focus::Detail;
+                Update::redraw()
+            }
+            KeyCode::Escape if self.assets.graph.detail_open => {
+                self.assets.graph.detail_open = false;
+                Update::redraw()
+            }
+            _ => return None,
+        };
+        Some(update)
+    }
+
+    fn graph_move(&mut self, heading: Heading) -> Update<Msg> {
+        let view = &self.assets.graph;
+        let next = self.graph_selected().map_or_else(
+            // Nothing selected yet: start nearest the middle of the screen.
+            || {
+                let layout = view.layout.as_ref();
+                let (cx, cy) = (view.camera.x, view.camera.y);
+                view.visible_nodes().into_iter().min_by(|a, b| {
+                    let p = |i: usize| layout.map_or((0.0, 0.0), |l| l.center(i));
+                    d(p(*a), cx, cy).total_cmp(&d(p(*b), cx, cy))
+                })
+            },
+            |from| view.neighbor(from, heading),
+        );
+        next.map_or_else(Update::none, |n| self.graph_select(n))
+    }
+
+    fn graph_pan(&mut self, dx: f64, dy: f64) -> Update<Msg> {
+        self.assets.graph.pan_by(dx, dy);
+        self.kick()
+    }
+
+    /// Zoom around the selection when it is on screen, else the center.
+    fn graph_zoom_key(&mut self, factor: f64) -> Update<Msg> {
+        let at = self.graph_selected().and_then(|s| {
+            let view = &self.assets.graph;
+            let (x, y) = view.layout.as_ref()?.center(s);
+            let (sx, sy) = view.to_screen(x, y);
+            let v = view.viewport;
+            let inside = sx >= f64::from(v.x)
+                && sx < f64::from(v.right())
+                && sy >= f64::from(v.y)
+                && sy < f64::from(v.bottom());
+            inside.then_some((sx, sy))
+        });
+        self.assets.graph.zoom_by(factor, at);
+        self.kick()
+    }
+
+    /// Center on the selection at reading zoom; again for full detail.
+    fn graph_focus_selected(&mut self) -> Update<Msg> {
+        let Some(s) = self.graph_selected() else {
+            return Update::none();
+        };
+        let view = &mut self.assets.graph;
+        let zoom = if (view.target.zoom - READ_ZOOM).abs() < 0.05 {
+            2.2
+        } else {
+            READ_ZOOM
+        };
+        view.focus(s, Some(zoom));
+        self.kick()
+    }
+
+    /// Fit the selection and everything up- and downstream of it.
+    fn graph_frame_lineage(&mut self) -> Update<Msg> {
+        let Some(s) = self.graph_selected() else {
+            return Update::none();
+        };
+        let Some(layout) = self.assets.graph.layout.clone() else {
+            return Update::none();
+        };
+        let o = layout.options;
+        let mut members = layout.reachable(s, true);
+        members.extend(layout.reachable(s, false));
+        members.insert(s);
+        let mut b = Bounds {
+            min_x: f64::INFINITY,
+            min_y: f64::INFINITY,
+            max_x: f64::NEG_INFINITY,
+            max_y: f64::NEG_INFINITY,
+        };
+        for i in members {
+            let n = &layout.nodes[i];
+            b.min_x = b.min_x.min(n.x);
+            b.min_y = b.min_y.min(n.y);
+            b.max_x = b.max_x.max(n.x + o.node_width);
+            b.max_y = b.max_y.max(n.y + o.node_height);
+        }
+        self.assets.graph.frame(b);
+        self.kick()
+    }
+
+    /// Mouse on the graph canvas. `None` when the pointer is elsewhere.
+    #[allow(clippy::too_many_lines)] // one match over every mouse gesture
+    pub fn on_graph_mouse(&mut self, mouse: &MouseEvent) -> Option<Update<Msg>> {
+        if !self.graph_active() || self.modal.is_some() {
+            return None;
+        }
+        let (px, py) = (mouse.position.x, mouse.position.y);
+        let view = &self.assets.graph;
+        let v = view.viewport;
+        let inside = px >= v.x && px < v.right() && py >= v.y && py < v.bottom();
+        let dragging = view.drag.is_some();
+        if !inside && !dragging {
+            return None;
+        }
+        let at = (f64::from(px) + 0.5, f64::from(py) + 0.5);
+        let on_minimap = view
+            .minimap
+            .is_some_and(|r| px >= r.x && px < r.right() && py >= r.y && py < r.bottom());
+        Some(match mouse.kind {
+            MouseEventKind::ScrollUp if mouse.modifiers.shift => self.graph_pan(-8.0, 0.0),
+            MouseEventKind::ScrollDown if mouse.modifiers.shift => self.graph_pan(8.0, 0.0),
+            MouseEventKind::ScrollUp => {
+                self.assets.graph.zoom_by(SCROLL_ZOOM, Some(at));
+                self.kick()
+            }
+            MouseEventKind::ScrollDown => {
+                self.assets.graph.zoom_by(1.0 / SCROLL_ZOOM, Some(at));
+                self.kick()
+            }
+            MouseEventKind::ScrollLeft => self.graph_pan(-6.0, 0.0),
+            MouseEventKind::ScrollRight => self.graph_pan(6.0, 0.0),
+            MouseEventKind::Down(MouseButton::Left | MouseButton::Middle) => {
+                if self.focus != Focus::List {
+                    self.focus = Focus::List;
+                }
+                let node = if on_minimap {
+                    None
+                } else {
+                    self.assets.graph.node_at(px, py)
+                };
+                let camera = self.assets.graph.camera;
+                self.assets.graph.drag = Some(Drag {
+                    start: (px, py),
+                    camera,
+                    moved: false,
+                    node,
+                    minimap: on_minimap,
+                });
+                if on_minimap {
+                    self.minimap_jump(px, py);
+                }
+                Update::redraw()
+            }
+            MouseEventKind::Drag(MouseButton::Left | MouseButton::Middle) => {
+                let Some(mut drag) = self.assets.graph.drag else {
+                    return Some(Update::none());
+                };
+                if drag.minimap {
+                    self.minimap_jump(px, py);
+                    return Some(Update::redraw());
+                }
+                let dx = f64::from(px) - f64::from(drag.start.0);
+                let dy = f64::from(py) - f64::from(drag.start.1);
+                if drag.moved || dx.abs() >= 1.0 || dy.abs() >= 1.0 {
+                    drag.moved = true;
+                    self.assets.graph.drag_to(drag.camera, dx, dy);
+                    self.assets.graph.drag = Some(drag);
+                }
+                Update::redraw()
+            }
+            MouseEventKind::Up(_) => {
+                let drag = self.assets.graph.drag.take();
+                match drag {
+                    Some(Drag {
+                        moved: false,
+                        node: Some(node),
+                        minimap: false,
+                        ..
+                    }) => {
+                        if self.graph_selected() == Some(node) {
+                            self.assets.graph.detail_open = true;
+                            self.focus = Focus::Detail;
+                            Update::redraw()
+                        } else {
+                            self.graph_select(node)
+                        }
+                    }
+                    _ => self.request_latest_window().merge(Update::redraw()),
+                }
+            }
+            MouseEventKind::Move => {
+                let hover = if on_minimap {
+                    None
+                } else {
+                    self.assets.graph.node_at(px, py)
+                };
+                if hover == self.assets.graph.hover {
+                    Update::none()
+                } else {
+                    self.assets.graph.hover = hover;
+                    Update::redraw()
+                }
+            }
+            _ => Update::none(),
+        })
+    }
+
+    /// Center the camera on the world point under a minimap cell.
+    fn minimap_jump(&mut self, px: u16, py: u16) {
+        let view = &mut self.assets.graph;
+        let (Some(r), Some(layout)) = (view.minimap, view.layout.as_ref()) else {
+            return;
+        };
+        let b = layout.bounds;
+        let (iw, ih) = (
+            f64::from(r.width.saturating_sub(2)),
+            f64::from(r.height.saturating_sub(2)),
+        );
+        let fx = ((f64::from(px) + 0.5 - f64::from(r.x + 1)) / iw).clamp(0.0, 1.0);
+        let fy = ((f64::from(py) + 0.5 - f64::from(r.y + 1)) / ih).clamp(0.0, 1.0);
+        view.target.x = b.width().mul_add(fx, b.min_x);
+        view.target.y = b.height().mul_add(fy, b.min_y);
+        view.settle();
+    }
+}

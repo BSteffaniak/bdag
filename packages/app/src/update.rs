@@ -75,6 +75,7 @@ impl App {
                 self.locations.finish(result);
                 Update::redraw()
             }
+            Msg::GraphLayout(visible, layout) => self.graph_layout_done(visible, layout),
             Msg::Graph(result) => {
                 match result {
                     Ok(nodes) => {
@@ -281,6 +282,7 @@ impl App {
         } else {
             Update::none()
         };
+        update = update.merge(self.graph_tick());
         if self.since_log_poll >= self.config.ui.log_poll_secs.max(1) * TICKS_PER_SEC {
             self.since_log_poll = 0;
             update = update.merge(self.poll_run_logs());
@@ -303,11 +305,16 @@ impl App {
         match event {
             Event::Key(key) => self.on_key(*key),
             Event::Paste(text) => Some(self.on_paste(text)),
-            Event::Mouse(mouse) => Some(match mouse.kind {
-                MouseEventKind::ScrollUp => self.move_focused(-3),
-                MouseEventKind::ScrollDown => self.move_focused(3),
-                _ => Update::none(),
-            }),
+            Event::Mouse(mouse) => {
+                Some(
+                    self.on_graph_mouse(mouse)
+                        .unwrap_or_else(|| match mouse.kind {
+                            MouseEventKind::ScrollUp => self.move_focused(-3),
+                            MouseEventKind::ScrollDown => self.move_focused(3),
+                            _ => Update::none(),
+                        }),
+                )
+            }
             Event::Resize(_) => Some(Update::redraw()),
             _ => Some(Update::none()),
         }
@@ -651,6 +658,12 @@ impl App {
     // -- Assets -----------------------------------------------------------
 
     fn on_assets_key(&mut self, key: KeyStroke) -> Update<Msg> {
+        if plain(key, 'V') {
+            return self.toggle_graph();
+        }
+        if let Some(update) = self.on_graph_key(key) {
+            return update;
+        }
         if let Some(delta) = movement(key, self.viewport_rows) {
             return self.move_focused(delta);
         }

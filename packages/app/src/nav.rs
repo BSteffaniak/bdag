@@ -145,7 +145,7 @@ impl App {
         self.assets
             .rows
             .clamp(self.assets.visible.len(), self.viewport_rows);
-        let mut update = self.after_asset_selection();
+        let mut update = self.sync_graph().merge(self.after_asset_selection());
         if selection.needs_status() {
             // Status filters need status for every candidate, not just the window.
             let keys: Vec<AssetKey> = graph
@@ -185,13 +185,20 @@ impl App {
         let Some(graph) = self.graph().cloned() else {
             return Update::none();
         };
-        let start = self.assets.rows.offset();
-        let end = (start + self.viewport_rows + 40).min(self.assets.visible.len());
-        let mut keys: Vec<AssetKey> = self.assets.visible[start.min(end)..end]
-            .iter()
-            .map(|i| graph.nodes()[*i].asset_key.clone())
-            .filter(|k| self.needs_latest(k))
-            .collect();
+        let mut keys: Vec<AssetKey> = if self.graph_active() {
+            self.graph_status_keys()
+                .into_iter()
+                .filter(|k| self.needs_latest(k))
+                .collect()
+        } else {
+            let start = self.assets.rows.offset();
+            let end = (start + self.viewport_rows + 40).min(self.assets.visible.len());
+            self.assets.visible[start.min(end)..end]
+                .iter()
+                .map(|i| graph.nodes()[*i].asset_key.clone())
+                .filter(|k| self.needs_latest(k))
+                .collect()
+        };
         // The detail pane's lineage neighbors too.
         if let Some(key) = &self.assets.detail_key {
             for direction in [
@@ -211,7 +218,9 @@ impl App {
     /// After the asset selection moves: load its detail.
     pub fn after_asset_selection(&mut self) -> Update<Msg> {
         let selected = self.selected_asset().cloned();
-        let mut update = self.request_latest_window();
+        let mut update = self
+            .request_latest_window()
+            .merge(self.graph_follow_selection());
         if selected == self.assets.detail_key {
             return update.merge(Update::redraw());
         }

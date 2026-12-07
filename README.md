@@ -66,6 +66,17 @@ that name instead of the URL host. Nothing is skipped.
 `:` jumps to anything (assets, runs, sensors, backfills, envs; paste a web
 UI link). `?` shows every key. `^K` opens the assistant.
 
+**The lineage graph.** `V` on the Assets tab swaps the list for a graph of
+whatever the scope and filter select (so `+key:revenue+` or `group:sales`
+shape it). Zoom is continuous: scroll (around the pointer) or `+`/`-`, and
+nodes change form with their size, from a density map of dots to one-row
+pills to cards that show status, kinds, partitions, owners, and the
+description. Drag or `HJKL` to pan; `hjkl` moves to the nearest asset in that
+direction; `0` fits everything, `.` focuses the selection, `F` fits its
+lineage, `t` dims everything outside it. Click selects, a second click (or
+`enter`) opens the detail pane, and every asset action (`m`, `n`, …) works
+on the selection. A minimap appears when the graph does not fit.
+
 Writes (materialize, backfill, re-execute, terminate, start/stop, reload)
 always show what will happen and ask first. `--read-only` or
 `env.<name>.read_only = true` refuses them.

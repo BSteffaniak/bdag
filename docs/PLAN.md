@@ -67,6 +67,18 @@ schema.
 locally. Live status (latest materialization, partition counts) is fetched
 lazily for what is visible.
 
+**The graph view.** `bdag_graph::layout` places the selected assets in
+layers (Sugiyama: cycle breaking, longest-path layering with sources pulled
+toward their dependents, dummy points on long edges, barycenter crossing
+reduction, then least-squares vertical placement), packs components onto
+shelves, and gives each node its shortest unique key suffix as a label.
+Large graphs are laid out on a blocking task. The app's camera has a
+continuous zoom animated toward a target (scroll zoom stays anchored under
+the pointer); each node's form follows its on-screen size (braille dots,
+pills, cards whose content grows with them) and edges are Bézier curves on a
+braille canvas, subdivided adaptively and clipped to the screen so a frame
+costs what is visible.
+
 ## Configuration
 
 Layered TOML (see `bdag_config`). The only built-in environment is `local`

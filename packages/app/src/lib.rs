@@ -21,6 +21,8 @@ mod assistant;
 mod assistant_backend;
 pub mod deeplink;
 mod field;
+mod graph_input;
+pub mod graph_view;
 pub mod msg;
 mod nav;
 mod program;

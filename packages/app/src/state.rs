@@ -169,6 +169,16 @@ impl AssetTab {
     }
 }
 
+/// How the assets tab shows the selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AssetView {
+    /// A list with a detail pane.
+    #[default]
+    List,
+    /// The zoomable lineage graph.
+    Graph,
+}
+
 /// One row of the lineage tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LineageRow {
@@ -221,6 +231,10 @@ pub struct AssetsState {
     pub events_cursor: usize,
     /// Rows the detail pane can show (layout write-back).
     pub detail_rows: usize,
+    /// List or graph.
+    pub view: AssetView,
+    /// The graph canvas.
+    pub graph: crate::graph_view::GraphView,
 }
 
 impl Default for AssetsState {
@@ -242,6 +256,8 @@ impl Default for AssetsState {
             lineage_cursor: 0,
             events_cursor: 0,
             detail_rows: 10,
+            view: AssetView::List,
+            graph: crate::graph_view::GraphView::default(),
         }
     }
 }

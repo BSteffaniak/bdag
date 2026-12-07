@@ -39,6 +39,9 @@ impl Program for BdagProgram {
             RuntimeEvent::Terminal(event) => self.app.on_event(&event).unwrap_or_else(Update::exit),
             RuntimeEvent::Message(Msg::InputError(error)) => return Err(error),
             RuntimeEvent::Message(msg) => self.app.on_message(msg),
+            RuntimeEvent::Timer(id) if id.as_str() == crate::graph_input::FRAME_TIMER => {
+                self.app.on_graph_frame()
+            }
             RuntimeEvent::Timer(_) => Update::none(),
         })
     }
