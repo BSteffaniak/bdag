@@ -35,7 +35,7 @@ building.
 | `bdag_config` | layered loading (`bmux_config_composition`), project-file restrictions | talk to Dagster |
 | `bdag_client_models` | Dagster data types, formatting helpers | do I/O |
 | `bdag_client` | GraphQL operations, transport, TLS | render anything |
-| `bdag_graph` | asset index, lineage, selection syntax | do I/O |
+| `bdag_graph` | asset index, lineage, selection syntax, layered layout | do I/O |
 | `bdag_theme` | palettes and styles | depend on app state |
 | `bdag_assistant_models` | the app ↔ assistant contract | depend on Bcode |
 | `bdag_assistant` | Bcode bridge, tool specs and invocation | call Dagster mutations directly (writes go through the app) |

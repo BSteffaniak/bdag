@@ -28,6 +28,10 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use bdag_client_models::{AssetKey, AssetNode, AssetStatus};
 
+pub mod layout;
+
+pub use layout::{Bounds, LaidEdge, LaidNode, Layout, LayoutOptions, Region, RegionLevel, layout};
+
 /// Lineage direction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Direction {
