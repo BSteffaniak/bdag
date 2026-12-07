@@ -1,0 +1,23 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "bdag: a terminal client for Dagster"
+edition.workspace    = true
+keywords             = ["dagster", "cli", "tui"]
+license.workspace    = true
+name                 = "bdag"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[[bin]]
+name = "bdag"
+path = "src/main.rs"
+
+[dependencies]
+bdag_cli = { workspace = true }
+
+[features]
+default = []
+
+fail-on-warnings = ["bdag_cli/fail-on-warnings"]

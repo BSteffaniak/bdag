@@ -1,0 +1,181 @@
+use std::sync::Arc;
+
+use serde_json::json;
+
+use crate::testing::{Canned, operation_name};
+use crate::{Client, ClientError, PartitionSelection, RunsFilter};
+use bdag_client_models::{AssetKey, AssetNode, InstigationStatus, RunStatus};
+
+fn node(key: &str, location: &str, jobs: &[&str]) -> AssetNode {
+    serde_json::from_value(json!({
+        "id": key,
+        "assetKey": {"path": key.split('/').collect::<Vec<_>>()},
+        "groupName": "g",
+        "jobNames": jobs,
+        "repository": {"name": "__repository__", "location": {"name": location}},
+    }))
+    .unwrap()
+}
+
+#[test]
+fn operation_names() {
+    assert_eq!(operation_name("query Version { version }"), "Version");
+    assert_eq!(operation_name("\nmutation LaunchRun($p: X) {}"), "LaunchRun");
+}
+
+#[tokio::test]
+async fn runs_decode_and_send_filter() {
+    let canned = Canned::new().with(
+        "Runs",
+        json!({"runsOrError": {"__typename": "Runs", "results": [{
+            "runId": "r1", "status": "STARTED", "jobName": "j", "creationTime": 1.0,
+            "tags": [], "canTerminate": true
+        }]}}),
+    );
+    let client = Client::new(Arc::new(canned.clone()));
+    let filter = RunsFilter {
+        statuses: vec![RunStatus::Started],
+        ..RunsFilter::default()
+    };
+    let runs = client.runs(&filter, None, 10).await.unwrap();
+    assert_eq!(runs[0].run_id, "r1");
+    let (_, vars) = &canned.requests()[0];
+    assert_eq!(vars["filter"]["statuses"], json!(["STARTED"]));
+}
+
+#[tokio::test]
+async fn python_errors_surface_with_causes() {
+    let canned = Canned::new().with(
+        "Run",
+        json!({"runOrError": {"__typename": "PythonError", "message": "boom",
+            "stack": [], "errorChain": [{"isExplicitLink": true,
+                "error": {"message": "root cause", "stack": []}}]}}),
+    );
+    let err = Client::new(Arc::new(canned))
+        .run_detail("x")
+        .await
+        .unwrap_err();
+    assert!(matches!(&err, ClientError::Python(m) if m.contains("root cause")), "{err}");
+}
+
+#[tokio::test]
+async fn not_found_maps() {
+    let canned = Canned::new().with(
+        "Run",
+        json!({"runOrError": {"__typename": "RunNotFoundError", "message": "Run x not found"}}),
+    );
+    let err = Client::new(Arc::new(canned))
+        .run_detail("x")
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ClientError::NotFound(_)));
+}
+
+#[tokio::test]
+async fn materialize_uses_shared_asset_job_and_partition_tag() {
+    let canned = Canned::new().with(
+        "LaunchRun",
+        json!({"launchRun": {"__typename": "LaunchRunSuccess", "run": {"runId": "new"}}}),
+    );
+    let client = Client::new(Arc::new(canned.clone()));
+    let assets = [
+        node("a/x", "loc", &["__ASSET_JOB_1", "__ASSET_JOB_0"]),
+        node("a/y", "loc", &["__ASSET_JOB_0"]),
+    ];
+    let id = client.materialize(&assets, Some("AR"), &[]).await.unwrap();
+    assert_eq!(id, "new");
+    let (_, vars) = &canned.requests()[0];
+    assert_eq!(vars["params"]["selector"]["jobName"], "__ASSET_JOB_0");
+    assert_eq!(
+        vars["params"]["executionMetadata"]["tags"][0]["value"],
+        "AR"
+    );
+}
+
+#[tokio::test]
+async fn materialize_refuses_mixed_locations() {
+    let client = Client::new(Arc::new(Canned::new()));
+    let assets = [
+        node("a/x", "one", &["__ASSET_JOB"]),
+        node("a/y", "two", &["__ASSET_JOB"]),
+    ];
+    let err = client.materialize(&assets, None, &[]).await.unwrap_err();
+    assert!(matches!(err, ClientError::Refused { .. }));
+}
+
+#[tokio::test]
+async fn launch_refusal_carries_message() {
+    let canned = Canned::new().with(
+        "LaunchBackfill",
+        json!({"launchPartitionBackfill": {"__typename": "PartitionKeysNotFoundError",
+            "message": "Partition keys XX not found"}}),
+    );
+    let err = Client::new(Arc::new(canned))
+        .launch_backfill(
+            &[AssetKey::parse("a/x")],
+            &PartitionSelection::Keys(vec!["XX".into()]),
+            None,
+            &[],
+        )
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("XX not found"), "{err}");
+}
+
+#[tokio::test]
+async fn instigators_flatten_repositories() {
+    let canned = Canned::new().with(
+        "Instigators",
+        json!({"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": [{
+            "name": "__repository__", "location": {"name": "analytics"},
+            "sensors": [{"name": "s", "sensorType": "STANDARD", "minIntervalSeconds": 30,
+                "description": "", "targets": [{"pipelineName": "job"}],
+                "nextTick": {"timestamp": 5.0},
+                "sensorState": {"id": "i", "selectorId": "sel", "status": "RUNNING",
+                    "typeSpecificData": {"lastCursor": "c"}, "ticks": [
+                        {"tickId": "1", "status": "SKIPPED", "timestamp": 1.0,
+                         "runIds": [], "skipReason": "nothing new",
+                         "requestedAssetMaterializationCount": 0}]}}],
+            "schedules": [{"name": "daily", "cronSchedule": "0 0 * * *",
+                "executionTimezone": "UTC", "pipelineName": "job", "description": null,
+                "scheduleState": {"id": "j", "selectorId": "sel2", "status": "STOPPED",
+                    "typeSpecificData": {}, "ticks": []},
+                "futureTicks": {"results": [{"timestamp": 9.0}]}}]
+        }]}}),
+    );
+    let all = Client::new(Arc::new(canned))
+        .instigators(5)
+        .await
+        .unwrap();
+    assert_eq!(all.len(), 2);
+    let sensor = all.iter().find(|i| i.name == "s").unwrap();
+    assert_eq!(sensor.status, InstigationStatus::Running);
+    assert_eq!(sensor.cursor.as_deref(), Some("c"));
+    assert_eq!(
+        sensor.last_tick().unwrap().skip_reason.as_deref(),
+        Some("nothing new")
+    );
+    let schedule = all.iter().find(|i| i.name == "daily").unwrap();
+    assert_eq!(schedule.next_tick, Some(9.0));
+}
+
+#[tokio::test]
+async fn logs_tolerate_unknown_event_shapes() {
+    let canned = Canned::new().with(
+        "RunLogs",
+        json!({"logsForRun": {"__typename": "EventConnection", "cursor": "c2", "hasMore": false,
+            "events": [
+                {"__typename": "ExecutionStepFailureEvent", "message": "failed",
+                 "timestamp": "1700000000000", "level": "ERROR", "stepKey": "s",
+                 "error": {"message": "KeyError", "stack": ["  line 1\n"], "errorChain": []}},
+                {"__typename": "SomeFutureEvent"}
+            ]}}),
+    );
+    let page = Client::new(Arc::new(canned))
+        .run_logs("r", None, 100)
+        .await
+        .unwrap();
+    assert_eq!(page.events.len(), 2);
+    assert!(page.events[0].is_failure());
+    assert_eq!(page.cursor, "c2");
+}

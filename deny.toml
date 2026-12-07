@@ -1,0 +1,47 @@
+[advisories]
+db-path = "~/.cargo/advisory-db"
+# All three are transitive through `pgp` 0.21, whose version requirements
+# preclude a fixed release. Revisit whenever `pgp` is bumped.
+ignore = [
+    # rsa: Marvin timing side channel on RSA decryption. We only decrypt
+    # keys locally; no remote oracle exists.
+    { id = "RUSTSEC-2023-0071", reason = "transitive via pgp; local-only RSA decryption, no oracle" },
+    # crypto-bigint 0.5: timing variability in ECC paths bdag never uses.
+    { id = "RUSTSEC-2026-0387", reason = "transitive via pgp; ECC paths unused" },
+    # curve25519-dalek AVX-512 backend bug; X25519/Ed25519 unused by bdag.
+    { id = "RUSTSEC-2026-0620", reason = "transitive via pgp; Curve25519 unused" },
+]
+version = 2
+
+[licenses]
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CDLA-Permissive-2.0",            # webpki-root-certs (Mozilla root CA data, via reqwest/rustls)
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.8
+version = 2
+
+[bans]
+multiple-versions = "warn"
+wildcards         = "allow"
+
+[sources]
+allow-registry   = ["https://github.com/rust-lang/crates.io-index"]
+unknown-git      = "deny"
+unknown-registry = "deny"
+# bmux, sshenv, and switchy follow their master branches until they are
+# consumed from crates.io.
+allow-git = [
+    "https://github.com/BSteffaniak/bmux",
+    "https://github.com/BSteffaniak/sshenv",
+    "https://github.com/MoosicBox/MoosicBox",
+]

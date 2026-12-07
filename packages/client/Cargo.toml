@@ -1,0 +1,35 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "Dagster GraphQL client for bdag"
+edition.workspace    = true
+keywords             = ["dagster", "graphql", "client"]
+license.workspace    = true
+name                 = "bdag_client"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+bdag_client_models       = { workspace = true }
+bdag_config_models       = { workspace = true }
+log                      = { workspace = true }
+rustls                   = { workspace = true }
+rustls-platform-verifier = { workspace = true }
+serde                    = { workspace = true }
+serde_json               = { workspace = true }
+switchy_http             = { workspace = true, features = ["json", "native", "net-tokio"] }
+thiserror                = { workspace = true }
+
+[dev-dependencies]
+apollo-compiler = { workspace = true }
+tokio           = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[features]
+default = []
+
+fail-on-warnings = [
+    "bdag_client_models/fail-on-warnings",
+    "bdag_config_models/fail-on-warnings",
+    "switchy_http/fail-on-warnings",
+]

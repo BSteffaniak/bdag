@@ -1,0 +1,16 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "The bdag full-screen terminal UI for Dagster, built on bmux"
+edition.workspace    = true
+keywords             = ["dagster", "tui", "bmux"]
+license.workspace    = true
+name                 = "bdag_app"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[features]
+default = []
+
+fail-on-warnings = []

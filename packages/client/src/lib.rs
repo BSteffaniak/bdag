@@ -1,0 +1,996 @@
+#![cfg_attr(feature = "fail-on-warnings", deny(warnings))]
+#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
+#![allow(clippy::multiple_crate_versions)]
+
+//! A typed client for the Dagster webserver's GraphQL API.
+//!
+//! * [`Transport`] sends one GraphQL request and returns the `data` object.
+//!   [`HttpTransport`] is the real one (`switchy_http` + rustls, with the
+//!   `tls_server_name` override from [`tls`]); [`testing::Canned`] serves
+//!   fixtures in tests.
+//! * [`Client`] wraps a transport with one method per operation in [`ops`],
+//!   decoding into `bdag_client_models` types and turning GraphQL error union
+//!   members (`PythonError`, `RunNotFoundError`, …) into [`ClientError`]s.
+
+pub mod ops;
+mod partitions;
+pub mod testing;
+pub mod tls;
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+pub use bdag_client_models as models;
+use bdag_client_models::{
+    AssetEvent, AssetKey, AssetLatestInfo, AssetNode, Backfill, CapturedLogs, InstigationStatus,
+    InstigationType, Instigator, LocationStatus, LogsPage, PartitionStats, PartitionStatus,
+    PythonError, RepoAddress, RunDetail, RunStatus, RunSummary, Tick,
+};
+use bdag_config_models::EnvProfile;
+pub use partitions::resolve_partition_statuses;
+
+/// The Dagster version `graphql/schema.graphql` was dumped from.
+pub const SCHEMA_VERSION: &str = "1.13.26";
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+/// Errors from the client.
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum ClientError {
+    /// The request never got a response (DNS, TCP, TLS, timeout).
+    #[error("{0}")]
+    Network(String),
+    /// The server answered with an HTTP error.
+    #[error("HTTP {status}: {body}")]
+    Http {
+        /// Status code.
+        status: u16,
+        /// Start of the body.
+        body: String,
+    },
+    /// GraphQL-level errors (bad query, server exception).
+    #[error("GraphQL error: {0}")]
+    GraphQl(String),
+    /// The server returned a Python exception.
+    #[error("{0}")]
+    Python(String),
+    /// The thing does not exist.
+    #[error("not found: {0}")]
+    NotFound(String),
+    /// A mutation was refused (unauthorized, invalid, conflict…).
+    #[error("{kind}: {message}")]
+    Refused {
+        /// The result type (`UnauthorizedError`, …).
+        kind: String,
+        /// Its message.
+        message: String,
+    },
+    /// The response did not have the expected shape.
+    #[error("unexpected response: {0}")]
+    Decode(String),
+    /// Client setup failed.
+    #[error("{0}")]
+    Setup(String),
+}
+
+impl ClientError {
+    /// Whether the error means the server could not be reached at all.
+    #[must_use]
+    pub const fn is_network(&self) -> bool {
+        matches!(self, Self::Network(_))
+    }
+}
+
+/// A boxed, sendable future.
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Sends one GraphQL request and returns the response's `data` object.
+pub trait Transport: Send + Sync + std::fmt::Debug {
+    /// Execute `document` with `variables`.
+    fn execute(&self, document: String, variables: Value) -> BoxFuture<'_, Result<Value, ClientError>>;
+}
+
+/// The real transport over HTTP(S).
+#[derive(Debug, Clone)]
+pub struct HttpTransport {
+    url: String,
+    http: switchy_http::native::Client,
+}
+
+/// Response bodies above this are refused (asset graphs are a few MiB).
+const BODY_LIMIT: u64 = 256 * 1024 * 1024;
+
+impl HttpTransport {
+    /// Build a transport for an environment.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::Setup`] if TLS or the HTTP client cannot be set up
+    pub fn new(env: &EnvProfile) -> Result<Self, ClientError> {
+        let tls = tls::client_config(env.tls_server_name.as_deref())
+            .map_err(|e| ClientError::Setup(format!("TLS setup failed: {e}")))?;
+        let http = switchy_http::native::Client::builder()
+            .timeout(Duration::from_secs(120))
+            .connect_timeout(Duration::from_secs(10))
+            .user_agent(concat!("bdag/", env!("CARGO_PKG_VERSION")))
+            .tls_config(Arc::new(tls))
+            .build()
+            .map_err(|e| ClientError::Setup(e.to_string()))?;
+        Ok(Self {
+            url: env.url.trim().to_owned(),
+            http,
+        })
+    }
+}
+
+impl Transport for HttpTransport {
+    fn execute(&self, document: String, variables: Value) -> BoxFuture<'_, Result<Value, ClientError>> {
+        Box::pin(async move {
+            let body = json!({ "query": document, "variables": variables });
+            let response = self
+                .http
+                .post(&self.url)
+                .header("accept", "application/json")
+                .json(&body)
+                .send()
+                .await
+                .map_err(|e| network_error(&e))?;
+            let status = response.status();
+            let bytes = response
+                .bytes_limited(BODY_LIMIT)
+                .await
+                .map_err(|e| network_error(&e))?;
+            if !(200..300).contains(&status) {
+                let text = String::from_utf8_lossy(&bytes);
+                // GraphQL servers may send errors with 400; surface them.
+                if let Ok(value) = serde_json::from_slice::<Value>(&bytes)
+                    && let Some(errors) = graphql_errors(&value)
+                {
+                    return Err(ClientError::GraphQl(errors));
+                }
+                return Err(ClientError::Http {
+                    status,
+                    body: text.chars().take(300).collect(),
+                });
+            }
+            let value: Value = serde_json::from_slice(&bytes)
+                .map_err(|e| ClientError::Decode(format!("response is not JSON: {e}")))?;
+            if let Some(errors) = graphql_errors(&value) {
+                return Err(ClientError::GraphQl(errors));
+            }
+            value
+                .get("data")
+                .cloned()
+                .filter(|d| !d.is_null())
+                .ok_or_else(|| ClientError::Decode("response has no data".to_owned()))
+        })
+    }
+}
+
+fn network_error(e: &switchy_http::native::Error) -> ClientError {
+    use switchy_http::native::Error;
+    ClientError::Network(match e {
+        Error::Tls(inner) => format!("TLS: {inner}"),
+        Error::Timeout => "timed out".to_owned(),
+        Error::Connect(inner) => format!("cannot connect: {inner}"),
+        other => other.to_string(),
+    })
+}
+
+fn graphql_errors(value: &Value) -> Option<String> {
+    let errors = value.get("errors")?.as_array()?;
+    if errors.is_empty() {
+        return None;
+    }
+    Some(
+        errors
+            .iter()
+            .map(|e| {
+                e.get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("(no message)")
+                    .to_owned()
+            })
+            .collect::<Vec<_>>()
+            .join("; "),
+    )
+}
+
+/// Filters for [`Client::runs`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RunsFilter {
+    /// Only these statuses.
+    pub statuses: Vec<RunStatus>,
+    /// Only this job.
+    pub job_name: Option<String>,
+    /// Only runs with these tags (`key`, `value`).
+    pub tags: Vec<(String, String)>,
+    /// Only these run ids.
+    pub run_ids: Vec<String>,
+}
+
+impl RunsFilter {
+    fn to_json(&self) -> Value {
+        let mut filter = serde_json::Map::new();
+        if !self.statuses.is_empty() {
+            filter.insert(
+                "statuses".into(),
+                self.statuses.iter().map(|s| s.as_graphql()).collect(),
+            );
+        }
+        if let Some(job) = &self.job_name {
+            filter.insert("pipelineName".into(), json!(job));
+        }
+        if !self.tags.is_empty() {
+            filter.insert(
+                "tags".into(),
+                self.tags
+                    .iter()
+                    .map(|(k, v)| json!({"key": k, "value": v}))
+                    .collect(),
+            );
+        }
+        if !self.run_ids.is_empty() {
+            filter.insert("runIds".into(), json!(self.run_ids));
+        }
+        Value::Object(filter)
+    }
+}
+
+/// One asset's partition stats and recent events.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AssetDetail {
+    /// Partition counts (partitioned assets).
+    pub partition_stats: Option<PartitionStats>,
+    /// Materializations and observations, newest first.
+    pub events: Vec<AssetEvent>,
+}
+
+/// What to re-execute.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReexecuteStrategy {
+    /// Only failed steps (and what depends on them).
+    FromFailure,
+    /// Only failed assets.
+    FromAssetFailure,
+    /// Everything.
+    AllSteps,
+}
+
+impl ReexecuteStrategy {
+    const fn as_graphql(self) -> &'static str {
+        match self {
+            Self::FromFailure => "FROM_FAILURE",
+            Self::FromAssetFailure => "FROM_ASSET_FAILURE",
+            Self::AllSteps => "ALL_STEPS",
+        }
+    }
+}
+
+/// The partitions a launch targets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PartitionSelection {
+    /// Unpartitioned (or the latest partition is not wanted).
+    None,
+    /// Exactly these keys.
+    Keys(Vec<String>),
+    /// Every partition.
+    All,
+}
+
+/// A Dagster GraphQL client.
+#[derive(Debug, Clone)]
+pub struct Client {
+    transport: Arc<dyn Transport>,
+}
+
+impl Client {
+    /// A client over `transport`.
+    #[must_use]
+    pub fn new(transport: Arc<dyn Transport>) -> Self {
+        Self { transport }
+    }
+
+    /// A client over HTTP for an environment.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::Setup`] if the HTTP client cannot be built
+    pub fn for_env(env: &EnvProfile) -> Result<Self, ClientError> {
+        Ok(Self::new(Arc::new(HttpTransport::new(env)?)))
+    }
+
+    async fn run(&self, operation: &str, variables: Value) -> Result<Value, ClientError> {
+        self.transport
+            .execute(ops::document(operation), variables)
+            .await
+    }
+
+    /// Run an arbitrary document (for `bdag query`); returns `data`.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn raw(&self, document: &str, variables: Value) -> Result<Value, ClientError> {
+        self.transport.execute(document.to_owned(), variables).await
+    }
+
+    /// The server's Dagster version.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn version(&self) -> Result<String, ClientError> {
+        let data = self.run(ops::VERSION, json!({})).await?;
+        data.get("version")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .ok_or_else(|| ClientError::Decode("no version".to_owned()))
+    }
+
+    /// Code locations and their load state.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn locations(&self) -> Result<Vec<LocationStatus>, ClientError> {
+        let data = self.run(ops::LOCATIONS, json!({})).await?;
+        let workspace = union_ok(&data["workspaceOrError"], "Workspace")?;
+        let entries = workspace["locationEntries"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let mut out = Vec::with_capacity(entries.len());
+        for entry in entries {
+            let inner = &entry["locationOrLoadError"];
+            let error = (inner["__typename"] == "PythonError")
+                .then(|| decode::<PythonError>(inner.clone()))
+                .transpose()?;
+            let repositories = inner["repositories"]
+                .as_array()
+                .map_or_default(|r| {
+                    r.iter()
+                        .filter_map(|r| r["name"].as_str().map(str::to_owned))
+                        .collect()
+                });
+            let libraries = inner["dagsterLibraryVersions"]
+                .as_array()
+                .map_or_default(|libs| {
+                    libs.iter()
+                        .filter_map(|l| {
+                            Some((
+                                l["name"].as_str()?.to_owned(),
+                                l["version"].as_str()?.to_owned(),
+                            ))
+                        })
+                        .collect()
+                });
+            out.push(LocationStatus {
+                name: entry["name"].as_str().unwrap_or_default().to_owned(),
+                loading: entry["loadStatus"] == "LOADING",
+                error,
+                updated: entry["updatedTimestamp"].as_f64().unwrap_or_default(),
+                version_key: entry["versionKey"].as_str().unwrap_or_default().to_owned(),
+                repositories,
+                libraries,
+            });
+        }
+        out.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(out)
+    }
+
+    /// Every asset definition.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn asset_graph(&self) -> Result<Vec<AssetNode>, ClientError> {
+        let data = self.run(ops::ASSET_GRAPH, json!({})).await?;
+        decode(data["assetNodes"].clone())
+    }
+
+    /// Latest status for `keys` (batched by the caller; ~200 per call is fine).
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn assets_latest(&self, keys: &[AssetKey]) -> Result<Vec<AssetLatestInfo>, ClientError> {
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        let data = self
+            .run(ops::ASSETS_LATEST, json!({ "keys": key_inputs(keys) }))
+            .await?;
+        decode(data["assetsLatestInfo"].clone())
+    }
+
+    /// Partition stats and the latest `limit` materializations/observations.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::NotFound`] for an unknown asset
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn asset_detail(&self, key: &AssetKey, limit: u32) -> Result<AssetDetail, ClientError> {
+        let data = self
+            .run(
+                ops::ASSET_DETAIL,
+                json!({ "key": {"path": key.path}, "limit": limit }),
+            )
+            .await?;
+        let node = union_ok(&data["assetNodeOrError"], "AssetNode")?;
+        let partition_stats = (!node["partitionStats"].is_null())
+            .then(|| decode::<PartitionStats>(node["partitionStats"].clone()))
+            .transpose()?;
+        let mut events: Vec<AssetEvent> = decode(node["assetMaterializations"].clone())?;
+        events.extend(decode::<Vec<AssetEvent>>(node["assetObservations"].clone())?);
+        events.sort_by(|a, b| {
+            b.epoch_secs()
+                .unwrap_or_default()
+                .total_cmp(&a.epoch_secs().unwrap_or_default())
+        });
+        events.truncate(limit as usize);
+        Ok(AssetDetail {
+            partition_stats,
+            events,
+        })
+    }
+
+    /// Every partition of an asset with its status, in key order.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::NotFound`] for an unknown asset
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn asset_partitions(&self, key: &AssetKey) -> Result<Vec<PartitionStatus>, ClientError> {
+        let data = self
+            .run(ops::ASSET_PARTITIONS, json!({ "key": {"path": key.path} }))
+            .await?;
+        let node = union_ok(&data["assetNodeOrError"], "AssetNode")?;
+        Ok(resolve_partition_statuses(
+            &node["partitionKeysByDimension"],
+            &node["assetPartitionStatuses"],
+        ))
+    }
+
+    /// A page of runs, newest first. Pass the last run id as `cursor` for
+    /// the next page.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn runs(
+        &self,
+        filter: &RunsFilter,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<RunSummary>, ClientError> {
+        let data = self
+            .run(
+                ops::RUNS,
+                json!({ "filter": filter.to_json(), "cursor": cursor, "limit": limit }),
+            )
+            .await?;
+        let runs = union_ok(&data["runsOrError"], "Runs")?;
+        decode(runs["results"].clone())
+    }
+
+    /// One run with step stats.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::NotFound`] for an unknown run
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn run_detail(&self, run_id: &str) -> Result<RunDetail, ClientError> {
+        let data = self.run(ops::RUN, json!({ "runId": run_id })).await?;
+        decode(union_ok(&data["runOrError"], "Run")?.clone())
+    }
+
+    /// A page of a run's event log after `cursor`.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::NotFound`] for an unknown run
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn run_logs(
+        &self,
+        run_id: &str,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<LogsPage, ClientError> {
+        let data = self
+            .run(
+                ops::RUN_LOGS,
+                json!({ "runId": run_id, "cursor": cursor, "limit": limit }),
+            )
+            .await?;
+        let page = union_ok(&data["logsForRun"], "EventConnection")?;
+        // Unknown event types decode with defaults; drop entries that are
+        // not objects at all.
+        let events = page["events"]
+            .as_array()
+            .map_or_default(|events| {
+                events
+                    .iter()
+                    .filter_map(|e| serde_json::from_value(e.clone()).ok())
+                    .collect()
+            });
+        Ok(LogsPage {
+            events,
+            cursor: page["cursor"].as_str().unwrap_or_default().to_owned(),
+            has_more: page["hasMore"].as_bool().unwrap_or(false),
+        })
+    }
+
+    /// Captured stdout/stderr for a compute-log file (`fileKey` from a
+    /// `LogsCapturedEvent`, usually the step key).
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn captured_logs(&self, run_id: &str, file_key: &str) -> Result<CapturedLogs, ClientError> {
+        let data = self
+            .run(
+                ops::CAPTURED_LOGS,
+                json!({ "runId": run_id, "fileKey": file_key }),
+            )
+            .await?;
+        let run = union_ok(&data["runOrError"], "Run")?;
+        decode(run["capturedLogs"].clone())
+    }
+
+    /// Every sensor and schedule with its last `tick_limit` ticks.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn instigators(&self, tick_limit: u32) -> Result<Vec<Instigator>, ClientError> {
+        let data = self
+            .run(ops::INSTIGATORS, json!({ "tickLimit": tick_limit }))
+            .await?;
+        let repos = union_ok(&data["repositoriesOrError"], "RepositoryConnection")?;
+        let mut out = Vec::new();
+        for repo in repos["nodes"].as_array().into_iter().flatten() {
+            let address = RepoAddress {
+                location: repo["location"]["name"].as_str().unwrap_or_default().to_owned(),
+                repository: repo["name"].as_str().unwrap_or_default().to_owned(),
+            };
+            for sensor in repo["sensors"].as_array().into_iter().flatten() {
+                out.push(instigator_from(
+                    sensor,
+                    &sensor["sensorState"],
+                    InstigationType::Sensor,
+                    &address,
+                )?);
+            }
+            for schedule in repo["schedules"].as_array().into_iter().flatten() {
+                out.push(instigator_from(
+                    schedule,
+                    &schedule["scheduleState"],
+                    InstigationType::Schedule,
+                    &address,
+                )?);
+            }
+        }
+        out.sort_by(|a, b| (&a.address.location, &a.name).cmp(&(&b.address.location, &b.name)));
+        Ok(out)
+    }
+
+    /// The last `limit` ticks of one sensor or schedule.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn instigator_ticks(
+        &self,
+        address: &RepoAddress,
+        name: &str,
+        limit: u32,
+    ) -> Result<Vec<Tick>, ClientError> {
+        let data = self
+            .run(
+                ops::INSTIGATOR_TICKS,
+                json!({
+                    "selector": {
+                        "repositoryName": address.repository,
+                        "repositoryLocationName": address.location,
+                        "name": name,
+                    },
+                    "tickLimit": limit,
+                }),
+            )
+            .await?;
+        let state = union_ok(&data["instigationStateOrError"], "InstigationState")?;
+        decode(state["ticks"].clone())
+    }
+
+    /// A page of backfills, newest first (cursor: the last backfill id).
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn backfills(&self, cursor: Option<&str>, limit: u32) -> Result<Vec<Backfill>, ClientError> {
+        let data = self
+            .run(ops::BACKFILLS, json!({ "cursor": cursor, "limit": limit }))
+            .await?;
+        let page = union_ok(&data["partitionBackfillsOrError"], "PartitionBackfills")?;
+        decode(page["results"].clone())
+    }
+
+    /// One backfill.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::NotFound`] for an unknown backfill
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn backfill(&self, id: &str) -> Result<Backfill, ClientError> {
+        let data = self.run(ops::BACKFILL, json!({ "id": id })).await?;
+        decode(union_ok(&data["partitionBackfillOrError"], "PartitionBackfill")?.clone())
+    }
+
+    // -- Mutations --------------------------------------------------------
+
+    /// Materialize assets that share one code location, in one run through
+    /// their implicit asset job (as the UI's "Materialize" does). With one
+    /// partition key, the run targets that partition; several keys or all
+    /// partitions launch a backfill instead (see [`Client::launch_backfill`]).
+    ///
+    /// Returns the run id.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::Refused`] if the assets span locations, no asset job
+    ///   covers them, or Dagster rejects the run
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn materialize(
+        &self,
+        assets: &[AssetNode],
+        partition: Option<&str>,
+        extra_tags: &[(String, String)],
+    ) -> Result<String, ClientError> {
+        let (address, job) = asset_job(assets)?;
+        let mut tags: Vec<Value> = extra_tags
+            .iter()
+            .map(|(k, v)| json!({"key": k, "value": v}))
+            .collect();
+        if let Some(partition) = partition {
+            tags.push(json!({"key": "dagster/partition", "value": partition}));
+        }
+        let keys: Vec<AssetKey> = assets.iter().map(|a| a.asset_key.clone()).collect();
+        let params = json!({
+            "selector": {
+                "jobName": job,
+                "repositoryName": address.repository,
+                "repositoryLocationName": address.location,
+                "assetSelection": key_inputs(&keys),
+            },
+            "executionMetadata": { "tags": tags },
+        });
+        let data = self.run(ops::LAUNCH_RUN, json!({ "params": params })).await?;
+        run_id_from(&data["launchRun"])
+    }
+
+    /// Launch an asset backfill over `selection` for `assets`. Returns the
+    /// backfill id.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::Refused`] if Dagster rejects the backfill
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn launch_backfill(
+        &self,
+        assets: &[AssetKey],
+        selection: &PartitionSelection,
+        title: Option<&str>,
+        extra_tags: &[(String, String)],
+    ) -> Result<String, ClientError> {
+        let mut params = serde_json::Map::new();
+        params.insert("assetSelection".into(), key_inputs(assets));
+        match selection {
+            PartitionSelection::All => {
+                params.insert("allPartitions".into(), json!(true));
+            }
+            PartitionSelection::Keys(keys) => {
+                params.insert("partitionNames".into(), json!(keys));
+            }
+            PartitionSelection::None => {}
+        }
+        if let Some(title) = title {
+            params.insert("title".into(), json!(title));
+        }
+        if !extra_tags.is_empty() {
+            params.insert(
+                "tags".into(),
+                extra_tags
+                    .iter()
+                    .map(|(k, v)| json!({"key": k, "value": v}))
+                    .collect(),
+            );
+        }
+        let data = self
+            .run(ops::LAUNCH_BACKFILL, json!({ "params": Value::Object(params) }))
+            .await?;
+        backfill_id_from(&data["launchPartitionBackfill"])
+    }
+
+    /// Re-execute a run. Returns the new run id.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::Refused`] if Dagster rejects the re-execution
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn reexecute(&self, run_id: &str, strategy: ReexecuteStrategy) -> Result<String, ClientError> {
+        let data = self
+            .run(
+                ops::REEXECUTE_RUN,
+                json!({ "params": { "parentRunId": run_id, "strategy": strategy.as_graphql() } }),
+            )
+            .await?;
+        run_id_from(&data["launchRunReexecution"])
+    }
+
+    /// Terminate a run (`force` marks it canceled immediately).
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::Refused`] if the run cannot be terminated
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn terminate(&self, run_id: &str, force: bool) -> Result<(), ClientError> {
+        let policy = if force {
+            "MARK_AS_CANCELED_IMMEDIATELY"
+        } else {
+            "SAFE_TERMINATE"
+        };
+        let data = self
+            .run(
+                ops::TERMINATE_RUN,
+                json!({ "runId": run_id, "policy": policy }),
+            )
+            .await?;
+        expect_type(&data["terminateRun"], "TerminateRunSuccess")
+    }
+
+    /// Re-run a backfill's failed partitions. Returns the new backfill id.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::Refused`] if Dagster rejects it
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn reexecute_backfill(&self, backfill_id: &str) -> Result<String, ClientError> {
+        let data = self
+            .run(
+                ops::REEXECUTE_BACKFILL,
+                json!({ "params": { "parentRunId": backfill_id, "strategy": "FROM_FAILURE" } }),
+            )
+            .await?;
+        backfill_id_from(&data["reexecutePartitionBackfill"])
+    }
+
+    /// Cancel a backfill.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::Refused`] if it cannot be canceled
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn cancel_backfill(&self, backfill_id: &str) -> Result<(), ClientError> {
+        let data = self
+            .run(ops::CANCEL_BACKFILL, json!({ "id": backfill_id }))
+            .await?;
+        expect_type(&data["cancelPartitionBackfill"], "CancelBackfillSuccess")
+    }
+
+    /// Start or stop a sensor or schedule.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::Refused`] if Dagster refuses
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn set_instigator(&self, instigator: &Instigator, running: bool) -> Result<(), ClientError> {
+        let address = &instigator.address;
+        let (op, field, ok, variables) = match (instigator.kind, running) {
+            (InstigationType::Schedule, true) => (
+                ops::START_SCHEDULE,
+                "startSchedule",
+                "ScheduleStateResult",
+                json!({ "selector": {
+                    "repositoryName": address.repository,
+                    "repositoryLocationName": address.location,
+                    "scheduleName": instigator.name,
+                }}),
+            ),
+            (InstigationType::Schedule, false) => (
+                ops::STOP_SCHEDULE,
+                "stopRunningSchedule",
+                "ScheduleStateResult",
+                json!({ "id": instigator.state_id, "selectorId": instigator.selector_id }),
+            ),
+            (_, true) => (
+                ops::START_SENSOR,
+                "startSensor",
+                "Sensor",
+                json!({ "selector": {
+                    "repositoryName": address.repository,
+                    "repositoryLocationName": address.location,
+                    "sensorName": instigator.name,
+                }}),
+            ),
+            (_, false) => (
+                ops::STOP_SENSOR,
+                "stopSensor",
+                "StopSensorMutationResult",
+                json!({ "id": instigator.state_id, "selectorId": instigator.selector_id }),
+            ),
+        };
+        let data = self.run(op, variables).await?;
+        expect_type(&data[field], ok)
+    }
+
+    /// Reload a code location.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::Refused`] if reload is not supported or not allowed
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn reload_location(&self, name: &str) -> Result<(), ClientError> {
+        let data = self.run(ops::RELOAD_LOCATION, json!({ "name": name })).await?;
+        expect_type(&data["reloadRepositoryLocation"], "WorkspaceLocationEntry")
+    }
+}
+
+/// The location and implicit asset job shared by `assets`.
+///
+/// # Errors
+///
+/// * [`ClientError::Refused`] if the assets span code locations or no
+///   implicit asset job covers them all
+pub fn asset_job(assets: &[AssetNode]) -> Result<(RepoAddress, String), ClientError> {
+    let refused = |message: String| ClientError::Refused {
+        kind: "InvalidSelection".to_owned(),
+        message,
+    };
+    let Some(first) = assets.first() else {
+        return Err(refused("no assets selected".to_owned()));
+    };
+    let address = first.address();
+    if let Some(other) = assets.iter().find(|a| a.address() != address) {
+        return Err(refused(format!(
+            "assets span code locations ({} and {}); materialize them separately",
+            address.location,
+            other.address().location
+        )));
+    }
+    let mut shared: Vec<&String> = first
+        .job_names
+        .iter()
+        .filter(|j| j.starts_with("__ASSET_JOB"))
+        .filter(|j| assets.iter().all(|a| a.job_names.contains(j)))
+        .collect();
+    shared.sort();
+    shared.first().map_or_else(
+        || {
+            Err(refused(
+                "no implicit asset job covers all of these assets (different partitions definitions?)"
+                    .to_owned(),
+            ))
+        },
+        |job| Ok((address.clone(), (*job).clone())),
+    )
+}
+
+fn instigator_from(
+    def: &Value,
+    state: &Value,
+    kind: InstigationType,
+    address: &RepoAddress,
+) -> Result<Instigator, ClientError> {
+    let ticks: Vec<Tick> = decode(state["ticks"].clone()).unwrap_or_default();
+    let status = if state["status"] == "RUNNING" {
+        InstigationStatus::Running
+    } else {
+        InstigationStatus::Stopped
+    };
+    let next_tick = def["nextTick"]["timestamp"]
+        .as_f64()
+        .or_else(|| def["futureTicks"]["results"][0]["timestamp"].as_f64());
+    let targets = match kind {
+        InstigationType::Schedule => def["pipelineName"]
+            .as_str()
+            .map_or_default(|p| vec![p.to_owned()]),
+        _ => def["targets"]
+            .as_array()
+            .map_or_default(|t| {
+                t.iter()
+                    .filter_map(|t| t["pipelineName"].as_str().map(str::to_owned))
+                    .collect()
+            }),
+    };
+    Ok(Instigator {
+        name: def["name"]
+            .as_str()
+            .ok_or_else(|| ClientError::Decode("instigator without a name".to_owned()))?
+            .to_owned(),
+        kind,
+        status,
+        address: address.clone(),
+        state_id: state["id"].as_str().unwrap_or_default().to_owned(),
+        selector_id: state["selectorId"].as_str().unwrap_or_default().to_owned(),
+        cron: def["cronSchedule"].as_str().map(str::to_owned),
+        timezone: def["executionTimezone"].as_str().map(str::to_owned),
+        sensor_type: def["sensorType"].as_str().map(str::to_owned),
+        min_interval_secs: def["minIntervalSeconds"].as_u64(),
+        description: def["description"]
+            .as_str()
+            .filter(|d| !d.is_empty())
+            .map(str::to_owned),
+        next_tick,
+        cursor: state["typeSpecificData"]["lastCursor"]
+            .as_str()
+            .map(str::to_owned),
+        ticks,
+        targets,
+    })
+}
+
+fn key_inputs(keys: &[AssetKey]) -> Value {
+    keys.iter().map(|k| json!({ "path": k.path })).collect()
+}
+
+fn decode<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, ClientError> {
+    serde_json::from_value(value).map_err(|e| ClientError::Decode(e.to_string()))
+}
+
+/// The value of a `…OrError` union when it is `expected`, else the error.
+fn union_ok<'a>(value: &'a Value, expected: &str) -> Result<&'a Value, ClientError> {
+    match value["__typename"].as_str() {
+        Some(t) if t == expected => Ok(value),
+        Some(_) => Err(union_error(value)),
+        None if value.is_object() => Ok(value),
+        None => Err(ClientError::Decode(format!("missing {expected}"))),
+    }
+}
+
+fn union_error(value: &Value) -> ClientError {
+    let kind = value["__typename"].as_str().unwrap_or("Error").to_owned();
+    let message = value["message"]
+        .as_str()
+        .unwrap_or("(no message)")
+        .trim()
+        .to_owned();
+    if kind == "PythonError" {
+        let full = decode::<PythonError>(value.clone())
+            .map_or_else(|_| message.clone(), |e| e.full_message());
+        return ClientError::Python(full);
+    }
+    if kind.ends_with("NotFoundError") || kind.ends_with("NotFound") {
+        return ClientError::NotFound(message);
+    }
+    ClientError::Refused { kind, message }
+}
+
+fn expect_type(value: &Value, ok: &str) -> Result<(), ClientError> {
+    if value["__typename"].as_str() == Some(ok) {
+        Ok(())
+    } else {
+        Err(union_error(value))
+    }
+}
+
+fn run_id_from(value: &Value) -> Result<String, ClientError> {
+    expect_type(value, "LaunchRunSuccess")?;
+    value["run"]["runId"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| ClientError::Decode("launch succeeded without a run id".to_owned()))
+}
+
+fn backfill_id_from(value: &Value) -> Result<String, ClientError> {
+    expect_type(value, "LaunchBackfillSuccess")?;
+    value["backfillId"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| ClientError::Decode("launch succeeded without a backfill id".to_owned()))
+}
+
+#[cfg(test)]
+mod tests;

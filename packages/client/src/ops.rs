@@ -1,0 +1,656 @@
+//! GraphQL operation documents.
+//!
+//! Each constant is one operation; [`document`] appends the fragments it uses
+//! (transitively) from `graphql/fragments.graphql`. A test validates every
+//! assembled document against the pinned `graphql/schema.graphql`.
+
+/// Shared fragments.
+pub const FRAGMENTS: &str = include_str!("../graphql/fragments.graphql");
+
+/// The server version.
+pub const VERSION: &str = "query Version { version }";
+
+/// Code locations and their load state.
+pub const LOCATIONS: &str = r"
+query Locations {
+  workspaceOrError {
+    __typename
+    ... on Workspace {
+      locationEntries {
+        name
+        loadStatus
+        updatedTimestamp
+        versionKey
+        locationOrLoadError {
+          __typename
+          ... on RepositoryLocation {
+            repositories {
+              name
+            }
+            dagsterLibraryVersions {
+              name
+              version
+            }
+          }
+          ... on PythonError {
+            ...PythonErrorFields
+          }
+        }
+      }
+    }
+    ... on PythonError {
+      ...PythonErrorFields
+    }
+  }
+}
+";
+
+/// Every asset definition.
+pub const ASSET_GRAPH: &str = r"
+query AssetGraph {
+  assetNodes {
+    ...AssetNodeFields
+  }
+}
+";
+
+/// Latest status for some assets.
+pub const ASSETS_LATEST: &str = r"
+query AssetsLatest($keys: [AssetKeyInput!]!) {
+  assetsLatestInfo(assetKeys: $keys) {
+    assetKey {
+      path
+    }
+    latestMaterialization {
+      timestamp
+      runId
+      partition
+    }
+    unstartedRunIds
+    inProgressRunIds
+    latestRun {
+      id
+      status
+    }
+  }
+}
+";
+
+/// One asset's partition stats and recent events.
+pub const ASSET_DETAIL: &str = r"
+query AssetDetail($key: AssetKeyInput!, $limit: Int!) {
+  assetNodeOrError(assetKey: $key) {
+    __typename
+    ... on AssetNode {
+      partitionStats {
+        numMaterialized
+        numPartitions
+        numFailed
+        numMaterializing
+      }
+      assetMaterializations(limit: $limit) {
+        __typename
+        timestamp
+        runId
+        partition
+        stepKey
+        description
+        metadataEntries {
+          ...MetadataEntryFields
+        }
+      }
+      assetObservations(limit: $limit) {
+        __typename
+        timestamp
+        runId
+        partition
+        stepKey
+        description
+        metadataEntries {
+          ...MetadataEntryFields
+        }
+      }
+    }
+    ... on AssetNotFoundError {
+      message
+    }
+  }
+}
+";
+
+/// One asset's partition keys and statuses.
+pub const ASSET_PARTITIONS: &str = r"
+query AssetPartitions($key: AssetKeyInput!) {
+  assetNodeOrError(assetKey: $key) {
+    __typename
+    ... on AssetNode {
+      partitionKeysByDimension {
+        name
+        partitionKeys
+      }
+      assetPartitionStatuses {
+        __typename
+        ... on DefaultPartitionStatuses {
+          materializedPartitions
+          failedPartitions
+          unmaterializedPartitions
+          materializingPartitions
+        }
+        ... on TimePartitionStatuses {
+          ranges {
+            startKey
+            endKey
+            status
+          }
+        }
+        ... on MultiPartitionStatuses {
+          primaryDimensionName
+          ranges {
+            primaryDimStartKey
+            primaryDimEndKey
+            secondaryDim {
+              __typename
+              ... on DefaultPartitionStatuses {
+                materializedPartitions
+                failedPartitions
+                unmaterializedPartitions
+                materializingPartitions
+              }
+              ... on TimePartitionStatuses {
+                ranges {
+                  startKey
+                  endKey
+                  status
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    ... on AssetNotFoundError {
+      message
+    }
+  }
+}
+";
+
+/// A page of runs.
+pub const RUNS: &str = r"
+query Runs($filter: RunsFilter, $cursor: String, $limit: Int!) {
+  runsOrError(filter: $filter, cursor: $cursor, limit: $limit) {
+    __typename
+    ... on Runs {
+      results {
+        ...RunSummaryFields
+      }
+    }
+    ... on InvalidPipelineRunsFilterError {
+      message
+    }
+    ... on PythonError {
+      ...PythonErrorFields
+    }
+  }
+}
+";
+
+/// One run with step stats.
+pub const RUN: &str = r"
+query Run($runId: ID!) {
+  runOrError(runId: $runId) {
+    __typename
+    ... on Run {
+      ...RunSummaryFields
+      runConfigYaml
+      stepStats {
+        stepKey
+        status
+        startTime
+        endTime
+        attempts {
+          startTime
+        }
+      }
+    }
+    ... on RunNotFoundError {
+      message
+    }
+    ... on PythonError {
+      ...PythonErrorFields
+    }
+  }
+}
+";
+
+/// A page of a run's event log.
+pub const RUN_LOGS: &str = r"
+query RunLogs($runId: ID!, $cursor: String, $limit: Int!) {
+  logsForRun(runId: $runId, afterCursor: $cursor, limit: $limit) {
+    __typename
+    ... on EventConnection {
+      cursor
+      hasMore
+      events {
+        __typename
+        ... on MessageEvent {
+          message
+          timestamp
+          level
+          stepKey
+          eventType
+        }
+        ... on ErrorEvent {
+          error {
+            ...PythonErrorFields
+          }
+        }
+        ... on MaterializationEvent {
+          assetKey {
+            path
+          }
+          partition
+        }
+        ... on LogsCapturedEvent {
+          fileKey
+          stepKeys
+        }
+      }
+    }
+    ... on RunNotFoundError {
+      message
+    }
+    ... on PythonError {
+      ...PythonErrorFields
+    }
+  }
+}
+";
+
+/// Captured stdout/stderr for one compute-log file of a run.
+pub const CAPTURED_LOGS: &str = r"
+query CapturedLogs($runId: ID!, $fileKey: String!) {
+  runOrError(runId: $runId) {
+    __typename
+    ... on Run {
+      capturedLogs(fileKey: $fileKey) {
+        stdout
+        stderr
+        cursor
+      }
+    }
+    ... on RunNotFoundError {
+      message
+    }
+    ... on PythonError {
+      ...PythonErrorFields
+    }
+  }
+}
+";
+
+/// Every sensor and schedule with recent ticks.
+pub const INSTIGATORS: &str = r"
+query Instigators($tickLimit: Int!) {
+  repositoriesOrError {
+    __typename
+    ... on RepositoryConnection {
+      nodes {
+        name
+        location {
+          name
+        }
+        sensors {
+          name
+          sensorType
+          minIntervalSeconds
+          description
+          targets {
+            pipelineName
+          }
+          nextTick {
+            timestamp
+          }
+          sensorState {
+            ...InstigationStateFields
+          }
+        }
+        schedules {
+          name
+          cronSchedule
+          executionTimezone
+          pipelineName
+          description
+          scheduleState {
+            ...InstigationStateFields
+          }
+          futureTicks(limit: 1) {
+            results {
+              timestamp
+            }
+          }
+        }
+      }
+    }
+    ... on PythonError {
+      ...PythonErrorFields
+    }
+  }
+}
+";
+
+/// More ticks for one sensor or schedule.
+pub const INSTIGATOR_TICKS: &str = r"
+query InstigatorTicks($selector: InstigationSelector!, $tickLimit: Int!) {
+  instigationStateOrError(instigationSelector: $selector) {
+    __typename
+    ... on InstigationState {
+      ...InstigationStateFields
+    }
+    ... on InstigationStateNotFoundError {
+      message
+    }
+    ... on PythonError {
+      ...PythonErrorFields
+    }
+  }
+}
+";
+
+/// A page of backfills.
+pub const BACKFILLS: &str = r"
+query Backfills($cursor: String, $limit: Int!) {
+  partitionBackfillsOrError(cursor: $cursor, limit: $limit) {
+    __typename
+    ... on PartitionBackfills {
+      results {
+        ...BackfillFields
+      }
+    }
+    ... on PythonError {
+      ...PythonErrorFields
+    }
+  }
+}
+";
+
+/// One backfill.
+pub const BACKFILL: &str = r"
+query Backfill($id: String!) {
+  partitionBackfillOrError(backfillId: $id) {
+    __typename
+    ... on PartitionBackfill {
+      ...BackfillFields
+    }
+    ... on BackfillNotFoundError {
+      message
+    }
+    ... on PythonError {
+      ...PythonErrorFields
+    }
+  }
+}
+";
+
+/// Launch a run (asset materialization or job).
+pub const LAUNCH_RUN: &str = r"
+mutation LaunchRun($params: ExecutionParams!) {
+  launchRun(executionParams: $params) {
+    __typename
+    ... on LaunchRunSuccess {
+      run {
+        runId
+      }
+    }
+    ... on Error {
+      message
+    }
+  }
+}
+";
+
+/// Re-execute a run.
+pub const REEXECUTE_RUN: &str = r"
+mutation ReexecuteRun($params: ReexecutionParams!) {
+  launchRunReexecution(reexecutionParams: $params) {
+    __typename
+    ... on LaunchRunSuccess {
+      run {
+        runId
+      }
+    }
+    ... on Error {
+      message
+    }
+  }
+}
+";
+
+/// Terminate a run.
+pub const TERMINATE_RUN: &str = r"
+mutation TerminateRun($runId: String!, $policy: TerminateRunPolicy) {
+  terminateRun(runId: $runId, terminatePolicy: $policy) {
+    __typename
+    ... on TerminateRunFailure {
+      message
+    }
+    ... on Error {
+      message
+    }
+  }
+}
+";
+
+/// Launch a partition backfill.
+pub const LAUNCH_BACKFILL: &str = r"
+mutation LaunchBackfill($params: LaunchBackfillParams!) {
+  launchPartitionBackfill(backfillParams: $params) {
+    __typename
+    ... on LaunchBackfillSuccess {
+      backfillId
+    }
+    ... on Error {
+      message
+    }
+  }
+}
+";
+
+/// Re-execute a backfill's failed partitions.
+pub const REEXECUTE_BACKFILL: &str = r"
+mutation ReexecuteBackfill($params: ReexecutionParams!) {
+  reexecutePartitionBackfill(reexecutionParams: $params) {
+    __typename
+    ... on LaunchBackfillSuccess {
+      backfillId
+    }
+    ... on Error {
+      message
+    }
+  }
+}
+";
+
+/// Cancel a backfill.
+pub const CANCEL_BACKFILL: &str = r"
+mutation CancelBackfill($id: String!) {
+  cancelPartitionBackfill(backfillId: $id) {
+    __typename
+    ... on Error {
+      message
+    }
+  }
+}
+";
+
+/// Start a sensor.
+pub const START_SENSOR: &str = r"
+mutation StartSensor($selector: SensorSelector!) {
+  startSensor(sensorSelector: $selector) {
+    __typename
+    ... on Error {
+      message
+    }
+  }
+}
+";
+
+/// Stop a sensor.
+pub const STOP_SENSOR: &str = r"
+mutation StopSensor($id: String!, $selectorId: String!) {
+  stopSensor(id: $id, jobSelectorId: $selectorId) {
+    __typename
+    ... on Error {
+      message
+    }
+  }
+}
+";
+
+/// Start a schedule.
+pub const START_SCHEDULE: &str = r"
+mutation StartSchedule($selector: ScheduleSelector!) {
+  startSchedule(scheduleSelector: $selector) {
+    __typename
+    ... on Error {
+      message
+    }
+  }
+}
+";
+
+/// Stop a schedule.
+pub const STOP_SCHEDULE: &str = r"
+mutation StopSchedule($id: String!, $selectorId: String!) {
+  stopRunningSchedule(id: $id, scheduleSelectorId: $selectorId) {
+    __typename
+    ... on Error {
+      message
+    }
+  }
+}
+";
+
+/// Reload a code location.
+pub const RELOAD_LOCATION: &str = r"
+mutation ReloadLocation($name: String!) {
+  reloadRepositoryLocation(repositoryLocationName: $name) {
+    __typename
+    ... on Error {
+      message
+    }
+  }
+}
+";
+
+/// Every operation, for validation.
+pub const ALL: [&str; 25] = [
+    VERSION,
+    LOCATIONS,
+    ASSET_GRAPH,
+    ASSETS_LATEST,
+    ASSET_DETAIL,
+    ASSET_PARTITIONS,
+    RUNS,
+    RUN,
+    RUN_LOGS,
+    CAPTURED_LOGS,
+    INSTIGATORS,
+    INSTIGATOR_TICKS,
+    BACKFILLS,
+    BACKFILL,
+    LAUNCH_RUN,
+    REEXECUTE_RUN,
+    TERMINATE_RUN,
+    LAUNCH_BACKFILL,
+    REEXECUTE_BACKFILL,
+    CANCEL_BACKFILL,
+    START_SENSOR,
+    STOP_SENSOR,
+    START_SCHEDULE,
+    STOP_SCHEDULE,
+    RELOAD_LOCATION,
+];
+
+/// `fragment Name on …` blocks of [`FRAGMENTS`], by name.
+fn fragments() -> Vec<(&'static str, &'static str)> {
+    let mut out = Vec::new();
+    let mut rest = FRAGMENTS;
+    while let Some(start) = rest.find("fragment ") {
+        let after = &rest[start..];
+        let end = after.find("\n}").map_or(after.len(), |i| i + 2);
+        let block = &after[..end];
+        let name = block["fragment ".len()..]
+            .split_whitespace()
+            .next()
+            .unwrap_or_default();
+        out.push((name, block));
+        rest = &after[end..];
+    }
+    out
+}
+
+fn spreads(text: &str) -> impl Iterator<Item = &str> {
+    text.match_indices("...").filter_map(|(i, _)| {
+        let tail = &text[i + 3..];
+        let name: &str = tail
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .next()
+            .unwrap_or_default();
+        (!name.is_empty() && name != "on").then_some(name)
+    })
+}
+
+/// An operation plus every fragment it needs.
+#[must_use]
+pub fn document(operation: &str) -> String {
+    let all = fragments();
+    let mut needed: Vec<&str> = Vec::new();
+    let mut queue: Vec<&str> = spreads(operation).collect();
+    while let Some(name) = queue.pop() {
+        if needed.contains(&name) {
+            continue;
+        }
+        if let Some((_, block)) = all.iter().find(|(n, _)| *n == name) {
+            needed.push(name);
+            queue.extend(spreads(block));
+        }
+    }
+    let mut doc = operation.trim().to_owned();
+    for (name, block) in &all {
+        if needed.contains(name) {
+            doc.push_str("\n\n");
+            doc.push_str(block);
+        }
+    }
+    doc
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn document_includes_transitive_fragments_only() {
+        let doc = document(INSTIGATOR_TICKS);
+        assert!(doc.contains("fragment InstigationStateFields"));
+        assert!(doc.contains("fragment TickFields"));
+        assert!(doc.contains("fragment PythonErrorFields"));
+        assert!(!doc.contains("fragment AssetNodeFields"));
+    }
+
+    #[test]
+    fn every_operation_validates_against_the_pinned_schema() {
+        let schema_text = include_str!("../graphql/schema.graphql");
+        let schema = apollo_compiler::Schema::parse_and_validate(schema_text, "schema.graphql")
+            .expect("pinned schema is valid");
+        for op in ALL {
+            let doc = document(op);
+            if let Err(errors) =
+                apollo_compiler::ExecutableDocument::parse_and_validate(&schema, &doc, "op.graphql")
+            {
+                panic!("{doc}\n\n{errors}");
+            }
+        }
+    }
+}

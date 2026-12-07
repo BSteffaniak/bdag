@@ -1,0 +1,32 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "The bdag command line: Dagster commands plus the TUI launcher"
+edition.workspace    = true
+keywords             = ["dagster", "cli"]
+license.workspace    = true
+name                 = "bdag_cli"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+anyhow             = { workspace = true }
+bdag_client        = { workspace = true }
+bdag_config        = { workspace = true }
+bdag_graph         = { workspace = true }
+clap               = { workspace = true }
+log                = { workspace = true }
+pretty_env_logger  = { workspace = true }
+serde_json         = { workspace = true }
+time               = { workspace = true }
+tokio              = { workspace = true, features = ["macros", "net", "rt-multi-thread", "time"] }
+
+[features]
+default = []
+
+fail-on-warnings = [
+    "bdag_client/fail-on-warnings",
+    "bdag_config/fail-on-warnings",
+    "bdag_graph/fail-on-warnings",
+]

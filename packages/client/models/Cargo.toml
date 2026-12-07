@@ -1,0 +1,21 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "Dagster GraphQL data types for bdag"
+edition.workspace    = true
+keywords             = ["dagster", "graphql"]
+license.workspace    = true
+name                 = "bdag_client_models"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+serde      = { workspace = true }
+serde_json = { workspace = true }
+time       = { workspace = true }
+
+[features]
+default = []
+
+fail-on-warnings = []

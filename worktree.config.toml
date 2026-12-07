@@ -1,0 +1,4 @@
+description = "bdag development environment"
+
+# Paths to delete with `worktree-setup clean`.
+clean = ["/target", "/**/target"]

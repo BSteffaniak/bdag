@@ -1,0 +1,226 @@
+#![cfg_attr(feature = "fail-on-warnings", deny(warnings))]
+#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
+#![allow(clippy::multiple_crate_versions)]
+
+//! Configuration types for `bdag`. Pure data: no I/O.
+//!
+//! A config names one or more Dagster environments ([`EnvProfile`]) plus
+//! settings for the theme, the Dagster project source, and the assistant.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+/// The whole configuration (after merging every source).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    /// The environment opened when none is given.
+    pub default_env: Option<String>,
+    /// Named Dagster environments.
+    pub env: BTreeMap<String, EnvProfile>,
+    /// Color theme name.
+    pub theme: Option<String>,
+    /// The Dagster project's source checkout (assistant working directory).
+    pub source: SourceConfig,
+    /// Assistant settings.
+    pub assistant: AssistantConfig,
+    /// UI behavior.
+    pub ui: UiConfig,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            default_env: Some("local".to_owned()),
+            env: default_envs(),
+            theme: None,
+            source: SourceConfig::default(),
+            assistant: AssistantConfig::default(),
+            ui: UiConfig::default(),
+        }
+    }
+}
+
+/// The built-in environment: a local `dg dev` on port 3000. Everything else
+/// comes from config files.
+#[must_use]
+pub fn default_envs() -> BTreeMap<String, EnvProfile> {
+    let mut envs = BTreeMap::new();
+    envs.insert(
+        "local".to_owned(),
+        EnvProfile {
+            url: "http://localhost:3000/graphql".to_owned(),
+            tls_server_name: None,
+            web_url: Some("http://localhost:3000".to_owned()),
+            protected: false,
+            read_only: false,
+            kube_context: None,
+            kube_namespace: None,
+            postgres: None,
+        },
+    );
+    envs
+}
+
+/// One Dagster deployment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EnvProfile {
+    /// The GraphQL endpoint, e.g. `https://host/graphql`.
+    pub url: String,
+    /// Verify the server certificate against this name instead of the URL
+    /// host, for servers reached by a private name whose certificate is issued
+    /// for another domain. The chain is still fully verified.
+    #[serde(default)]
+    pub tls_server_name: Option<String>,
+    /// The web UI base URL, for "open in browser".
+    #[serde(default)]
+    pub web_url: Option<String>,
+    /// Writes need the env name typed to confirm, and the header is red.
+    #[serde(default)]
+    pub protected: bool,
+    /// Refuse every write in this env.
+    #[serde(default)]
+    pub read_only: bool,
+    /// `kubectl` context for pod tools.
+    #[serde(default)]
+    pub kube_context: Option<String>,
+    /// Kubernetes namespace of the Dagster release (default `dagster`).
+    #[serde(default)]
+    pub kube_namespace: Option<String>,
+    /// Where the env's Postgres credentials come from.
+    #[serde(default)]
+    pub postgres: Option<PostgresSource>,
+}
+
+impl EnvProfile {
+    /// The web UI base: `web_url`, or the GraphQL URL without `/graphql`.
+    #[must_use]
+    pub fn web_base(&self) -> String {
+        self.web_url.clone().unwrap_or_else(|| {
+            self.url
+                .trim_end_matches('/')
+                .trim_end_matches("/graphql")
+                .to_owned()
+        })
+    }
+
+    /// The Kubernetes namespace (default `dagster`).
+    #[must_use]
+    pub fn namespace(&self) -> &str {
+        self.kube_namespace.as_deref().unwrap_or("dagster")
+    }
+}
+
+/// Where to read Postgres connection settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "source", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PostgresSource {
+    /// Prefixed variables: `{prefix}HOST{suffix}`, `{prefix}USER{suffix}`,
+    /// `{prefix}PASSWORD{suffix}`, `{prefix}DATABASE{suffix}`, `{prefix}PORT{suffix}`.
+    /// Unsuffixed variables fill in anything the suffixed ones lack.
+    Env {
+        /// Variable prefix, e.g. `APP_DB_`.
+        prefix: String,
+        /// Variable suffix, e.g. `_STAGING`.
+        #[serde(default)]
+        suffix: String,
+    },
+    /// A connection URL read from an environment variable.
+    UrlEnv {
+        /// The variable holding `postgres://...`.
+        var: String,
+    },
+}
+
+/// The Dagster project's source checkout.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SourceConfig {
+    /// Path to the checkout (`~` allowed).
+    pub path: Option<String>,
+}
+
+/// How the assistant reaches Bcode.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BcodeRuntime {
+    /// The installed Bcode when one is configured or on `PATH`, else embedded.
+    #[default]
+    Auto,
+    /// Always the installed Bcode.
+    Installed,
+    /// Always the in-process Bcode.
+    Embedded,
+}
+
+/// Assistant settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AssistantConfig {
+    /// Turn the assistant off entirely.
+    pub disabled: bool,
+    /// Which Bcode to use.
+    pub runtime: BcodeRuntime,
+    /// An installed Bcode executable (`~` allowed).
+    pub bcode: Option<String>,
+}
+
+/// UI behavior.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UiConfig {
+    /// Seconds between refreshes of the visible screen.
+    pub refresh_secs: u64,
+    /// Seconds between log polls while following a run.
+    pub log_poll_secs: u64,
+}
+
+impl Default for UiConfig {
+    fn default() -> Self {
+        Self {
+            refresh_secs: 15,
+            log_poll_secs: 2,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_have_only_local() {
+        let config = Config::default();
+        assert_eq!(config.default_env.as_deref(), Some("local"));
+        assert_eq!(config.env.len(), 1);
+        assert_eq!(config.env["local"].web_base(), "http://localhost:3000");
+    }
+
+    #[test]
+    fn parses_toml() {
+        let config: Config = toml::from_str(
+            r#"
+            default_env = "local"
+            [env.local]
+            url = "http://localhost:3002/graphql"
+            [env.staging]
+            url = "https://dagster.staging.example.net/graphql"
+            tls_server_name = "dagster.example.com"
+            postgres = { source = "env", prefix = "APP_DB_", suffix = "_STAGING" }
+            [source]
+            path = "~/src/pipelines"
+            [assistant]
+            runtime = "embedded"
+            "#,
+        )
+        .unwrap();
+        assert_eq!(config.env["local"].web_base(), "http://localhost:3002");
+        assert_eq!(config.assistant.runtime, BcodeRuntime::Embedded);
+        assert!(matches!(
+            config.env["staging"].postgres,
+            Some(PostgresSource::Env { .. })
+        ));
+    }
+}

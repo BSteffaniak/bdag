@@ -1,0 +1,6 @@
+target/
+.env
+.env*.local
+.direnv
+.DS_Store
+*/Cargo.lock

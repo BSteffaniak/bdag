@@ -1,0 +1,1454 @@
+#![cfg_attr(feature = "fail-on-warnings", deny(warnings))]
+#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
+#![allow(clippy::multiple_crate_versions)]
+
+//! Dagster data types for `bdag`.
+//!
+//! These deserialize straight from the GraphQL responses of the operations
+//! in `bdag_client` (field names are the schema's camelCase), so each query
+//! selects exactly the fields a type declares. They are also what the TUI
+//! and the assistant tools work with.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+/// An asset key: `["silver", "sales", "orders"]`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct AssetKey {
+    /// Path components.
+    pub path: Vec<String>,
+}
+
+impl AssetKey {
+    /// Build from a slash-separated string (`silver/sales/orders`).
+    #[must_use]
+    pub fn parse(text: &str) -> Self {
+        Self {
+            path: text
+                .trim()
+                .trim_matches('/')
+                .split('/')
+                .filter(|p| !p.is_empty())
+                .map(str::to_owned)
+                .collect(),
+        }
+    }
+
+    /// The last path component.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        self.path.last().map_or("", String::as_str)
+    }
+
+    /// Slash-joined form, as the web UI shows it.
+    #[must_use]
+    pub fn to_slash(&self) -> String {
+        self.path.join("/")
+    }
+}
+
+impl fmt::Display for AssetKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.to_slash())
+    }
+}
+
+/// Where a definition lives: code location + repository.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoAddress {
+    /// Code location name (`analytics`).
+    pub location: String,
+    /// Repository name (usually `__repository__`).
+    pub repository: String,
+}
+
+/// A Python exception from the server.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PythonError {
+    /// The message.
+    pub message: String,
+    /// Exception class.
+    pub class_name: Option<String>,
+    /// Stack frames.
+    pub stack: Vec<String>,
+    /// Chained causes (`raise … from …` and implicit context).
+    pub error_chain: Vec<ErrorChainLink>,
+}
+
+impl PythonError {
+    /// The message plus every chained cause's message.
+    #[must_use]
+    pub fn full_message(&self) -> String {
+        let mut out = self.message.trim().to_owned();
+        for link in &self.error_chain {
+            out.push_str("\n  caused by: ");
+            out.push_str(link.error.message.trim());
+        }
+        out
+    }
+}
+
+/// One link of a [`PythonError`] chain.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ErrorChainLink {
+    /// Whether the link was explicit (`raise … from …`).
+    pub is_explicit_link: bool,
+    /// The cause.
+    pub error: ChainedError,
+}
+
+/// A chained cause (no further nesting, to keep queries bounded).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ChainedError {
+    /// The message.
+    pub message: String,
+    /// Stack frames.
+    pub stack: Vec<String>,
+}
+
+/// A metadata entry, flattened to a display value.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MetadataEntry {
+    /// The entry's GraphQL type (`TextMetadataEntry`, …).
+    #[serde(rename = "__typename")]
+    pub typename: String,
+    /// Label.
+    pub label: String,
+    /// Description.
+    pub description: Option<String>,
+    /// Text value.
+    pub text: Option<String>,
+    /// Integer value.
+    pub int_value: Option<i64>,
+    /// Float value.
+    pub float_value: Option<f64>,
+    /// Boolean value.
+    pub bool_value: Option<bool>,
+    /// JSON value.
+    pub json_string: Option<String>,
+    /// Markdown value.
+    pub md_str: Option<String>,
+    /// Path value.
+    pub path: Option<String>,
+    /// URL value.
+    pub url: Option<String>,
+    /// Timestamp value (seconds).
+    pub timestamp: Option<f64>,
+}
+
+impl MetadataEntry {
+    /// A one-line display value.
+    #[must_use]
+    pub fn value(&self) -> String {
+        if let Some(v) = &self.text {
+            return v.clone();
+        }
+        if let Some(v) = self.int_value {
+            return v.to_string();
+        }
+        if let Some(v) = self.float_value {
+            return format!("{v}");
+        }
+        if let Some(v) = self.bool_value {
+            return v.to_string();
+        }
+        if let Some(v) = self.timestamp {
+            return format!("{v:.0}");
+        }
+        if let Some(v) = [&self.url, &self.path, &self.md_str, &self.json_string]
+            .into_iter()
+            .flatten()
+            .next()
+        {
+            return v.clone();
+        }
+        format!("({})", self.typename.trim_end_matches("MetadataEntry"))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Assets
+// ---------------------------------------------------------------------------
+
+/// A partitions definition summary.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PartitionDefinition {
+    /// Human description (`Daily, starting 2024-01-01 UTC.`).
+    pub description: String,
+    /// `TIME_WINDOW`, `STATIC`, `DYNAMIC`, or `MULTIPARTITIONED`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// Dynamic partitions definition name, if dynamic.
+    pub name: Option<String>,
+}
+
+/// An asset definition from the graph (static facts; no run state).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetNode {
+    /// GraphQL node id.
+    pub id: String,
+    /// The key.
+    pub asset_key: AssetKey,
+    /// Asset group.
+    pub group_name: String,
+    /// Description.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// Kinds (`python`, `postgres`, …).
+    #[serde(default)]
+    pub kinds: Vec<String>,
+    /// Op name.
+    #[serde(default)]
+    pub op_name: Option<String>,
+    /// Jobs that include the asset.
+    #[serde(default)]
+    pub job_names: Vec<String>,
+    /// Partitioned.
+    #[serde(default)]
+    pub is_partitioned: bool,
+    /// Can be materialized.
+    #[serde(default)]
+    pub is_materializable: bool,
+    /// Can be observed.
+    #[serde(default)]
+    pub is_observable: bool,
+    /// Upstream keys.
+    #[serde(default)]
+    pub dependency_keys: Vec<AssetKey>,
+    /// Downstream keys.
+    #[serde(default)]
+    pub depended_by_keys: Vec<AssetKey>,
+    /// Partitions definition.
+    #[serde(default)]
+    pub partition_definition: Option<PartitionDefinition>,
+    /// Automation condition label, if any.
+    #[serde(default)]
+    pub automation_condition: Option<AutomationCondition>,
+    /// Owners.
+    #[serde(default)]
+    pub owners: Vec<Owner>,
+    /// Where it is defined.
+    pub repository: RepositoryRef,
+}
+
+impl AssetNode {
+    /// The code location + repository.
+    #[must_use]
+    pub fn address(&self) -> RepoAddress {
+        RepoAddress {
+            location: self.repository.location.name.clone(),
+            repository: self.repository.name.clone(),
+        }
+    }
+}
+
+/// An automation condition summary.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AutomationCondition {
+    /// Label (`eager`, `on_cron(...)`).
+    pub label: Option<String>,
+    /// Expanded label parts.
+    pub expanded_label: Vec<String>,
+}
+
+/// An owner (user email or team).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Owner {
+    /// User email.
+    pub email: Option<String>,
+    /// Team name.
+    pub team: Option<String>,
+}
+
+impl Owner {
+    /// Display form.
+    #[must_use]
+    pub fn display(&self) -> String {
+        self.email
+            .clone()
+            .or_else(|| self.team.as_ref().map(|t| format!("team:{t}")))
+            .unwrap_or_default()
+    }
+}
+
+/// `repository { name location { name } }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepositoryRef {
+    /// Repository name.
+    pub name: String,
+    /// Its location.
+    pub location: NameRef,
+}
+
+/// `{ name }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NameRef {
+    /// The name.
+    pub name: String,
+}
+
+/// Live status for one asset.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetLatestInfo {
+    /// The key.
+    pub asset_key: AssetKey,
+    /// Latest materialization.
+    #[serde(default)]
+    pub latest_materialization: Option<MaterializationSummary>,
+    /// Runs queued but not started.
+    #[serde(default)]
+    pub unstarted_run_ids: Vec<String>,
+    /// Runs in progress.
+    #[serde(default)]
+    pub in_progress_run_ids: Vec<String>,
+    /// The latest run that targeted the asset.
+    #[serde(default)]
+    pub latest_run: Option<RunRef>,
+}
+
+impl AssetLatestInfo {
+    /// A coarse status for list dots.
+    #[must_use]
+    pub fn status(&self) -> AssetStatus {
+        if !self.in_progress_run_ids.is_empty() {
+            return AssetStatus::Running;
+        }
+        if !self.unstarted_run_ids.is_empty() {
+            return AssetStatus::Queued;
+        }
+        match (&self.latest_run, &self.latest_materialization) {
+            (Some(run), materialization)
+                if run.status == RunStatus::Failure
+                    && materialization.as_ref().is_none_or(|m| m.run_id != run.id) =>
+            {
+                AssetStatus::Failed
+            }
+            (_, Some(_)) => AssetStatus::Materialized,
+            _ => AssetStatus::Never,
+        }
+    }
+}
+
+/// A coarse asset status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum AssetStatus {
+    /// A run is in progress.
+    Running,
+    /// A run is queued.
+    Queued,
+    /// The latest run failed.
+    Failed,
+    /// Materialized at least once and the latest run did not fail.
+    Materialized,
+    /// Never materialized.
+    Never,
+    /// Not loaded yet.
+    Unknown,
+}
+
+/// `{ id status }` of a run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunRef {
+    /// Run id.
+    pub id: String,
+    /// Status.
+    pub status: RunStatus,
+}
+
+/// A materialization, minimal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterializationSummary {
+    /// Epoch milliseconds as a string.
+    pub timestamp: String,
+    /// The run.
+    pub run_id: String,
+    /// Partition, if partitioned.
+    #[serde(default)]
+    pub partition: Option<String>,
+}
+
+impl MaterializationSummary {
+    /// Timestamp in epoch seconds.
+    #[must_use]
+    pub fn epoch_secs(&self) -> Option<f64> {
+        millis_to_secs(&self.timestamp)
+    }
+}
+
+/// A materialization or observation event with metadata.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetEvent {
+    /// `MaterializationEvent` or `ObservationEvent`.
+    #[serde(rename = "__typename")]
+    pub typename: String,
+    /// Epoch milliseconds as a string.
+    pub timestamp: String,
+    /// The run.
+    pub run_id: String,
+    /// Partition.
+    #[serde(default)]
+    pub partition: Option<String>,
+    /// Step key.
+    #[serde(default)]
+    pub step_key: Option<String>,
+    /// Description.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// Metadata.
+    #[serde(default)]
+    pub metadata_entries: Vec<MetadataEntry>,
+}
+
+impl AssetEvent {
+    /// Timestamp in epoch seconds.
+    #[must_use]
+    pub fn epoch_secs(&self) -> Option<f64> {
+        millis_to_secs(&self.timestamp)
+    }
+}
+
+/// Partition counts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PartitionStats {
+    /// Materialized.
+    pub num_materialized: u64,
+    /// Total.
+    pub num_partitions: u64,
+    /// Failed.
+    pub num_failed: u64,
+    /// In progress.
+    pub num_materializing: u64,
+}
+
+impl PartitionStats {
+    /// Partitions never materialized.
+    #[must_use]
+    pub const fn num_missing(&self) -> u64 {
+        self.num_partitions
+            .saturating_sub(self.num_materialized)
+            .saturating_sub(self.num_failed)
+            .saturating_sub(self.num_materializing)
+    }
+}
+
+/// The status of one partition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum PartitionState {
+    /// Materialized.
+    Materialized,
+    /// Latest attempt failed.
+    Failed,
+    /// In progress.
+    Materializing,
+    /// Never materialized.
+    Missing,
+}
+
+/// One partition key with its status.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartitionStatus {
+    /// The key (for multi-partitions, `primary|secondary`).
+    pub key: String,
+    /// Its state.
+    pub state: PartitionState,
+}
+
+// ---------------------------------------------------------------------------
+// Runs
+// ---------------------------------------------------------------------------
+
+/// A run's status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RunStatus {
+    /// Queued.
+    Queued,
+    /// Not started.
+    NotStarted,
+    /// Managed externally.
+    Managed,
+    /// Starting.
+    Starting,
+    /// Started.
+    Started,
+    /// Suspended.
+    Suspended,
+    /// Succeeded.
+    Success,
+    /// Failed.
+    Failure,
+    /// Being canceled.
+    Canceling,
+    /// Canceled.
+    Canceled,
+}
+
+impl RunStatus {
+    /// Every status, for filters.
+    pub const ALL: [Self; 10] = [
+        Self::Queued,
+        Self::NotStarted,
+        Self::Managed,
+        Self::Starting,
+        Self::Started,
+        Self::Suspended,
+        Self::Success,
+        Self::Failure,
+        Self::Canceling,
+        Self::Canceled,
+    ];
+
+    /// Whether the run has finished.
+    #[must_use]
+    pub const fn is_finished(self) -> bool {
+        matches!(self, Self::Success | Self::Failure | Self::Canceled)
+    }
+
+    /// Whether the run is queued or executing.
+    #[must_use]
+    pub const fn is_active(self) -> bool {
+        matches!(
+            self,
+            Self::Queued | Self::NotStarted | Self::Starting | Self::Started | Self::Canceling
+        )
+    }
+
+    /// The GraphQL enum name.
+    #[must_use]
+    pub const fn as_graphql(self) -> &'static str {
+        match self {
+            Self::Queued => "QUEUED",
+            Self::NotStarted => "NOT_STARTED",
+            Self::Managed => "MANAGED",
+            Self::Starting => "STARTING",
+            Self::Started => "STARTED",
+            Self::Suspended => "SUSPENDED",
+            Self::Success => "SUCCESS",
+            Self::Failure => "FAILURE",
+            Self::Canceling => "CANCELING",
+            Self::Canceled => "CANCELED",
+        }
+    }
+
+    /// Short display label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Queued => "queued",
+            Self::NotStarted => "not started",
+            Self::Managed => "managed",
+            Self::Starting => "starting",
+            Self::Started => "running",
+            Self::Suspended => "suspended",
+            Self::Success => "success",
+            Self::Failure => "failure",
+            Self::Canceling => "canceling",
+            Self::Canceled => "canceled",
+        }
+    }
+
+    /// Parse a label or GraphQL name (case-insensitive).
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        let t = text.trim().to_ascii_uppercase().replace([' ', '-'], "_");
+        let t = match t.as_str() {
+            "RUNNING" => "STARTED",
+            "FAILED" | "FAIL" => "FAILURE",
+            "SUCCEEDED" | "OK" => "SUCCESS",
+            "CANCELLED" => "CANCELED",
+            other => other,
+        };
+        Self::ALL.into_iter().find(|s| s.as_graphql() == t)
+    }
+}
+
+/// A run tag.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Tag {
+    /// Key.
+    pub key: String,
+    /// Value.
+    pub value: String,
+}
+
+/// A run in a list.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunSummary {
+    /// Run id.
+    pub run_id: String,
+    /// Status.
+    pub status: RunStatus,
+    /// Job name (`__ASSET_JOB` for ad-hoc materializations).
+    pub job_name: String,
+    /// Created (epoch seconds).
+    pub creation_time: f64,
+    /// Started (epoch seconds).
+    #[serde(default)]
+    pub start_time: Option<f64>,
+    /// Ended (epoch seconds).
+    #[serde(default)]
+    pub end_time: Option<f64>,
+    /// Tags.
+    #[serde(default)]
+    pub tags: Vec<Tag>,
+    /// Asset selection.
+    #[serde(default)]
+    pub asset_selection: Option<Vec<AssetKey>>,
+    /// Whether it can be terminated.
+    #[serde(default)]
+    pub can_terminate: bool,
+    /// Root of a re-execution group.
+    #[serde(default)]
+    pub root_run_id: Option<String>,
+    /// Parent run (re-executions).
+    #[serde(default)]
+    pub parent_run_id: Option<String>,
+    /// Where the job is defined.
+    #[serde(default)]
+    pub repository_origin: Option<RepositoryOrigin>,
+}
+
+impl RunSummary {
+    /// A tag's value.
+    #[must_use]
+    pub fn tag(&self, key: &str) -> Option<&str> {
+        self.tags
+            .iter()
+            .find(|t| t.key == key)
+            .map(|t| t.value.as_str())
+    }
+
+    /// The partition this run targeted, if any.
+    #[must_use]
+    pub fn partition(&self) -> Option<&str> {
+        self.tag("dagster/partition")
+    }
+
+    /// Who or what launched the run.
+    #[must_use]
+    pub fn launched_by(&self) -> String {
+        if let Some(s) = self.tag("dagster/sensor_name") {
+            return format!("sensor:{s}");
+        }
+        if let Some(s) = self.tag("dagster/schedule_name") {
+            return format!("schedule:{s}");
+        }
+        if let Some(b) = self.tag("dagster/backfill") {
+            return format!("backfill:{b}");
+        }
+        if self.tag("dagster/auto_materialize").is_some()
+            || self.tag("dagster/from_automation_condition").is_some()
+        {
+            return "automation".to_owned();
+        }
+        if let Some(u) = self.tag("user") {
+            return u.to_owned();
+        }
+        if self.parent_run_id.is_some() {
+            return "re-execution".to_owned();
+        }
+        "manual".to_owned()
+    }
+
+    /// A display target: the job, or the asset selection for asset jobs.
+    #[must_use]
+    pub fn target(&self) -> String {
+        match &self.asset_selection {
+            Some(keys) if self.job_name.starts_with("__ASSET_JOB") || !keys.is_empty() => {
+                match keys.as_slice() {
+                    [] => self.job_name.clone(),
+                    [one] => one.to_slash(),
+                    [first, rest @ ..] => format!("{} +{}", first.to_slash(), rest.len()),
+                }
+            }
+            _ => self.job_name.clone(),
+        }
+    }
+
+    /// Duration in seconds (to now for running runs).
+    #[must_use]
+    pub fn duration(&self, now: f64) -> Option<f64> {
+        let start = self.start_time?;
+        Some(self.end_time.unwrap_or(now) - start)
+    }
+}
+
+/// `repositoryOrigin { repositoryName repositoryLocationName }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepositoryOrigin {
+    /// Repository.
+    pub repository_name: String,
+    /// Location.
+    pub repository_location_name: String,
+}
+
+impl RepositoryOrigin {
+    /// As an address.
+    #[must_use]
+    pub fn address(&self) -> RepoAddress {
+        RepoAddress {
+            location: self.repository_location_name.clone(),
+            repository: self.repository_name.clone(),
+        }
+    }
+}
+
+/// A step's status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum StepStatus {
+    /// Skipped.
+    Skipped,
+    /// Succeeded.
+    Success,
+    /// Failed.
+    Failure,
+    /// Running.
+    InProgress,
+}
+
+/// Per-step stats.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepStats {
+    /// Step key.
+    pub step_key: String,
+    /// Status (absent before the step starts).
+    #[serde(default)]
+    pub status: Option<StepStatus>,
+    /// Started (epoch seconds).
+    #[serde(default)]
+    pub start_time: Option<f64>,
+    /// Ended (epoch seconds).
+    #[serde(default)]
+    pub end_time: Option<f64>,
+    /// Attempts (retries add more).
+    #[serde(default)]
+    pub attempts: Vec<serde_json::Value>,
+}
+
+/// A run with step stats.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunDetail {
+    /// The summary fields.
+    #[serde(flatten)]
+    pub summary: RunSummary,
+    /// Step stats.
+    #[serde(default)]
+    pub step_stats: Vec<StepStats>,
+    /// Run config YAML.
+    #[serde(default)]
+    pub run_config_yaml: String,
+}
+
+/// A log level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum LogLevel {
+    /// Debug.
+    Debug,
+    /// Info.
+    Info,
+    /// Warning.
+    Warning,
+    /// Error.
+    Error,
+    /// Critical.
+    Critical,
+}
+
+impl LogLevel {
+    /// Short label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Debug => "DEBUG",
+            Self::Info => "INFO",
+            Self::Warning => "WARN",
+            Self::Error => "ERROR",
+            Self::Critical => "CRIT",
+        }
+    }
+}
+
+/// One run event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunEvent {
+    /// The event's GraphQL type (`ExecutionStepFailureEvent`, …).
+    #[serde(rename = "__typename")]
+    pub typename: String,
+    /// Message.
+    #[serde(default)]
+    pub message: String,
+    /// Epoch milliseconds as a string.
+    #[serde(default)]
+    pub timestamp: String,
+    /// Level.
+    #[serde(default = "default_level")]
+    pub level: LogLevel,
+    /// Step key.
+    #[serde(default)]
+    pub step_key: Option<String>,
+    /// Dagster event type (`STEP_FAILURE`, …).
+    #[serde(default)]
+    pub event_type: Option<String>,
+    /// Error, for failure events.
+    #[serde(default)]
+    pub error: Option<PythonError>,
+    /// Asset key, for materialization events.
+    #[serde(default)]
+    pub asset_key: Option<AssetKey>,
+    /// Partition, for materialization events.
+    #[serde(default)]
+    pub partition: Option<String>,
+    /// Compute-log file key, for `LogsCapturedEvent`.
+    #[serde(default)]
+    pub file_key: Option<String>,
+    /// Steps whose output the file captures, for `LogsCapturedEvent`.
+    #[serde(default)]
+    pub step_keys: Option<Vec<String>>,
+}
+
+const fn default_level() -> LogLevel {
+    LogLevel::Info
+}
+
+impl RunEvent {
+    /// Timestamp in epoch seconds.
+    #[must_use]
+    pub fn epoch_secs(&self) -> Option<f64> {
+        millis_to_secs(&self.timestamp)
+    }
+
+    /// The event kind without the `Event` suffix (`ExecutionStepFailure`).
+    #[must_use]
+    pub fn kind(&self) -> &str {
+        self.typename.trim_end_matches("Event")
+    }
+
+    /// Whether the event reports a failure.
+    #[must_use]
+    pub fn is_failure(&self) -> bool {
+        self.error.is_some()
+            || matches!(self.level, LogLevel::Error | LogLevel::Critical)
+            || self.typename.contains("Failure")
+    }
+}
+
+/// A page of run events.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LogsPage {
+    /// Events in order.
+    pub events: Vec<RunEvent>,
+    /// Cursor for the next page.
+    pub cursor: String,
+    /// More events are available now.
+    pub has_more: bool,
+}
+
+/// Captured stdout/stderr for a step (or run).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CapturedLogs {
+    /// stdout chunk.
+    pub stdout: Option<String>,
+    /// stderr chunk.
+    pub stderr: Option<String>,
+    /// Cursor for the next chunk.
+    pub cursor: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Automation
+// ---------------------------------------------------------------------------
+
+/// Sensor or schedule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum InstigationType {
+    /// A schedule.
+    Schedule,
+    /// A sensor.
+    Sensor,
+    /// An automation tick (declarative automation).
+    AutoMaterialize,
+}
+
+/// On or off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum InstigationStatus {
+    /// Running.
+    Running,
+    /// Stopped.
+    Stopped,
+}
+
+/// A tick outcome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TickStatus {
+    /// Evaluating.
+    Started,
+    /// Nothing requested.
+    Skipped,
+    /// Requested runs.
+    Success,
+    /// Raised.
+    Failure,
+}
+
+/// One sensor or schedule tick.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tick {
+    /// Tick id.
+    pub tick_id: String,
+    /// Outcome.
+    pub status: TickStatus,
+    /// Started (epoch seconds).
+    pub timestamp: f64,
+    /// Ended (epoch seconds).
+    #[serde(default)]
+    pub end_timestamp: Option<f64>,
+    /// Runs requested.
+    #[serde(default)]
+    pub run_ids: Vec<String>,
+    /// Why nothing was requested.
+    #[serde(default)]
+    pub skip_reason: Option<String>,
+    /// The error, if it failed.
+    #[serde(default)]
+    pub error: Option<PythonError>,
+    /// The cursor after the tick.
+    #[serde(default)]
+    pub cursor: Option<String>,
+    /// Asset materializations requested.
+    #[serde(default)]
+    pub requested_asset_materialization_count: u64,
+}
+
+/// A sensor or schedule with its state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Instigator {
+    /// Name.
+    pub name: String,
+    /// Sensor or schedule.
+    pub kind: InstigationType,
+    /// On or off.
+    pub status: InstigationStatus,
+    /// Where it is defined.
+    pub address: RepoAddress,
+    /// The instigation state id (for stopping).
+    pub state_id: String,
+    /// The selector id (for stopping).
+    pub selector_id: String,
+    /// Cron expression (schedules).
+    pub cron: Option<String>,
+    /// Timezone (schedules).
+    pub timezone: Option<String>,
+    /// Sensor type (`STANDARD`, `ASSET`, `AUTO_MATERIALIZE`, …).
+    pub sensor_type: Option<String>,
+    /// Minimum interval (sensors).
+    pub min_interval_secs: Option<u64>,
+    /// Description.
+    pub description: Option<String>,
+    /// Next tick (epoch seconds).
+    pub next_tick: Option<f64>,
+    /// Current cursor (sensors).
+    pub cursor: Option<String>,
+    /// Recent ticks, newest first.
+    pub ticks: Vec<Tick>,
+    /// Jobs or assets targeted.
+    pub targets: Vec<String>,
+}
+
+impl Instigator {
+    /// The most recent tick.
+    #[must_use]
+    pub fn last_tick(&self) -> Option<&Tick> {
+        self.ticks.first()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Backfills
+// ---------------------------------------------------------------------------
+
+/// A backfill's status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum BackfillStatus {
+    /// Running.
+    Requested,
+    /// Done (legacy).
+    Completed,
+    /// Failed (legacy).
+    Failed,
+    /// Canceled.
+    Canceled,
+    /// Canceling.
+    Canceling,
+    /// Done, every partition succeeded.
+    CompletedSuccess,
+    /// Done, some partitions failed.
+    CompletedFailed,
+    /// Failing.
+    Failing,
+}
+
+impl BackfillStatus {
+    /// Short label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Requested => "in progress",
+            Self::Completed | Self::CompletedSuccess => "completed",
+            Self::Failed => "failed",
+            Self::Canceled => "canceled",
+            Self::Canceling => "canceling",
+            Self::CompletedFailed => "completed (failures)",
+            Self::Failing => "failing",
+        }
+    }
+
+    /// Whether it is still running.
+    #[must_use]
+    pub const fn is_active(self) -> bool {
+        matches!(self, Self::Requested | Self::Canceling | Self::Failing)
+    }
+}
+
+/// Per-status partition counts in a job backfill.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartitionStatusCount {
+    /// Run status.
+    pub run_status: RunStatus,
+    /// Count.
+    pub count: u64,
+}
+
+/// Per-asset progress in an asset backfill.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "__typename")]
+pub enum AssetBackfillStatus {
+    /// A partitioned asset.
+    #[serde(rename = "AssetPartitionsStatusCounts", rename_all = "camelCase")]
+    Partitioned {
+        /// The asset.
+        asset_key: AssetKey,
+        /// Targeted.
+        num_partitions_targeted: u64,
+        /// In progress.
+        num_partitions_in_progress: u64,
+        /// Materialized.
+        num_partitions_materialized: u64,
+        /// Failed.
+        num_partitions_failed: u64,
+    },
+    /// An unpartitioned asset.
+    #[serde(rename = "UnpartitionedAssetStatus", rename_all = "camelCase")]
+    Unpartitioned {
+        /// The asset.
+        asset_key: AssetKey,
+        /// In progress.
+        in_progress: bool,
+        /// Materialized.
+        materialized: bool,
+        /// Failed.
+        failed: bool,
+    },
+}
+
+impl AssetBackfillStatus {
+    /// The asset.
+    #[must_use]
+    pub const fn asset_key(&self) -> &AssetKey {
+        match self {
+            Self::Partitioned { asset_key, .. } | Self::Unpartitioned { asset_key, .. } => {
+                asset_key
+            }
+        }
+    }
+
+    /// `(done, failed, in_progress, targeted)`.
+    #[must_use]
+    pub const fn counts(&self) -> (u64, u64, u64, u64) {
+        match self {
+            Self::Partitioned {
+                num_partitions_targeted,
+                num_partitions_in_progress,
+                num_partitions_materialized,
+                num_partitions_failed,
+                ..
+            } => (
+                *num_partitions_materialized,
+                *num_partitions_failed,
+                *num_partitions_in_progress,
+                *num_partitions_targeted,
+            ),
+            Self::Unpartitioned {
+                in_progress,
+                materialized,
+                failed,
+                ..
+            } => (
+                *materialized as u64,
+                *failed as u64,
+                *in_progress as u64,
+                1,
+            ),
+        }
+    }
+}
+
+/// `assetBackfillData { assetBackfillStatuses }`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AssetBackfillData {
+    /// Per-asset statuses.
+    pub asset_backfill_statuses: Vec<AssetBackfillStatus>,
+}
+
+/// A backfill.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Backfill {
+    /// Backfill id.
+    pub id: String,
+    /// Status.
+    pub status: BackfillStatus,
+    /// Created (epoch seconds).
+    pub timestamp: f64,
+    /// Ended (epoch seconds).
+    #[serde(default)]
+    pub end_timestamp: Option<f64>,
+    /// Partitions targeted.
+    #[serde(default)]
+    pub num_partitions: Option<u64>,
+    /// Asset backfill (vs job backfill).
+    #[serde(default)]
+    pub is_asset_backfill: bool,
+    /// Assets targeted.
+    #[serde(default)]
+    pub asset_selection: Option<Vec<AssetKey>>,
+    /// Job (job backfills).
+    #[serde(default)]
+    pub job_name: Option<String>,
+    /// Partition set (job backfills).
+    #[serde(default)]
+    pub partition_set_name: Option<String>,
+    /// Retrying failures of a previous backfill.
+    #[serde(default)]
+    pub from_failure: bool,
+    /// Title.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// Who launched it.
+    #[serde(default)]
+    pub user: Option<String>,
+    /// Tags.
+    #[serde(default)]
+    pub tags: Vec<Tag>,
+    /// Error.
+    #[serde(default)]
+    pub error: Option<PythonError>,
+    /// Job backfill counts.
+    #[serde(default)]
+    pub partition_status_counts: Vec<PartitionStatusCount>,
+    /// Asset backfill progress.
+    #[serde(default)]
+    pub asset_backfill_data: Option<AssetBackfillData>,
+}
+
+impl Backfill {
+    /// A display target.
+    #[must_use]
+    pub fn target(&self) -> String {
+        if let Some(title) = self.title.as_ref().filter(|t| !t.is_empty()) {
+            return title.clone();
+        }
+        match (&self.asset_selection, &self.job_name) {
+            (Some(keys), _) if !keys.is_empty() => match keys.as_slice() {
+                [one] => one.to_slash(),
+                [first, rest @ ..] => format!("{} +{}", first.to_slash(), rest.len()),
+                [] => String::new(),
+            },
+            (_, Some(job)) => job.clone(),
+            _ => self.partition_set_name.clone().unwrap_or_default(),
+        }
+    }
+
+    /// `(done, failed, in_progress, targeted)` summed over assets.
+    #[must_use]
+    pub fn progress(&self) -> (u64, u64, u64, u64) {
+        if let Some(data) = &self.asset_backfill_data
+            && !data.asset_backfill_statuses.is_empty()
+        {
+            return data
+                .asset_backfill_statuses
+                .iter()
+                .map(AssetBackfillStatus::counts)
+                .fold((0, 0, 0, 0), |a, b| {
+                    (a.0 + b.0, a.1 + b.1, a.2 + b.2, a.3 + b.3)
+                });
+        }
+        let count = |pred: fn(RunStatus) -> bool| -> u64 {
+            self.partition_status_counts
+                .iter()
+                .filter(|c| pred(c.run_status))
+                .map(|c| c.count)
+                .sum()
+        };
+        let done = count(|s| s == RunStatus::Success);
+        let failed = count(|s| matches!(s, RunStatus::Failure | RunStatus::Canceled));
+        let running = count(RunStatus::is_active);
+        (
+            done,
+            failed,
+            running,
+            self.num_partitions.unwrap_or(done + failed + running),
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Workspace
+// ---------------------------------------------------------------------------
+
+/// A code location's load state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LocationStatus {
+    /// Location name.
+    pub name: String,
+    /// Still loading (after a deploy).
+    pub loading: bool,
+    /// Load error.
+    pub error: Option<PythonError>,
+    /// Last update (epoch seconds).
+    pub updated: f64,
+    /// Version key (changes on every load).
+    pub version_key: String,
+    /// Repositories in the location.
+    pub repositories: Vec<String>,
+    /// Dagster library versions reported by the location.
+    pub libraries: Vec<(String, String)>,
+}
+
+/// The server's versions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerInfo {
+    /// `version` from GraphQL.
+    pub version: String,
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/// Dagster event timestamps are epoch milliseconds as strings.
+#[must_use]
+pub fn millis_to_secs(millis: &str) -> Option<f64> {
+    millis.trim().parse::<f64>().ok().map(|ms| ms / 1000.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn asset_key_parse_and_display() {
+        let key = AssetKey::parse("/silver/sales/eu/orders_daily/");
+        assert_eq!(key.path.len(), 4);
+        assert_eq!(key.name(), "orders_daily");
+        assert_eq!(key.to_string(), "silver/sales/eu/orders_daily");
+    }
+
+    #[test]
+    fn run_status_parse() {
+        assert_eq!(RunStatus::parse("running"), Some(RunStatus::Started));
+        assert_eq!(RunStatus::parse("failed"), Some(RunStatus::Failure));
+        assert_eq!(RunStatus::parse("NOT_STARTED"), Some(RunStatus::NotStarted));
+        assert_eq!(RunStatus::parse("bogus"), None);
+    }
+
+    #[test]
+    fn run_summary_from_json() {
+        let run: RunSummary = serde_json::from_value(serde_json::json!({
+            "runId": "abc",
+            "status": "FAILURE",
+            "jobName": "__ASSET_JOB",
+            "creationTime": 10.0,
+            "startTime": 11.0,
+            "endTime": 20.0,
+            "tags": [{"key": "dagster/partition", "value": "AR"},
+                     {"key": "dagster/sensor_name", "value": "s"}],
+            "assetSelection": [{"path": ["a", "b"]}],
+            "canTerminate": false
+        }))
+        .unwrap();
+        assert_eq!(run.partition(), Some("AR"));
+        assert_eq!(run.launched_by(), "sensor:s");
+        assert_eq!(run.target(), "a/b");
+        assert_eq!(run.duration(0.0), Some(9.0));
+    }
+
+    #[test]
+    fn backfill_progress_sums_assets() {
+        let b: Backfill = serde_json::from_value(serde_json::json!({
+            "id": "x", "status": "REQUESTED", "timestamp": 1.0,
+            "isAssetBackfill": true,
+            "assetBackfillData": {"assetBackfillStatuses": [
+                {"__typename": "AssetPartitionsStatusCounts", "assetKey": {"path": ["a"]},
+                 "numPartitionsTargeted": 10, "numPartitionsInProgress": 2,
+                 "numPartitionsMaterialized": 5, "numPartitionsFailed": 1},
+                {"__typename": "UnpartitionedAssetStatus", "assetKey": {"path": ["b"]},
+                 "inProgress": false, "materialized": true, "failed": false}
+            ]}
+        }))
+        .unwrap();
+        assert_eq!(b.progress(), (6, 1, 2, 11));
+    }
+
+    #[test]
+    fn metadata_value_picks_populated_field() {
+        let m: MetadataEntry = serde_json::from_value(serde_json::json!({
+            "__typename": "IntMetadataEntry", "label": "rows", "intValue": 42
+        }))
+        .unwrap();
+        assert_eq!(m.value(), "42");
+    }
+
+    #[test]
+    fn latest_info_status() {
+        let info: AssetLatestInfo = serde_json::from_value(serde_json::json!({
+            "assetKey": {"path": ["a"]},
+            "latestMaterialization": {"timestamp": "1000", "runId": "r1"},
+            "unstartedRunIds": [], "inProgressRunIds": [],
+            "latestRun": {"id": "r2", "status": "FAILURE"}
+        }))
+        .unwrap();
+        assert_eq!(info.status(), AssetStatus::Failed);
+    }
+}
+
+/// Human formatting shared by the CLI, the TUI, and the assistant tools.
+pub mod format {
+    /// Seconds since the Unix epoch, now.
+    #[must_use]
+    pub fn now() -> f64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0.0, |d| d.as_secs_f64())
+    }
+
+    /// A compact duration: `850ms`, `42s`, `3m 05s`, `2h 14m`, `3d 4h`.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped, rounded seconds
+    pub fn duration(secs: f64) -> String {
+        if !secs.is_finite() || secs < 0.0 {
+            return "—".to_owned();
+        }
+        if secs < 1.0 {
+            return format!("{}ms", (secs * 1000.0).round() as u64);
+        }
+        let s = secs.round() as u64;
+        match s {
+            0..60 => format!("{s}s"),
+            60..3600 => format!("{}m {:02}s", s / 60, s % 60),
+            3600..86_400 => format!("{}h {:02}m", s / 3600, (s % 3600) / 60),
+            _ => format!("{}d {}h", s / 86_400, (s % 86_400) / 3600),
+        }
+    }
+
+    /// Relative time: `just now`, `5m ago`, `3h ago`, `2d ago`, or `in 4m`.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped, rounded seconds
+    pub fn ago(then: f64, now: f64) -> String {
+        let delta = now - then;
+        if delta.abs() < 10.0 {
+            return "just now".to_owned();
+        }
+        let (future, d) = if delta < 0.0 {
+            (true, (-delta) as u64)
+        } else {
+            (false, delta as u64)
+        };
+        let text = match d {
+            0..60 => format!("{d}s"),
+            60..3600 => format!("{}m", d / 60),
+            3600..86_400 => format!("{}h", d / 3600),
+            _ => format!("{}d", d / 86_400),
+        };
+        if future {
+            format!("in {text}")
+        } else {
+            format!("{text} ago")
+        }
+    }
+
+    /// Local date and time: `2026-12-07 14:03:22`.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation)] // epoch seconds fit i64
+    pub fn timestamp(secs: f64) -> String {
+        let Ok(utc) = time::OffsetDateTime::from_unix_timestamp(secs.floor() as i64) else {
+            return "—".to_owned();
+        };
+        let offset = time::UtcOffset::current_local_offset().unwrap_or(time::UtcOffset::UTC);
+        let local = utc.to_offset(offset);
+        let format = time::macros::format_description!(
+            "[year]-[month]-[day] [hour]:[minute]:[second]"
+        );
+        local.format(&format).unwrap_or_else(|_| "—".to_owned())
+    }
+
+    /// Local time of day: `14:03:22`.
+    #[must_use]
+    pub fn clock(secs: f64) -> String {
+        let full = timestamp(secs);
+        full.split_once(' ')
+            .map_or_else(|| full.clone(), |(_, t)| t.to_owned())
+    }
+
+    /// `1 run` / `3 runs`.
+    #[must_use]
+    pub fn plural(n: usize, one: &str, many: &str) -> String {
+        format!("{n} {}", if n == 1 { one } else { many })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn durations_and_ago() {
+            assert_eq!(duration(0.25), "250ms");
+            assert_eq!(duration(185.0), "3m 05s");
+            assert_eq!(duration(7300.0), "2h 01m");
+            assert_eq!(ago(0.0, 7200.0), "2h ago");
+            assert_eq!(ago(300.0, 0.0), "in 5m");
+            assert_eq!(plural(1, "run", "runs"), "1 run");
+        }
+    }
+}

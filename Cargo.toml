@@ -1,0 +1,112 @@
+[workspace]
+members = [
+    "packages/app",
+    "packages/bdag",
+    "packages/cli",
+    "packages/client",
+    "packages/client/models",
+    "packages/config",
+    "packages/config/models",
+    "packages/graph",
+    "packages/theme",
+]
+resolver = "3"
+
+[workspace.package]
+authors    = ["Braden Steffaniak"]
+edition    = "2024"
+license    = "MPL-2.0"
+readme     = "README.md"
+repository = "https://github.com/BSteffaniak/bdag"
+version    = "0.1.0"
+
+[workspace.dependencies]
+# Internal
+bdag_app           = { version = "0.1.0", default-features = false, path = "packages/app" }
+bdag_cli           = { version = "0.1.0", default-features = false, path = "packages/cli" }
+bdag_client        = { version = "0.1.0", default-features = false, path = "packages/client" }
+bdag_client_models = { version = "0.1.0", default-features = false, path = "packages/client/models" }
+bdag_config        = { version = "0.1.0", default-features = false, path = "packages/config" }
+bdag_config_models = { version = "0.1.0", default-features = false, path = "packages/config/models" }
+bdag_graph         = { version = "0.1.0", default-features = false, path = "packages/graph" }
+bdag_theme         = { version = "0.1.0", default-features = false, path = "packages/theme" }
+
+# Upstream bmux (local sibling checkout, like bdata; switch to git once published)
+bmux_clipboard      = { version = "0.0.1-alpha.4", default-features = false, path = "../bmux/packages/clipboard" }
+bmux_color          = { version = "0.0.1-alpha.4", default-features = false, path = "../bmux/packages/color" }
+bmux_keyboard       = { version = "0.0.1-alpha.4", default-features = false, path = "../bmux/packages/keyboard" }
+bmux_tui            = { version = "0.0.1-alpha.4", default-features = false, path = "../bmux/packages/tui" }
+bmux_tui_components = { version = "0.0.1-alpha.4", default-features = false, path = "../bmux/packages/tui-components" }
+bmux_tui_runtime    = { version = "0.0.1-alpha.4", default-features = false, path = "../bmux/packages/tui-runtime" }
+
+# Upstream switchy (local sibling checkout; switch to git once published)
+switchy_http = { version = "0.5.0", default-features = false, path = "../MoosicBox/packages/switchy/http" }
+
+# External
+anyhow = { version = "1.0.105", default-features = false, features = ["std"] }
+apollo-compiler = { version = "1.31.0", default-features = false }
+clap = { version = "4.6.10", default-features = false, features = [
+    "color",
+    "derive",
+    "env",
+    "error-context",
+    "help",
+    "std",
+    "suggestions",
+    "usage",
+] }
+dirs = { version = "7.0.0", default-features = false }
+log = { version = "0.4.35", default-features = false }
+pretty_env_logger = { version = "0.6.0", default-features = false }
+rustls = { version = "0.23.46", default-features = false, features = [
+    "ring",
+    "std",
+    "tls12",
+] }
+rustls-platform-verifier = { version = "0.7.1", default-features = false }
+serde = { version = "1.0.229", default-features = false, features = [
+    "derive",
+    "std",
+] }
+serde_json = { version = "1.0.154", default-features = false, features = [
+    "std",
+] }
+tempfile = { version = "3.27.0", default-features = false }
+thiserror = { version = "2.0.21", default-features = false, features = ["std"] }
+time = { version = "0.3.55", default-features = false, features = [
+    "formatting",
+    "local-offset",
+    "macros",
+    "std",
+] }
+tokio = { version = "1.54.1", default-features = false }
+toml = { version = "1.2.3", default-features = false, features = [
+    "display",
+    "parse",
+    "serde",
+    "std",
+] }
+
+[profile.release]
+codegen-units = 1
+lto           = "fat"
+opt-level     = 3
+strip         = "symbols"
+
+# bmux pins these to MoosicBox git master; redirect them to the same local
+# sibling checkout so each switchy crate resolves to a single copy (and
+# features such as switchy_async/tokio unify across the graph). Same as bdata.
+[patch."https://github.com/MoosicBox/MoosicBox"]
+switchy_async        = { path = "../MoosicBox/packages/switchy/async" }
+switchy_async_macros = { path = "../MoosicBox/packages/switchy/async/macros" }
+switchy_fs           = { path = "../MoosicBox/packages/switchy/fs" }
+switchy_http         = { path = "../MoosicBox/packages/switchy/http" }
+switchy_http_models  = { path = "../MoosicBox/packages/switchy/http/models" }
+switchy_http_wire    = { path = "../MoosicBox/packages/switchy/http/wire" }
+switchy_pty          = { path = "../MoosicBox/packages/switchy/pty" }
+switchy_random       = { path = "../MoosicBox/packages/switchy/random" }
+switchy_rustls       = { path = "../MoosicBox/packages/switchy/rustls" }
+switchy_tcp          = { path = "../MoosicBox/packages/switchy/tcp" }
+switchy_thread       = { path = "../MoosicBox/packages/switchy/thread" }
+switchy_time         = { path = "../MoosicBox/packages/switchy/time" }
+switchy_uuid         = { path = "../MoosicBox/packages/switchy/uuid" }

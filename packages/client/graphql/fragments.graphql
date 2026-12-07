@@ -1,0 +1,190 @@
+fragment PythonErrorFields on PythonError {
+  message
+  className
+  stack
+  errorChain {
+    isExplicitLink
+    error {
+      message
+      stack
+    }
+  }
+}
+
+fragment AssetNodeFields on AssetNode {
+  id
+  assetKey {
+    path
+  }
+  groupName
+  description
+  kinds
+  opName
+  jobNames
+  isPartitioned
+  isMaterializable
+  isObservable
+  dependencyKeys {
+    path
+  }
+  dependedByKeys {
+    path
+  }
+  partitionDefinition {
+    description
+    type
+    name
+  }
+  automationCondition {
+    label
+    expandedLabel
+  }
+  owners {
+    ... on UserAssetOwner {
+      email
+    }
+    ... on TeamAssetOwner {
+      team
+    }
+  }
+  repository {
+    name
+    location {
+      name
+    }
+  }
+}
+
+fragment RunSummaryFields on Run {
+  runId
+  status
+  jobName
+  creationTime
+  startTime
+  endTime
+  tags {
+    key
+    value
+  }
+  assetSelection {
+    path
+  }
+  canTerminate
+  rootRunId
+  parentRunId
+  repositoryOrigin {
+    repositoryName
+    repositoryLocationName
+  }
+}
+
+fragment MetadataEntryFields on MetadataEntry {
+  __typename
+  label
+  description
+  ... on TextMetadataEntry {
+    text
+  }
+  ... on IntMetadataEntry {
+    intValue
+  }
+  ... on FloatMetadataEntry {
+    floatValue
+  }
+  ... on BoolMetadataEntry {
+    boolValue
+  }
+  ... on JsonMetadataEntry {
+    jsonString
+  }
+  ... on MarkdownMetadataEntry {
+    mdStr
+  }
+  ... on PathMetadataEntry {
+    path
+  }
+  ... on UrlMetadataEntry {
+    url
+  }
+  ... on TimestampMetadataEntry {
+    timestamp
+  }
+}
+
+fragment TickFields on InstigationTick {
+  tickId
+  status
+  timestamp
+  endTimestamp
+  runIds
+  skipReason
+  cursor
+  requestedAssetMaterializationCount
+  error {
+    ...PythonErrorFields
+  }
+}
+
+fragment InstigationStateFields on InstigationState {
+  id
+  selectorId
+  status
+  typeSpecificData {
+    ... on SensorData {
+      lastCursor
+    }
+  }
+  ticks(limit: $tickLimit) {
+    ...TickFields
+  }
+}
+
+fragment BackfillFields on PartitionBackfill {
+  id
+  status
+  timestamp
+  endTimestamp
+  numPartitions
+  isAssetBackfill
+  assetSelection {
+    path
+  }
+  jobName
+  partitionSetName
+  fromFailure
+  title
+  user
+  tags {
+    key
+    value
+  }
+  error {
+    ...PythonErrorFields
+  }
+  partitionStatusCounts {
+    runStatus
+    count
+  }
+  assetBackfillData {
+    assetBackfillStatuses {
+      __typename
+      ... on AssetPartitionsStatusCounts {
+        assetKey {
+          path
+        }
+        numPartitionsTargeted
+        numPartitionsInProgress
+        numPartitionsMaterialized
+        numPartitionsFailed
+      }
+      ... on UnpartitionedAssetStatus {
+        assetKey {
+          path
+        }
+        inProgress
+        materialized
+        failed
+      }
+    }
+  }
+}

@@ -1,0 +1,22 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "Configuration types for bdag"
+edition.workspace    = true
+keywords             = ["dagster", "config"]
+license.workspace    = true
+name                 = "bdag_config_models"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+serde = { workspace = true }
+
+[dev-dependencies]
+toml = { workspace = true }
+
+[features]
+default = []
+
+fail-on-warnings = []

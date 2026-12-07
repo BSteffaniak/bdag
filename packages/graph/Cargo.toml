@@ -1,0 +1,19 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "In-memory Dagster asset graph index for bdag"
+edition.workspace    = true
+keywords             = ["dagster", "graph", "lineage"]
+license.workspace    = true
+name                 = "bdag_graph"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+bdag_client_models = { workspace = true }
+
+[features]
+default = []
+
+fail-on-warnings = ["bdag_client_models/fail-on-warnings"]
