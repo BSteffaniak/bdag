@@ -38,9 +38,10 @@ wildcards         = "allow"
 allow-registry   = ["https://github.com/rust-lang/crates.io-index"]
 unknown-git      = "deny"
 unknown-registry = "deny"
-# bmux, sshenv, and switchy follow their master branches until they are
+# bcode, bmux, sshenv, and switchy follow their master branches until they are
 # consumed from crates.io.
 allow-git = [
+    "https://github.com/BSteffaniak/bcode",
     "https://github.com/BSteffaniak/bmux",
     "https://github.com/BSteffaniak/sshenv",
     "https://github.com/MoosicBox/MoosicBox",

@@ -15,9 +15,13 @@ building.
 
 ## Upstream Crates (REQUIRED)
 
-- `bmux_*`, `bcode_*`, and `switchy_*` come from sibling checkouts
-  (`../bmux`, `../bcode`, `../MoosicBox`) as path dependencies, like bdata.
-  Switch to git once they are published.
+- `bmux_*`, `bcode_*`, `switchy_*`, and `sshenv_*` follow their git `master`
+  branches (`Cargo.lock` pins revisions; `cargo update -p <crate>` moves them).
+- `[patch.crates-io]` mirrors bcode's own section, because bcode resolves bmux,
+  switchy and sshenv from crates.io and patches do not propagate. Keep it in
+  sync when bcode adds crates.
+- To try unpushed upstream changes, add a temporary local `[patch]` pointing at
+  the sibling checkout; never commit it.
 - Generic improvements belong upstream (TUI primitives in bmux, the HTTP
   client in switchy, the agent in bcode), not as local workarounds.
 - NEVER commit, stash, or reset in upstream repositories; leave edits
