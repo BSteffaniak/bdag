@@ -49,6 +49,8 @@ pub struct Session {
     pub automation_filter: String,
     /// Folded graph clusters.
     pub folded: Vec<Fold>,
+    /// The graph was left with nothing selected.
+    pub deselected: bool,
     /// Where the graph's camera was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub camera: Option<crate::graph_view::Camera>,
@@ -124,6 +126,7 @@ impl App {
             runs_filter: self.runs.filter.value().to_owned(),
             automation_filter: self.automation.filter.value().to_owned(),
             folded: self.assets.graph.folded.iter().map(Fold::of).collect(),
+            deselected: self.assets.graph.deselected,
             // The camera's destination; never shown this run, the saved one.
             camera: if self.assets.graph.layout.is_some() {
                 Some(self.assets.graph.target)
@@ -134,14 +137,35 @@ impl App {
     }
 
     /// Remember where this environment is (when state is saved at all).
-    pub fn save_session(&self) {
+    /// Before the asset graph has loaded, the selected asset and the camera
+    /// are not known yet, so the saved ones are kept.
+    pub fn save_session(&mut self) {
         let Some(path) = self.panes.state_file.clone() else {
             return;
         };
-        let (env, session) = (self.env_name.clone(), self.session());
+        let (env, mut session) = (self.env_name.clone(), self.session());
+        let loaded = self.graph().is_some() && self.pending_open.is_none();
         update(&path, |file| {
-            file.sessions.insert(env, session);
+            if !loaded && let Some(old) = file.sessions.get(&env) {
+                session.asset.clone_from(&old.asset);
+                session.camera = old.camera;
+                session.deselected = old.deselected;
+            }
+            file.sessions.insert(env, session.clone());
         });
+        self.saved_session = Some(session);
+    }
+
+    /// Save the session if it changed since it was last saved (once the
+    /// asset graph is in, so a half-loaded start never overwrites it).
+    pub fn save_session_if_changed(&mut self) {
+        if self.panes.state_file.is_none() || self.graph().is_none() || self.pending_open.is_some()
+        {
+            return;
+        }
+        if self.saved_session.as_ref() != Some(&self.session()) {
+            self.save_session();
+        }
     }
 
     /// Go back to where this environment was left, unless the command line
@@ -166,8 +190,7 @@ impl App {
         {
             self.pending_open = Some(Target::Asset { key: key.clone() });
         }
-        // The graph was left with nothing selected.
-        self.assets.graph.deselected = session.graph && session.asset.is_none();
+        self.assets.graph.deselected = session.deselected;
     }
 
     /// On a first run, point at help and the command palette (once).

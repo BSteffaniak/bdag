@@ -2223,7 +2223,7 @@ fn sessions_come_back_where_they_were_left_and_the_tip_shows_once() {
         .graph
         .folded
         .insert(bdag_graph::Cluster::Location("ingest_eu".to_owned()));
-    let _ = first.dispatch_action(crate::keymap::Action::Quit);
+    assert!(first.on_event(&ch('q')).is_none(), "q quits, saving first");
 
     let second = with_state();
     assert!(
@@ -3073,7 +3073,8 @@ fn the_graph_camera_comes_back_after_a_relaunch() {
     first.assets.graph.settle();
     let _ = screen(&mut first, 160, 44);
     let looked_at = first.assets.graph.camera;
-    let _ = first.dispatch_action(crate::keymap::Action::Quit);
+    // Quit with the key, as people do.
+    assert!(first.on_event(&ch('q')).is_none());
 
     let mut second = app_with_big_graph();
     second.panes.state_file = Some(path.clone());
@@ -3087,4 +3088,26 @@ fn the_graph_camera_comes_back_after_a_relaunch() {
     second.assets.graph.settle();
     let _ = screen(&mut second, 160, 44);
     assert_eq!(second.assets.graph.camera, looked_at);
+}
+
+#[test]
+fn the_session_is_saved_in_the_background_once_the_graph_is_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.toml");
+    let mut app = app_with_big_graph();
+    app.panes.state_file = Some(path.clone());
+    let _ = app.on_event(&ch('V'));
+    let _ = screen(&mut app, 160, 44);
+    for _ in 0..(5 * crate::update::TICKS_PER_SEC) {
+        let _ = app.on_tick();
+    }
+    let saved = crate::session::read(&path);
+    let session = &saved.sessions[&app.env_name];
+    assert!(session.graph && session.camera.is_some(), "{session:?}");
+    // Unchanged: not written again.
+    std::fs::remove_file(&path).unwrap();
+    for _ in 0..(5 * crate::update::TICKS_PER_SEC) {
+        let _ = app.on_tick();
+    }
+    assert!(!path.exists());
 }

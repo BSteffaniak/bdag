@@ -135,7 +135,7 @@ async fn run_in_terminal(guard: &mut TerminalGuard<Stdout>, app: App) -> Result<
     let _ = handle.try_send(Msg::Start);
 
     let mut input = TerminalInput::start::<BdagProgram>(handle, Msg::InputError);
-    let result = runtime.run().await;
+    let result = Box::pin(runtime.run()).await;
     input.shutdown().await;
     ticker.abort();
 

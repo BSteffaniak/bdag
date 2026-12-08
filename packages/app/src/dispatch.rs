@@ -115,7 +115,10 @@ impl App {
             other => other,
         };
         match resolved {
-            Resolved::Action(Action::Interrupt | Action::Quit) => None,
+            Resolved::Action(Action::Interrupt | Action::Quit) => {
+                self.save_session();
+                None
+            }
             Resolved::Action(action) => Some(self.run_action(action)),
             Resolved::Pending => Some(Update::redraw()),
             Resolved::Unbound => Some(self.unbound(stroke)),

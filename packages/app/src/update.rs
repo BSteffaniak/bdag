@@ -526,6 +526,10 @@ impl App {
         let tick = self.tick;
         self.toasts.retain(|t| t.expires_at > tick);
         let pulsing = tick.is_multiple_of(2) && self.graph_pulsing();
+        // Save where things are now and then, so a closed terminal keeps it.
+        if tick.is_multiple_of(5 * TICKS_PER_SEC) {
+            self.save_session_if_changed();
+        }
         let mut update =
             if before != self.toasts.len() || self.busy() || self.assistant.busy() || pulsing {
                 Update::redraw()

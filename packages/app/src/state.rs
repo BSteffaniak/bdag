@@ -942,6 +942,8 @@ pub struct App {
     pub hub: Hub,
     /// Start-up target.
     pub pending_open: Option<Target>,
+    /// The session as last written (saved again only when it changes).
+    pub saved_session: Option<crate::session::Session>,
     /// Assistant panel state.
     pub assistant: crate::assistant::Panel,
     /// Launch options (for the assistant).
@@ -1015,6 +1017,7 @@ impl App {
             sidebar_rows: 20,
             hub: Arc::new(OnceLock::new()),
             pending_open: launch.open,
+            saved_session: None,
             launch_bcode: launch.bcode,
             regions: std::cell::RefCell::new(Regions::default()),
             last_click: None,
