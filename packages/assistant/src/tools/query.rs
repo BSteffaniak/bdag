@@ -1093,10 +1093,7 @@ mod tests {
             )
             .await,
         );
-        println!(
-            "stale assets: {} (of the selection)",
-            found["total"]
-        );
+        println!("stale assets: {} (of the selection)", found["total"]);
         for row in found["rows"].as_array().unwrap() {
             println!("  {row}");
         }

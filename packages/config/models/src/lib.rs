@@ -218,6 +218,80 @@ pub struct AssistantConfig {
     pub instructions: Option<String>,
     /// A file with more notes (`~` allowed), appended after `instructions`.
     pub instructions_file: Option<String>,
+    /// Which of Bcode's own tools the assistant may use beside bdag's.
+    pub tools: AssistantTools,
+}
+
+/// Groups of Bcode's tools the assistant may use (`[assistant.tools]`).
+/// Every call is still subject to Bcode's permission policy: Bcode asks in
+/// the panel before anything its rules don't allow.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+#[allow(clippy::struct_excessive_bools)] // independent switches, one config key each
+pub struct AssistantTools {
+    /// Read, list, find and grep files (the source checkout).
+    pub file_reads: bool,
+    /// Write and edit files.
+    pub file_writes: bool,
+    /// Run shell commands.
+    pub shell: bool,
+    /// Fetch and search the web.
+    pub web: bool,
+    /// Other Bcode tools by exact name (`git.clone`).
+    pub extra: Vec<String>,
+}
+
+impl Default for AssistantTools {
+    fn default() -> Self {
+        Self {
+            file_reads: true,
+            file_writes: true,
+            shell: true,
+            web: true,
+            extra: Vec::new(),
+        }
+    }
+}
+
+impl AssistantTools {
+    /// The Bcode tool names these groups and `extra` select, sorted.
+    #[must_use]
+    pub fn names(&self) -> Vec<String> {
+        let mut out: Vec<String> = [
+            (
+                self.file_reads,
+                &[
+                    "filesystem.read",
+                    "filesystem.list",
+                    "filesystem.find",
+                    "filesystem.grep",
+                    "filesystem.stat",
+                    "filesystem.exists",
+                ][..],
+            ),
+            (
+                self.file_writes,
+                &[
+                    "filesystem.write",
+                    "filesystem.edit",
+                    "filesystem.multi_edit",
+                ][..],
+            ),
+            (self.shell, &["shell.run"][..]),
+            (
+                self.web,
+                &["web.fetch", "web.search", "web.inspect", "web.status"][..],
+            ),
+        ]
+        .into_iter()
+        .filter(|(on, _)| *on)
+        .flat_map(|(_, names)| names.iter().map(|n| (*n).to_owned()))
+        .chain(self.extra.iter().cloned())
+        .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
 }
 
 /// UI behavior.
@@ -324,6 +398,13 @@ mod tests {
             config.env["staging"].postgres,
             Some(PostgresSource::Env { .. })
         ));
+        assert!(
+            config
+                .assistant
+                .tools
+                .names()
+                .contains(&"shell.run".to_owned())
+        );
         let databases = config.env["staging"].sql_databases();
         let names: Vec<&str> = databases.iter().map(|d| d.0.as_str()).collect();
         assert_eq!(names, ["default", "dagster"]);

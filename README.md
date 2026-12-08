@@ -63,6 +63,15 @@ path = "~/src/my-dagster-project"   # the assistant's working directory
 
 [assistant]
 instructions_file = "~/.config/bdag/assistant.md"   # what your groups and locations mean
+
+# Bcode's own tools the assistant may use beside bdag's (all on by default;
+# Bcode still asks before anything its permission rules don't allow).
+[assistant.tools]
+file_reads = true    # read and search the source checkout
+file_writes = true   # edit files
+shell = true         # run commands
+web = true           # search and fetch the web
+extra = []           # any other Bcode tool by name, e.g. "git.clone"
 ```
 
 Database credentials are read from bdag's own environment, then from `.env`
@@ -194,6 +203,9 @@ looking at and can read the whole deployment:
   databases, with a lookup of their tables and columns.
 - **The cluster and the code:** pods, logs and events in the Dagster
   namespace, and the project's source checkout.
+- **Bcode's own tools:** reading and editing files, the shell and the web
+  (`[assistant.tools]`), each call subject to Bcode's permission prompts. It
+  never changes Dagster through the shell; that goes through bdag.
 
 So "find the payment assets feeding silver that haven't materialized in 20
 hours and run them" is one query (`*key:"silver/*/payments/*"

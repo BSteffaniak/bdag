@@ -93,6 +93,8 @@ pub struct AssistantOptions {
     /// Deployment notes for the agent profile (`[assistant] instructions`
     /// and `instructions_file`).
     pub site_instructions: Option<String>,
+    /// Bcode's own tools the profile adds (`[assistant.tools]`).
+    pub bcode_tools: Vec<String>,
 }
 
 impl AssistantOptions {
@@ -110,6 +112,7 @@ impl AssistantOptions {
             private_env: private_env(&sources),
             directory: None,
             site_instructions: site_instructions(config),
+            bcode_tools: config.tools.names(),
             env,
         }
     }
@@ -190,7 +193,9 @@ impl Assistant {
         let (bridge, bridge_events) = bridge::attach(attach_options, options.runtime)
             .await
             .map_err(|error| error.to_string())?;
-        let bridge = bridge.with_site_instructions(options.site_instructions);
+        let bridge = bridge
+            .with_site_instructions(options.site_instructions)
+            .with_bcode_tools(options.bcode_tools);
         Self::start(bridge, bridge_events, options.env, directory).await
     }
 
@@ -658,5 +663,35 @@ mod tests {
                 .is_some_and(|p| p.ends_with("bin/bcode") && !p.starts_with("~"))
                 || std::env::var_os("HOME").is_none()
         );
+    }
+
+    /// Bcode accepts bdag's profile with its own tools added:
+    /// `BDAG_PREVIEW_ENV=<env> cargo test -p bdag_assistant --features embedded-bcode,openai live_attach -- --ignored --nocapture`
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "starts a Bcode and needs a reachable env"]
+    async fn live_attach_registers_bcode_tools() {
+        let loaded = bdag_config::load().expect("config");
+        let name = std::env::var("BDAG_PREVIEW_ENV").ok();
+        let (env_name, profile) = loaded.env(name.as_deref()).expect("env");
+        let client = bdag_client::Client::for_env(&profile).expect("client");
+        let options = AssistantOptions::new(
+            &loaded.config.assistant,
+            None,
+            EnvContext {
+                name: env_name,
+                profile,
+                client,
+                source: bdag_config::source_path(&loaded.config),
+            },
+        );
+        println!("bcode tools: {:?}", options.bcode_tools);
+        let (assistant, mut events) = Assistant::attach(options)
+            .await
+            .expect("attached and registered");
+        println!("runtime: {}", assistant.runtime());
+        if let Some(AssistantEvent::Ready { models, .. }) = events.recv().await {
+            println!("ready with {} models", models.len());
+        }
+        assistant.close().await;
     }
 }

@@ -139,6 +139,8 @@ pub struct Attached {
     claimed: Arc<Mutex<BTreeSet<String>>>,
     runtime: Arc<ActiveRuntime>,
     site: Option<Arc<str>>,
+    /// Bcode's own tools the profile adds.
+    bcode_tools: Arc<[String]>,
 }
 
 /// The origin of a conversation started in `env`.
@@ -156,10 +158,11 @@ pub fn origin(env: Option<&str>) -> Origin {
     }
 }
 
-/// The `bdag.ops` agent profile: Bcode's `build` agent with bdag's tools
-/// and instructions.
+/// The `bdag.ops` agent profile: Bcode's `build` agent with bdag's tools,
+/// `bcode_tools` (Bcode's own, still subject to its permission policy) and
+/// bdag's instructions.
 #[must_use]
-pub fn profile(site: Option<&str>) -> AgentProfile {
+pub fn profile(site: Option<&str>, bcode_tools: &[String]) -> AgentProfile {
     AgentProfile {
         id: PROFILE_ID.to_owned(),
         name: "bdag ops".to_owned(),
@@ -167,11 +170,20 @@ pub fn profile(site: Option<&str>) -> AgentProfile {
                       sensors and backfills, and acts through bdag's confirmations"
             .to_owned(),
         base_agent: "build".to_owned(),
-        instructions: crate::context::instructions(site),
-        tools: crate::tools::descriptors()
-            .into_iter()
-            .map(|tool| tool.name)
-            .collect(),
+        instructions: crate::context::instructions(site, bcode_tools),
+        tools: {
+            // Bcode rejects a profile that names a tool twice.
+            let mut tools: Vec<String> = crate::tools::descriptors()
+                .into_iter()
+                .map(|tool| tool.name)
+                .collect();
+            for tool in bcode_tools {
+                if !tools.contains(tool) {
+                    tools.push(tool.clone());
+                }
+            }
+            tools
+        },
     }
 }
 
@@ -263,6 +275,7 @@ impl Attached {
                 claimed: Arc::new(Mutex::new(BTreeSet::new())),
                 runtime: Arc::new(runtime),
                 site: None,
+                bcode_tools: Arc::from(Vec::new()),
             },
             attached.events,
         )
@@ -288,6 +301,13 @@ impl Attached {
         self
     }
 
+    /// Let the profile use these of Bcode's own tools (file, shell, web).
+    #[must_use]
+    pub fn with_bcode_tools(mut self, tools: Vec<String>) -> Self {
+        self.bcode_tools = Arc::from(tools);
+        self
+    }
+
     /// Register bdag's tools and the `bdag.ops` profile.
     ///
     /// # Errors
@@ -299,7 +319,7 @@ impl Attached {
             .register_tools(
                 APP_ID,
                 crate::tools::descriptors(),
-                vec![profile(self.site.as_deref())],
+                vec![profile(self.site.as_deref(), &self.bcode_tools)],
             )
             .await?;
         Ok(())
@@ -646,12 +666,45 @@ pub(crate) mod tests {
 
     #[test]
     fn the_profile_builds_on_build_with_bdags_tools() {
-        let profile = profile(Some("Assets under `raw/` are ingested hourly."));
+        let profile = profile(
+            Some("Assets under `raw/` are ingested hourly."),
+            &bdag_config_models::AssistantTools::default().names(),
+        );
         assert!(profile.instructions.contains("ingested hourly"));
         assert_eq!(profile.id, PROFILE_ID);
         assert_eq!(profile.base_agent, "build");
-        assert!(profile.tools.iter().all(|tool| tool.starts_with("bdag.")));
         assert!(profile.tools.iter().any(|tool| tool == "bdag.get_run"));
+        // Bcode's file, shell and web tools by default; groups turn off.
+        for tool in [
+            "filesystem.read",
+            "filesystem.edit",
+            "shell.run",
+            "web.fetch",
+        ] {
+            assert!(profile.tools.iter().any(|t| t == tool), "{tool}");
+        }
+        let narrow = super::profile(
+            None,
+            &bdag_config_models::AssistantTools {
+                shell: false,
+                file_writes: false,
+                extra: vec!["git.clone".to_owned(), "bdag.get_run".to_owned()],
+                ..bdag_config_models::AssistantTools::default()
+            }
+            .names(),
+        );
+        assert!(
+            !narrow
+                .tools
+                .iter()
+                .any(|t| t == "shell.run" || t == "filesystem.edit")
+        );
+        assert!(narrow.tools.iter().any(|t| t == "git.clone"));
+        assert!(narrow.tools.iter().any(|t| t == "filesystem.read"));
+        let mut names = narrow.tools.clone();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), narrow.tools.len(), "no tool named twice");
         assert!(profile.instructions.contains("bdag.run_logs"));
     }
 

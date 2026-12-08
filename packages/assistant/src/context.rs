@@ -22,14 +22,49 @@ const MAX_VISIBLE: usize = 20;
 /// The `bdag.ops` agent's standing instructions, plus `site` notes from the
 /// user's configuration (what this deployment's assets and locations mean).
 #[must_use]
-pub fn instructions(site: Option<&str>) -> String {
+pub fn instructions(site: Option<&str>, bcode_tools: &[String]) -> String {
     let mut text = base_instructions();
+    text.push_str(&bcode_tool_notes(bcode_tools));
     if let Some(site) = site.map(str::trim).filter(|s| !s.is_empty()) {
         text.push_str("\nNotes about this deployment (from the user's bdag configuration):\n");
         text.push_str(site);
         text.push('\n');
     }
     text
+}
+
+/// What the enabled Bcode tools are for here, and the one rule they share:
+/// Dagster changes only through bdag's confirmations.
+fn bcode_tool_notes(tools: &[String]) -> String {
+    let has = |prefix: &str| tools.iter().any(|t| t.starts_with(prefix));
+    let mut lines = Vec::new();
+    if has("filesystem.") {
+        lines.push(
+            "* filesystem.* reads (and, when enabled, edits) the source checkout: asset code, \
+             definitions, configs. Edit code only when the user asks for a change.",
+        );
+    }
+    if has("shell.") {
+        lines.push(
+            "* shell.run runs commands (the project's own CLIs, git, kubectl, dagster in \
+             read-only mode). Bcode asks the user before commands its rules don't allow. Never \
+             change Dagster through the shell (launching, terminating, wiping, reloading): use \
+             bdag's action tools, which confirm in bdag.",
+        );
+    }
+    if has("web.") {
+        lines.push(
+            "* web.search and web.fetch look things up (Dagster docs, library changelogs, an \
+             error message).",
+        );
+    }
+    if lines.is_empty() {
+        return String::new();
+    }
+    format!(
+        "Bcode's tools are also available:\n{}\n\n",
+        lines.join("\n")
+    )
 }
 
 fn base_instructions() -> String {
@@ -42,7 +77,7 @@ fn base_instructions() -> String {
      * Many assets are partitioned (by date, by a static set of keys, or a multi-partition \
      such as `date|region`); a run for one partition carries the `dagster/partition` tag.\n\
      * Your working directory is the project's source checkout when one is configured. Use \
-     your own read and search tools on it to read asset code (bdag.locate_source points you \
+     the file tools on it to read asset code (bdag.locate_source points you \
      at the file). Never read `.env` files or print credentials.\n\n\
      Rules:\n\
      * Investigate before acting. Prefer the read tools: bdag.get_asset, bdag.list_runs, \
@@ -288,9 +323,18 @@ mod tests {
 
     #[test]
     fn instructions_cover_the_essentials() {
-        let text = instructions(None);
+        let text = instructions(None, &[]);
         assert!(!text.contains("Notes about this deployment"));
-        assert!(instructions(Some("x")).ends_with("x\n"));
+        assert!(
+            !text.contains("shell.run"),
+            "no Bcode tools, no notes about them"
+        );
+        assert!(instructions(Some("x"), &[]).ends_with("x\n"));
+        let with_shell = instructions(None, &["shell.run".to_owned()]);
+        assert!(
+            with_shell.contains("Never change Dagster through the shell"),
+            "{with_shell}"
+        );
         for needle in [
             "Investigate before acting",
             "confirmation",
