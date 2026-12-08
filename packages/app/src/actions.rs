@@ -514,10 +514,11 @@ impl App {
 
     /// The confirm modal's "no" (back to the launch dialog it came from).
     pub fn cancel_action(&mut self) -> Update<Msg> {
-        if let Some(Modal::Confirm(confirm)) = self.modal.take()
-            && let Some(reply) = confirm.reply
-        {
-            let _ = reply.send(Err("the user declined".to_owned()));
+        if let Some(Modal::Confirm(confirm)) = self.modal.take() {
+            self.note_activity(format!("declined: {}", action_label(&confirm.action)));
+            if let Some(reply) = confirm.reply {
+                let _ = reply.send(Err("the user declined".to_owned()));
+            }
         }
         self.restore_launch();
         Update::redraw()
@@ -534,6 +535,10 @@ impl App {
             Ok(message) => self.toast(Tone::Success, capitalize(message)),
             Err(e) => self.toast(Tone::Error, format!("Failed: {e}")),
         }
+        self.note_activity(match result {
+            Ok(message) => format!("{} → {message}", action_label(action)),
+            Err(e) => format!("{} failed: {e}", action_label(action)),
+        });
         if let Some(reply) = reply {
             let _ = reply.send(
                 result
@@ -672,6 +677,73 @@ fn extras(
             "config: {}",
             bdag_client::models::format::plural(config.lines().count(), "line", "lines")
         ));
+    }
+}
+
+/// Recent things done, kept for the assistant.
+const ACTIVITY: usize = 10;
+
+impl App {
+    /// Remember something the user did (for the assistant's context).
+    pub fn note_activity(&mut self, text: String) {
+        self.activity
+            .push_front((bdag_client::models::format::now(), text));
+        self.activity.truncate(ACTIVITY);
+    }
+}
+
+/// A short description of a write (`Materialize 3 assets at 2026-11-05`).
+#[must_use]
+pub fn action_label(action: &AppAction) -> String {
+    let plural = bdag_client::models::format::plural;
+    let assets = |a: &[String]| match a {
+        [one] => one.clone(),
+        many => plural(many.len(), "asset", "assets"),
+    };
+    match action {
+        AppAction::Materialize {
+            assets: a,
+            partition,
+            ..
+        } => format!(
+            "Materialize {}{}",
+            assets(a),
+            partition.as_ref().map_or_default(|p| format!(" at {p}"))
+        ),
+        AppAction::Backfill {
+            assets: a,
+            partitions,
+            ranges,
+            ..
+        } => format!(
+            "Backfill {} ({})",
+            assets(a),
+            if !ranges.is_empty() {
+                plural(ranges.len(), "range", "ranges")
+            } else if partitions.is_empty() {
+                "all partitions".to_owned()
+            } else {
+                plural(partitions.len(), "partition", "partitions")
+            }
+        ),
+        AppAction::Batch { title, .. } => title.clone(),
+        AppAction::AddDynamicPartition { set, key, .. } => format!("Add partition {key} to {set}"),
+        AppAction::Reexecute { run_id, all_steps } => format!(
+            "Re-execute run {run_id}{}",
+            if *all_steps { " (all steps)" } else { "" }
+        ),
+        AppAction::Terminate { run_id } => format!("Terminate run {run_id}"),
+        AppAction::RetryBackfill { id } => format!("Retry backfill {id}"),
+        AppAction::CancelBackfill { id } => format!("Cancel backfill {id}"),
+        AppAction::SetInstigator { name, running, .. } => {
+            format!("{} {name}", if *running { "Start" } else { "Stop" })
+        }
+        AppAction::ReloadLocation { name } => format!("Reload location {name}"),
+        AppAction::LaunchJob { job, .. } => format!("Launch job {job}"),
+        AppAction::SetSensorCursor { name, cursor, .. } => match cursor {
+            Some(_) => format!("Set the cursor of {name}"),
+            None => format!("Clear the cursor of {name}"),
+        },
     }
 }
 

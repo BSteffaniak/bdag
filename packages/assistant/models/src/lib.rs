@@ -109,6 +109,17 @@ pub struct ScreenSummary {
     pub visible: Vec<String>,
     /// Extra facts about the selection (status, error excerpt…), one per line.
     pub facts: Vec<String>,
+    /// The multi-selected assets (slash keys, capped; `marked_total` says
+    /// how many there are).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marked: Vec<String>,
+    /// How many assets are multi-selected.
+    #[serde(default)]
+    pub marked_total: usize,
+    /// What the user did in bdag this session, newest first (`3m ago:
+    /// Materialize 3 assets → run abc`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent: Vec<String>,
 }
 
 /// An inclusive partition key range.

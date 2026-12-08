@@ -561,6 +561,7 @@ impl App {
 
     /// Switch to another environment: new client, everything reloads.
     pub fn switch_env(&mut self, name: &str) -> Update<Msg> {
+        self.note_activity(format!("switched to env {name}"));
         let Some(env) = self.config.env.get(name).cloned() else {
             self.toast(Tone::Error, format!("Unknown env {name}"));
             return Update::redraw();

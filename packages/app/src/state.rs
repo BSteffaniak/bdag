@@ -960,6 +960,9 @@ pub struct App {
     pub saved_session: Option<crate::session::Session>,
     /// Launch dialog loads started (to ignore stale answers).
     pub launch_requests: u64,
+    /// What the user did this session, newest first (epoch seconds, what),
+    /// for the assistant.
+    pub activity: VecDeque<(f64, String)>,
     /// The launch dialog while its write is being confirmed.
     pub launch_stash: Option<Box<crate::launch::Launch>>,
     /// Assistant panel state.
@@ -981,6 +984,7 @@ pub struct App {
 impl App {
     /// A new app for `launch` (no network yet; `Msg::Start` connects).
     #[must_use]
+    #[allow(clippy::too_many_lines)] // one line per field of the app's state
     pub fn new(launch: Launch) -> Self {
         let theme = launch.appearance.as_ref().map_or_else(
             || {
@@ -1037,6 +1041,7 @@ impl App {
             pending_open: launch.open,
             saved_session: None,
             launch_requests: 0,
+            activity: VecDeque::new(),
             launch_stash: None,
             launch_bcode: launch.bcode,
             regions: std::cell::RefCell::new(Regions::default()),

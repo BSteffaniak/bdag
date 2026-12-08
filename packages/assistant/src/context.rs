@@ -61,7 +61,10 @@ fn base_instructions() -> String {
      types, fields and arguments, bdag.graphql runs a read-only query (checked against the \
      schema). Never give up because a curated tool lacks a field.\n\
      * bdag.read_screen tells you what the user is looking at; each message also carries a \
-     short summary of the screen. bdag.open navigates the user's screen to something you \
+     short summary of the screen: the selected item, the multi-selection (\"these\", \"the \
+     selected assets\"), and what the user launched or declined in bdag this session. Runs \
+     launched from bdag carry the tags `bdag/launched_by` (the user) and `bdag/source` (`tui` \
+     or `assistant`): bdag.run_query with those tags finds launches from earlier sessions. bdag.open navigates the user's screen to something you \
      found.\n\
      * Writes (bdag.materialize, bdag.launch_backfill, bdag.reexecute_run, \
      bdag.terminate_run, bdag.retry_backfill, bdag.cancel_backfill, bdag.set_instigator, \
@@ -135,6 +138,20 @@ pub fn screen_text(screen: &ScreenSummary) -> String {
     if let Some(selected) = &screen.selected {
         let _ = writeln!(out, "Selected: {}", target_text(selected));
     }
+    if screen.marked_total > 0 {
+        let more = screen.marked_total.saturating_sub(screen.marked.len());
+        let _ = writeln!(
+            out,
+            "Multi-selection ({} assets): {}{}",
+            screen.marked_total,
+            screen.marked.join(", "),
+            if more > 0 {
+                format!(", … {more} more")
+            } else {
+                String::new()
+            }
+        );
+    }
     if let Some(detail) = &screen.detail {
         let _ = writeln!(out, "Detail view: {detail}");
     }
@@ -148,6 +165,12 @@ pub fn screen_text(screen: &ScreenSummary) -> String {
         }
         if screen.visible.len() > MAX_VISIBLE {
             let _ = writeln!(out, "  … {} more", screen.visible.len() - MAX_VISIBLE);
+        }
+    }
+    if !screen.recent.is_empty() {
+        out.push_str("Recently in bdag (this session, newest first):\n");
+        for line in &screen.recent {
+            let _ = writeln!(out, "  {line}");
         }
     }
     out
@@ -186,6 +209,28 @@ pub fn target_text(target: &Target) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_selection_and_recent_actions_reach_the_model() {
+        let text = super::screen_text(&bdag_assistant_models::ScreenSummary {
+            env: "dev".to_owned(),
+            marked: vec!["a/b".to_owned(), "c/d".to_owned()],
+            marked_total: 5,
+            recent: vec!["2m ago: Materialize a/b → run r1".to_owned()],
+            ..bdag_assistant_models::ScreenSummary::default()
+        });
+        assert!(
+            text.contains("Multi-selection (5 assets): a/b, c/d, … 3 more"),
+            "{text}"
+        );
+        assert!(text.contains("Recently in bdag"), "{text}");
+        assert!(text.contains("run r1"), "{text}");
+        let quiet = super::screen_text(&bdag_assistant_models::ScreenSummary::default());
+        assert!(
+            !quiet.contains("Multi-selection") && !quiet.contains("Recently"),
+            "{quiet}"
+        );
+    }
     use super::*;
 
     #[test]

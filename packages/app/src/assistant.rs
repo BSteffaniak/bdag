@@ -142,12 +142,20 @@ impl App {
     #[allow(clippy::too_many_lines)] // one summary per tab reads best together
     pub fn screen_summary(&self) -> ScreenSummary {
         let now = now();
+        let marked = self.marked_keys();
         let mut summary = ScreenSummary {
             env: self.env_name.clone(),
             protected: self.env.protected,
             read_only: self.read_only(),
             screen: Some(self.tab),
             selected: self.current_target(),
+            marked_total: marked.len(),
+            marked: marked.into_iter().take(30).collect(),
+            recent: self
+                .activity
+                .iter()
+                .map(|(at, what)| format!("{}: {what}", ago(*at, now)))
+                .collect(),
             ..ScreenSummary::default()
         };
         match self.tab {

@@ -3944,3 +3944,33 @@ fn deploys_and_refresh_reload_the_asset_graph() {
     let _ = app.on_event(&ch('r'));
     assert!(app.graph.loading);
 }
+
+#[test]
+fn the_assistant_sees_the_selection_and_what_was_done() {
+    let mut app = app_with_data("staging");
+    for key in ["gold/sales/revenue", "silver/eu/billing/invoices"] {
+        app.assets.marked.insert(graph_index(&app, key));
+    }
+    let _ = app.on_event(&ch('m'));
+    assert!(matches!(app.modal, Some(Modal::Confirm(_))));
+    let _ = app.on_event(&key(KeyCode::Escape));
+    let _ = app.action_done(
+        &AppAction::materialize(vec!["gold/sales/revenue".to_owned()], None),
+        &Ok("run abc123".to_owned()),
+        None,
+    );
+    let summary = app.screen_summary();
+    assert_eq!(summary.marked_total, 2);
+    assert!(summary.marked.contains(&"gold/sales/revenue".to_owned()));
+    assert_eq!(summary.recent.len(), 2);
+    assert!(
+        summary.recent[0].contains("Materialize gold/sales/revenue → run abc123"),
+        "{:?}",
+        summary.recent
+    );
+    assert!(
+        summary.recent[1].contains("declined: Materialize 2 assets"),
+        "{:?}",
+        summary.recent
+    );
+}
