@@ -1156,25 +1156,36 @@ fn draw_labels(
             break;
         }
         let n = &scene.layout.nodes[i];
+        let (sx, _) = view.to_screen(n.x, n.y);
         let (ex, cy) = view.to_screen(n.x + o.node_width, n.y + o.node_height / 2.0);
-        let text = if scene.expands(i) {
-            scene.name(i)
+        let expands = scene.expands(i);
+        let text = if expands {
+            ui::ellipsize(&scene.name(i), usize::from(canvas.width.saturating_sub(3)))
         } else {
             ui::ellipsize(&scene.layout.labels[i], 28)
         };
         let len = display_width(&text) + 1;
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // checked below
-        let (lx, ly) = (
+        #[allow(clippy::cast_possible_truncation)] // screen coordinates
+        let (right_of, left_of, ly) = (
             ex.ceil() as i64 - i64::from(canvas.x),
+            sx.floor() as i64 - i64::from(canvas.x),
             cy.floor() as i64 - i64::from(canvas.y),
         );
-        // The label starts one cell right of the node; the selection's
-        // label always shows.
-        let claim = if role == Role::Selected {
-            Claim::Force
+        // The label starts one cell right of the node. The selected and the
+        // hovered node's labels always show: over anything in the way, and
+        // left of the node (or as far right as fits) at the canvas's edge.
+        #[allow(clippy::cast_possible_wrap)] // canvas widths are small
+        let (room, len_i) = (i64::from(canvas.width), (len + 1) as i64);
+        let lx = if expands && right_of + len_i > room {
+            if left_of - len_i >= 0 {
+                left_of - len_i
+            } else {
+                (room - len_i).max(0)
+            }
         } else {
-            Claim::Free
+            right_of
         };
+        let claim = if expands { Claim::Force } else { Claim::Free };
         if !occupancy.claim(lx, ly, len + 1, claim) {
             continue;
         }

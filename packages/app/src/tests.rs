@@ -3111,3 +3111,67 @@ fn the_session_is_saved_in_the_background_once_the_graph_is_in() {
     }
     assert!(!path.exists());
 }
+
+#[test]
+fn hovering_shows_the_whole_name_at_any_zoom() {
+    let mut app = app_with_big_graph();
+    let _ = app.go(Target::Asset {
+        key: "gold/revenue".to_owned(),
+    });
+    let _ = app.on_event(&ch('V'));
+    let _ = screen(&mut app, 160, 44);
+    // Far enough out that nodes are dots with labels beside them.
+    let node_h = app
+        .assets
+        .graph
+        .layout
+        .as_ref()
+        .unwrap()
+        .options
+        .node_height;
+    app.assets.graph.target.zoom = 0.5 / node_h;
+    app.assets.graph.settle();
+    let key = "bronze/apac/shipments_raw";
+    let hover = |app: &mut App, (x, y): (u16, u16)| {
+        let _ = app.on_event(&Event::Mouse(bmux_tui::event::MouseEvent::new(
+            bmux_tui::event::MouseEventKind::Move,
+            bmux_tui::geometry::Point::new(x, y),
+        )));
+        screen(app, 160, 44)
+    };
+    let cell = node_cell(&mut app, key);
+    let frame = hover(&mut app, cell);
+    let hovered = app.assets.graph.hover.expect("hovering a dot");
+    let layout = app.assets.graph.layout.clone().unwrap();
+    let hovered_key = app.graph().unwrap().nodes()[layout.nodes[hovered].index]
+        .asset_key
+        .to_slash();
+    assert!(
+        frame.contains(&hovered_key),
+        "the whole name of {hovered_key} shows (wanted {key})\n{frame}"
+    );
+    // At the canvas's right edge, the name goes left of the node instead.
+    let v = app.assets.graph.viewport;
+    let zoom = app.assets.graph.camera.zoom;
+    app.assets.graph.target.x -= f64::from(v.width / 2 - 3) / zoom;
+    app.assets.graph.settle();
+    app.assets.graph.hover = None;
+    let _ = screen(&mut app, 160, 44);
+    let (wx, wy) = layout.center(hovered);
+    let (sx, sy) = app.assets.graph.to_screen(wx, wy);
+    assert!(sx > f64::from(v.right()) - 6.0, "near the right edge: {sx}");
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let frame = hover(&mut app, (sx as u16, sy as u16));
+    let now = app
+        .assets
+        .graph
+        .hover
+        .expect("hovering the dot at the edge");
+    let now_key = app.graph().unwrap().nodes()[layout.nodes[now].index]
+        .asset_key
+        .to_slash();
+    assert!(
+        frame.contains(&now_key),
+        "{now_key} shown at the edge\n{frame}"
+    );
+}
