@@ -17,9 +17,12 @@ building.
 
 - `bmux_*`, `bcode_*`, `switchy_*`, and `sshenv_*` follow their git `master`
   branches (`Cargo.lock` pins revisions; `cargo update -p <crate>` moves them).
-- `[patch.crates-io]` mirrors bcode's own section, because bcode resolves bmux,
-  switchy and sshenv from crates.io and patches do not propagate. Keep it in
-  sync when bcode adds crates.
+- `[patch.crates-io]` holds the entries from bcode's own section that bdag's
+  build uses, because bcode resolves bmux, switchy and sshenv from crates.io
+  and patches do not propagate. Leave out the rest (cargo warns "patch ... was
+  not used" for each). When bcode starts using another of those crates, the
+  build fails with "no matching package named ..."; copy that entry from
+  bcode's section.
 - To try unpushed upstream changes, add a temporary local `[patch]` pointing at
   the sibling checkout; never commit it.
 - Generic improvements belong upstream (TUI primitives in bmux, the HTTP
