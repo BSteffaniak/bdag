@@ -175,6 +175,21 @@ impl GraphView {
         self.install(key, Arc::new(layout));
     }
 
+    /// Forget the layout of an asset graph that was replaced (its node
+    /// indices mean nothing in the new one); the camera stays where it was
+    /// for the new layout.
+    pub fn forget_layout(&mut self) {
+        if self.layout.is_some() && self.saved_camera.is_none() {
+            self.saved_camera = Some(self.target);
+        }
+        self.layout = None;
+        self.built_for = LayoutKey::default();
+        self.pending = None;
+        self.anchor_after = None;
+        self.hover = None;
+        self.drag = None;
+    }
+
     /// Use a finished layout. Keeps the camera when the selection survives
     /// (the caller frames again otherwise).
     pub fn install(&mut self, key: LayoutKey, layout: Arc<Layout>) {

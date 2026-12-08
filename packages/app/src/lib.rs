@@ -35,6 +35,7 @@ mod mouse;
 pub mod msg;
 mod nav;
 pub mod output;
+mod outside;
 pub mod panes;
 mod program;
 mod prompt;

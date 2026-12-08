@@ -636,19 +636,10 @@ impl App {
             return Update::redraw();
         }
         Update::redraw().with_command(bmux_tui_runtime::Command::concurrent(async move {
-            notify_desktop(&format!("bdag: {text}"));
+            crate::outside::notify(&format!("bdag: {text}"));
             None
         }))
     }
-}
-
-/// A desktop notification through the terminal (OSC 9), in one write.
-fn notify_desktop(text: &str) {
-    use std::io::Write;
-    let clean: String = text.chars().filter(|c| !c.is_control()).collect();
-    let mut out = std::io::stdout().lock();
-    let _ = out.write_all(format!("\x1b]9;{clean}\x07").as_bytes());
-    let _ = out.flush();
 }
 
 fn capitalize(text: &str) -> String {

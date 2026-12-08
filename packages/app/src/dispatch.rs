@@ -1103,7 +1103,7 @@ impl App {
             Action::ScrollBottom => isize::MAX / 2,
             Action::PagerCopy => {
                 if let Some(text) = text {
-                    match bmux_clipboard::copy_text(&text) {
+                    match crate::outside::copy(&text) {
                         Ok(()) => self.toast(Tone::Success, "Copied"),
                         Err(e) => self.toast(Tone::Error, format!("Clipboard: {e}")),
                     }

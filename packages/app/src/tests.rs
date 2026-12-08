@@ -3974,3 +3974,209 @@ fn the_assistant_sees_the_selection_and_what_was_done() {
         summary.recent
     );
 }
+
+/// Random keys, clicks, drags and scrolls at random sizes: no panics.
+/// `BDAG_FUZZ_STEPS=200000 cargo test -p bdag_app random_input -- --nocapture`
+/// runs longer.
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    clippy::many_single_char_names,
+    clippy::cast_possible_truncation
+)] // a random walk over every kind of input; casts of small modular values
+fn random_input_never_panics() {
+    use bmux_tui::event::{MouseButton, MouseEvent, MouseEventKind, MouseModifiers};
+    use std::fmt::Write as _;
+    let steps: usize = std::env::var("BDAG_FUZZ_STEPS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(4000);
+    let mut seed: u64 = std::env::var("BDAG_FUZZ_SEED")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0x9e37_79b9_7f4a_7c15);
+    let mut next = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    let sizes = [
+        (20u16, 8u16),
+        (44, 14),
+        (80, 24),
+        (120, 36),
+        (160, 44),
+        (220, 60),
+    ];
+    let chars: Vec<char> =
+        "abcdefghijklmnoprstuvwxyzABCDEFGHIJKLMNOPRSTUVWXYZ0123456789:/?[]{}+-=<>.,* "
+            .chars()
+            .collect();
+    let specials = [
+        KeyCode::Enter,
+        KeyCode::Escape,
+        KeyCode::Tab,
+        KeyCode::Up,
+        KeyCode::Down,
+        KeyCode::Left,
+        KeyCode::Right,
+        KeyCode::PageUp,
+        KeyCode::PageDown,
+        KeyCode::Home,
+        KeyCode::End,
+        KeyCode::Backspace,
+        KeyCode::Delete,
+        KeyCode::F(10),
+    ];
+    for start in 0..2 {
+        let mut app = if start == 0 {
+            app_with_data("staging")
+        } else {
+            app_with_big_graph()
+        };
+        let mut size = sizes[3];
+        let mut history: Vec<String> = Vec::new();
+        for step in 0..steps {
+            let roll = next() % 100;
+            if roll < 3 {
+                size = sizes[(next() % sizes.len() as u64) as usize];
+                history.push(format!("size {size:?}"));
+            }
+            let (w, h) = size;
+            let modifiers = |r: u64| Modifiers {
+                shift: r & 1 == 1,
+                ctrl: r & 0b110 == 0b110,
+                alt: r & 0b1_1000 == 0b1_1000,
+                ..Modifiers::NONE
+            };
+            let event = if roll < 45 {
+                let c = chars[(next() % chars.len() as u64) as usize];
+                Some(Event::Key(KeyStroke {
+                    key: KeyCode::Char(c),
+                    modifiers: modifiers(next() % 64 * u64::from(next() % 4 == 0)),
+                }))
+            } else if roll < 65 {
+                Some(Event::Key(KeyStroke {
+                    key: specials[(next() % specials.len() as u64) as usize],
+                    modifiers: modifiers(next() % 64 * u64::from(next() % 4 == 0)),
+                }))
+            } else if roll < 95 {
+                let kind = match next() % 9 {
+                    0 | 1 => MouseEventKind::Down(MouseButton::Left),
+                    2 => MouseEventKind::Down(MouseButton::Right),
+                    3 => MouseEventKind::Up(MouseButton::Left),
+                    4 => MouseEventKind::Drag(MouseButton::Left),
+                    5 => MouseEventKind::ScrollUp,
+                    6 => MouseEventKind::ScrollDown,
+                    _ => MouseEventKind::Move,
+                };
+                let x = (next() % u64::from(w)) as u16;
+                let y = (next() % u64::from(h)) as u16;
+                let m = next() % 8;
+                Some(Event::Mouse(
+                    MouseEvent::new(kind, bmux_tui::geometry::Point::new(x, y)).with_modifiers(
+                        MouseModifiers {
+                            shift: m == 1,
+                            ctrl: m == 2,
+                            alt: m == 3,
+                        },
+                    ),
+                ))
+            } else {
+                None
+            };
+            let label = event
+                .as_ref()
+                .map_or_else(|| "tick".to_owned(), |e| format!("{e:?}"));
+            history.push(label);
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                match &event {
+                    Some(e) => {
+                        let _ = app.on_event(e);
+                    }
+                    None => {
+                        let _ = app.on_tick();
+                    }
+                }
+                // A launch dialog waiting for data gets some.
+                if let Some(Modal::Launch(l)) = &app.modal
+                    && l.plan.is_none()
+                {
+                    let assets = l.assets.clone();
+                    let spaces = assets
+                        .iter()
+                        .map(|k| {
+                            daily_space(
+                                k,
+                                &[
+                                    PartitionState::Missing,
+                                    PartitionState::Failed,
+                                    PartitionState::Materialized,
+                                ],
+                            )
+                        })
+                        .collect();
+                    load_launch(&mut app, spaces);
+                }
+                let _ = screen(&mut app, w, h);
+            }));
+            if let Err(payload) = result {
+                let message = payload
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| payload.downcast_ref::<&str>().map(|s| (*s).to_owned()))
+                    .unwrap_or_default();
+                let mut trail = String::new();
+                for line in history.iter().rev().take(25).rev() {
+                    let _ = writeln!(trail, "  {line}");
+                }
+                panic!("panic at step {step} (start {start}): {message}\nlast events:\n{trail}");
+            }
+        }
+    }
+}
+
+#[test]
+fn tests_never_open_a_browser_or_touch_the_clipboard() {
+    let mut app = app_with_data("staging");
+    let _ = crate::outside::recorded();
+    let _ = app.on_event(&ch('o'));
+    let _ = app.on_event(&ch('y'));
+    let done = crate::outside::recorded();
+    assert!(done.iter().any(|d| d.starts_with("open http")), "{done:?}");
+    assert!(done.iter().any(|d| d.starts_with("copy ")), "{done:?}");
+}
+
+#[test]
+fn a_smaller_asset_graph_keeps_the_selection_and_draws() {
+    let mut app = app_with_big_graph();
+    let _ = app.on_event(&ch('V'));
+    let _ = screen(&mut app, 160, 44);
+    let keep = AssetKey::parse("gold/revenue");
+    app.assets.marked.insert(graph_index(&app, "gold/revenue"));
+    // A deploy removed most assets: the old layout's indices run past the
+    // new graph's end.
+    let nodes: Vec<AssetNode> = app
+        .graph()
+        .unwrap()
+        .nodes()
+        .iter()
+        .filter(|n| {
+            n.asset_key.to_slash().starts_with("gold/") || n.asset_key.to_slash() == "dims/calendar"
+        })
+        .cloned()
+        .collect();
+    let _ = app.on_message(Msg::Graph(Ok(nodes)));
+    // The selection follows its key into the new graph.
+    let new_index = app.graph().unwrap().index(&keep).unwrap();
+    assert_eq!(
+        app.assets.marked.iter().copied().collect::<Vec<_>>(),
+        [new_index]
+    );
+    let frame = screen(&mut app, 160, 44);
+    assert!(
+        frame.contains("gold/revenue") || frame.contains("revenue"),
+        "{frame}"
+    );
+}

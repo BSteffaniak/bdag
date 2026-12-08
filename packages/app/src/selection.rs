@@ -222,7 +222,7 @@ impl App {
     /// Copy the selection's keys, one per line.
     pub fn copy_marked(&mut self) -> Update<Msg> {
         let keys = self.marked_keys();
-        match bmux_clipboard::copy_text(&keys.join("\n")) {
+        match crate::outside::copy(&keys.join("\n")) {
             Ok(()) => self.toast(
                 Tone::Success,
                 format!(

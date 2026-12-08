@@ -384,6 +384,18 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         placeholder(cx, inner, &theme, app.tick, true, None, "");
         return;
     };
+    // A layout of an older asset graph (being replaced) can point past this
+    // one's assets: never draw it.
+    if layout.nodes.iter().any(|n| n.index >= graph.nodes().len())
+        || layout
+            .folds
+            .values()
+            .flat_map(|f| f.members.iter())
+            .any(|m| *m >= graph.nodes().len())
+    {
+        placeholder(cx, inner, &theme, app.tick, true, None, "");
+        return;
+    }
     if layout.nodes.is_empty() {
         placeholder(
             cx,

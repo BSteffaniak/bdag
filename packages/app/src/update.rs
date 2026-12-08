@@ -278,10 +278,7 @@ impl App {
             Msg::LocationsLiveEnded => Update::none(),
             Msg::Graph(result) => {
                 match result {
-                    Ok(nodes) => {
-                        self.graph
-                            .finish(Ok(std::sync::Arc::new(AssetGraph::new(nodes))));
-                    }
+                    Ok(nodes) => self.replace_graph(AssetGraph::new(nodes)),
                     Err(e) => {
                         self.toast(Tone::Error, format!("Asset graph: {e}"));
                         self.graph.finish(Err(e));
@@ -528,6 +525,34 @@ impl App {
     }
 
     /// Advance animations and periodic refreshes.
+    /// Use a new asset graph. Graph indices (the layout, the selection, the
+    /// range anchor) refer to the old one, so when its assets changed the
+    /// layout is dropped (the camera stays) and the selection follows its
+    /// keys.
+    fn replace_graph(&mut self, graph: AssetGraph) {
+        if let Some(old) = self.graph.data.clone() {
+            let same = old.nodes().len() == graph.nodes().len()
+                && old
+                    .nodes()
+                    .iter()
+                    .zip(graph.nodes())
+                    .all(|(a, b)| a.asset_key == b.asset_key);
+            if !same {
+                let remap = |i: usize| old.nodes().get(i).and_then(|n| graph.index(&n.asset_key));
+                self.assets.marked = self
+                    .assets
+                    .marked
+                    .iter()
+                    .filter_map(|i| remap(*i))
+                    .collect();
+                self.assets.anchor = self.assets.anchor.and_then(remap);
+                self.assets.list_drag = None;
+                self.assets.graph.forget_layout();
+            }
+        }
+        self.graph.finish(Ok(std::sync::Arc::new(graph)));
+    }
+
     /// Code locations whose code changed since the last poll (a new version
     /// key or load time, or a location added or removed), when the asset
     /// graph was already loaded from the old ones.
@@ -1339,18 +1364,8 @@ impl App {
             _ => String::new(),
         };
         let url = format!("{base}{path}");
-        let opener = if cfg!(target_os = "macos") {
-            "open"
-        } else {
-            "xdg-open"
-        };
-        match std::process::Command::new(opener)
-            .arg(&url)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-        {
-            Ok(_) => self.toast(Tone::Info, format!("Opened {url}")),
+        match crate::outside::open_url(&url) {
+            Ok(()) => self.toast(Tone::Info, format!("Opened {url}")),
             Err(e) => self.toast(Tone::Error, format!("Cannot open a browser: {e}")),
         }
         Update::redraw()
@@ -1367,7 +1382,7 @@ impl App {
             Some(Target::Instigator { name, .. } | Target::Location { name }) => name,
             _ => return Update::none(),
         };
-        match bmux_clipboard::copy_text(&text) {
+        match crate::outside::copy(&text) {
             Ok(()) => self.toast(Tone::Success, format!("Copied {text}")),
             Err(e) => self.toast(Tone::Error, format!("Clipboard: {e}")),
         }

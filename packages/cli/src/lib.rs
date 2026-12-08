@@ -9,6 +9,7 @@
 
 mod args;
 mod commands;
+mod crash;
 
 use std::process::ExitCode;
 
@@ -42,9 +43,19 @@ pub fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let result = runtime.block_on(main(cli));
+    if tui {
+        // A panic in the TUI would otherwise vanish with the screen.
+        crash::install();
+    }
+    let outcome =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runtime.block_on(main(cli))));
     // Background work (the assistant's Bcode bridge) ends before exit.
     drop(runtime);
+    let Ok(result) = outcome else {
+        // The terminal was restored as the panic unwound: say what happened.
+        eprintln!("\x1b[31m{}\x1b[0m", crash::report());
+        return ExitCode::from(101);
+    };
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
