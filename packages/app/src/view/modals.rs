@@ -49,7 +49,7 @@ const NOTES: &[(Scope, &str, &str)] = &[
     (
         Scope::Graph,
         "drag",
-        "pan · click selects, again opens details",
+        "pan · click selects, again opens details · click empty space to select nothing",
     ),
     (
         Scope::Runs,

@@ -518,6 +518,12 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
 /// the graph is too big to read whole.
 fn frame_initial(view: &mut GraphView, layout: &Layout, selected: Option<usize>) {
     view.needs_framing = false;
+    // Where the camera was when bdag last quit.
+    if let Some(camera) = view.saved_camera.take() {
+        view.target = camera;
+        view.settle();
+        return;
+    }
     view.frame(layout.bounds);
     view.settle();
     if let Some(s) = selected

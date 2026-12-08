@@ -24,7 +24,7 @@ pub const CARD_ZOOM: f64 = 0.75;
 pub const READ_ZOOM: f64 = 1.0;
 
 /// Where the camera looks.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Camera {
     /// World x at the viewport center.
     pub x: f64,
@@ -129,6 +129,11 @@ pub struct GraphView {
     /// When the list replaced the graph: the selected node then, so coming
     /// back keeps the camera where it was (moving only to a new selection).
     pub left_with: Option<Option<usize>>,
+    /// Nothing is selected (a click on empty canvas cleared it).
+    pub deselected: bool,
+    /// Where the camera was when bdag last quit, used instead of framing
+    /// the first layout.
+    pub saved_camera: Option<Camera>,
 }
 
 /// What a layout is built from: the assets shown and the folded clusters.

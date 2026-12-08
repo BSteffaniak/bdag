@@ -32,7 +32,7 @@ pub struct StateFile {
 }
 
 /// Where one environment was left.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Session {
     /// The screen.
@@ -49,6 +49,9 @@ pub struct Session {
     pub automation_filter: String,
     /// Folded graph clusters.
     pub folded: Vec<Fold>,
+    /// Where the graph's camera was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera: Option<crate::graph_view::Camera>,
 }
 
 /// A folded cluster: a code location, or a group within one.
@@ -121,6 +124,12 @@ impl App {
             runs_filter: self.runs.filter.value().to_owned(),
             automation_filter: self.automation.filter.value().to_owned(),
             folded: self.assets.graph.folded.iter().map(Fold::of).collect(),
+            // The camera's destination; never shown this run, the saved one.
+            camera: if self.assets.graph.layout.is_some() {
+                Some(self.assets.graph.target)
+            } else {
+                self.assets.graph.saved_camera
+            },
         }
     }
 
@@ -148,12 +157,17 @@ impl App {
         self.runs.filter.set(&session.runs_filter);
         self.automation.filter.set(&session.automation_filter);
         self.assets.graph.folded = session.folded.iter().map(Fold::cluster).collect();
+        self.assets.graph.saved_camera = session
+            .camera
+            .filter(|c| c.x.is_finite() && c.y.is_finite() && c.zoom.is_finite() && c.zoom > 0.0);
         if self.pending_open.is_none()
             && self.tab == Screen::Assets
             && let Some(key) = &session.asset
         {
             self.pending_open = Some(Target::Asset { key: key.clone() });
         }
+        // The graph was left with nothing selected.
+        self.assets.graph.deselected = session.graph && session.asset.is_none();
     }
 
     /// On a first run, point at help and the command palette (once).

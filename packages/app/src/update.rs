@@ -1254,6 +1254,7 @@ impl App {
             self.assets.graph.folded.remove(&cluster);
         }
         self.focus = Focus::List;
+        self.assets.graph.deselected = false;
         self.assets.rows.selected = row;
         self.assets
             .rows

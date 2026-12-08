@@ -25,7 +25,7 @@
 │                     │                                                                                              │                     │
 │                     │ Graph ────────────────────────────────────────────────────────────────────────────────────── │                     │
 │                     │  scroll       zoom around the pointer (shift: pan sideways)                                  │                     │
-│                     │  drag         pan · click selects, again opens details                                       │                     │
+│                     │  drag         pan · click selects, again opens details · click empty space to select nothing │                     │
 │                     │  h  ←         Move to the nearest asset to the left                                          │                     │
 │                     │  l  →         Move to the nearest asset to the right                                         │                     │
 │                     │  k  ↑         Move to the nearest asset above                                                │                     │

@@ -171,6 +171,7 @@ impl App {
         let Some(row) = self.assets.visible.iter().position(|v| *v == index) else {
             return Update::none();
         };
+        self.assets.graph.deselected = false;
         self.assets.rows.selected = row;
         self.assets
             .rows
@@ -594,6 +595,13 @@ impl App {
                             self.graph_select(node)
                         }
                     }
+                    // A click on empty canvas clears the selection.
+                    Some(Drag {
+                        moved: false,
+                        node: None,
+                        minimap: false,
+                        ..
+                    }) => self.graph_deselect(),
                     _ => self.request_latest_window().merge(Update::redraw()),
                 }
             }
@@ -612,6 +620,17 @@ impl App {
             }
             _ => Update::none(),
         })
+    }
+
+    /// Select nothing: no asset, no multi-selection, no detail.
+    pub(crate) fn graph_deselect(&mut self) -> Update<Msg> {
+        self.assets.marked.clear();
+        self.assets.anchor = None;
+        self.assets.graph.deselected = true;
+        self.assets.graph.detail_open = false;
+        self.assets.graph.trace = false;
+        self.focus = Focus::List;
+        self.after_asset_selection()
     }
 
     /// For a right click on the canvas: select the node under the pointer

@@ -2999,3 +2999,92 @@ fn going_back_to_the_graph_keeps_the_camera_where_it_was() {
         "the new pick is on screen"
     );
 }
+
+/// An empty canvas cell (not a node, not the minimap).
+fn empty_canvas_cell(app: &App) -> (u16, u16) {
+    let v = app.assets.graph.viewport;
+    (v.x..v.right())
+        .flat_map(|x| (v.y..v.bottom()).map(move |y| (x, y)))
+        .find(|&(x, y)| {
+            app.assets.graph.node_at(x, y).is_none()
+                && !app
+                    .assets
+                    .graph
+                    .minimap
+                    .is_some_and(|r| x >= r.x && x < r.right() && y >= r.y && y < r.bottom())
+        })
+        .unwrap()
+}
+
+#[test]
+fn clicking_empty_canvas_selects_nothing() {
+    use bmux_tui::event::{MouseButton, MouseEventKind};
+    let mut app = app_with_big_graph();
+    let _ = app.on_event(&ch('V'));
+    let _ = app.go(Target::Asset {
+        key: "silver/us/payments".to_owned(),
+    });
+    let _ = screen(&mut app, 160, 44);
+    let marked = app.cursor_index().unwrap();
+    app.assets.marked.insert(marked);
+    let (x, y) = empty_canvas_cell(&app);
+    let _ = app.on_event(&mouse_with(
+        MouseEventKind::Down(MouseButton::Left),
+        x,
+        y,
+        false,
+        false,
+    ));
+    let _ = app.on_event(&mouse_with(
+        MouseEventKind::Up(MouseButton::Left),
+        x,
+        y,
+        false,
+        false,
+    ));
+    assert!(app.selected_asset().is_none(), "nothing selected");
+    assert!(
+        app.assets.marked.is_empty(),
+        "the multi-selection is cleared too"
+    );
+    assert!(!crate::keymap::Action::Materialize.available(&app));
+    let frame = screen(&mut app, 160, 44);
+    assert!(
+        !frame.contains("silver/us/payments"),
+        "no expanded selection"
+    );
+    // A key or a click selects again.
+    let _ = app.on_event(&key(KeyCode::Down));
+    assert!(app.selected_asset().is_some());
+}
+
+#[test]
+fn the_graph_camera_comes_back_after_a_relaunch() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.toml");
+    let mut first = app_with_big_graph();
+    first.panes.state_file = Some(path.clone());
+    let _ = first.on_event(&ch('V'));
+    let _ = screen(&mut first, 160, 44);
+    for _ in 0..5 {
+        let _ = first.on_event(&ch('L'));
+    }
+    let _ = first.on_event(&ch('+'));
+    first.assets.graph.settle();
+    let _ = screen(&mut first, 160, 44);
+    let looked_at = first.assets.graph.camera;
+    let _ = first.dispatch_action(crate::keymap::Action::Quit);
+
+    let mut second = app_with_big_graph();
+    second.panes.state_file = Some(path.clone());
+    let file = crate::session::read(&path);
+    second.restore_session(&file.sessions[&second.env_name]);
+    if let Some(target) = second.pending_open.take() {
+        let _ = second.go(target);
+    }
+    let _ = second.sync_graph();
+    let _ = screen(&mut second, 160, 44);
+    second.assets.graph.settle();
+    let _ = screen(&mut second, 160, 44);
+    assert_eq!(second.assets.graph.camera, looked_at);
+}

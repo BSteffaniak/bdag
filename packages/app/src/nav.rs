@@ -427,6 +427,7 @@ impl App {
         match target {
             Target::Asset { key } => {
                 self.tab = Screen::Assets;
+                self.assets.graph.deselected = false;
                 self.runs.page = None;
                 let key = AssetKey::parse(&key);
                 let Some(index) = self.graph().and_then(|g| g.index(&key)) else {

@@ -1108,6 +1108,10 @@ impl App {
     /// The selected asset key.
     #[must_use]
     pub fn selected_asset(&self) -> Option<&AssetKey> {
+        // The graph can have nothing selected; the list always has a row.
+        if self.assets.view == AssetView::Graph && self.assets.graph.deselected {
+            return None;
+        }
         let graph = self.graph()?;
         let index = *self.assets.visible.get(self.assets.rows.selected)?;
         graph.nodes().get(index).map(|n| &n.asset_key)
