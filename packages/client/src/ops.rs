@@ -356,6 +356,63 @@ query PartitionStats($keys: [AssetKeyInput!]) {
 }
 ";
 
+/// Materializations, failures and observations of several assets in a
+/// time window.
+pub const ASSET_EVENTS: &str = r"
+query AssetEvents(
+  $keys: [AssetKeyInput!]
+  $after: String
+  $before: String
+  $limit: Int!
+  $types: [AssetEventHistoryEventTypeSelector!]!
+) {
+  assetsOrError(assetKeys: $keys) {
+    __typename
+    ... on AssetConnection {
+      nodes {
+        key {
+          path
+        }
+        assetEventHistory(
+          afterTimestampMillis: $after
+          beforeTimestampMillis: $before
+          limit: $limit
+          eventTypeSelectors: $types
+        ) {
+          results {
+            __typename
+            ... on MaterializationEvent {
+              timestamp
+              runId
+              partition
+              metadataEntries {
+                ...MetadataEntryFields
+              }
+            }
+            ... on FailedToMaterializeEvent {
+              timestamp
+              runId
+              partition
+            }
+            ... on ObservationEvent {
+              timestamp
+              runId
+              partition
+              metadataEntries {
+                ...MetadataEntryFields
+              }
+            }
+          }
+        }
+      }
+    }
+    ... on PythonError {
+      message
+    }
+  }
+}
+";
+
 /// Add a key to a dynamic partitions set.
 pub const ADD_DYNAMIC_PARTITION: &str = r"
 mutation AddDynamicPartition(
@@ -871,7 +928,7 @@ mutation ReloadLocation($name: String!) {
 ";
 
 /// Every operation, for validation.
-pub const ALL: [&str; 35] = [
+pub const ALL: [&str; 36] = [
     JOBS,
     CONDITION_EVALUATIONS,
     INSTANCE,
@@ -887,6 +944,7 @@ pub const ALL: [&str; 35] = [
     ASSET_PARTITIONS,
     PARTITION_SPACES,
     PARTITION_STATS,
+    ASSET_EVENTS,
     ADD_DYNAMIC_PARTITION,
     RUNS,
     RUN,

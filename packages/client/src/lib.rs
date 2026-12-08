@@ -221,6 +221,14 @@ pub struct RunsFilter {
     pub tags: Vec<(String, String)>,
     /// Only these run ids.
     pub run_ids: Vec<String>,
+    /// Created at or after (epoch seconds).
+    pub created_after: Option<i64>,
+    /// Created before (epoch seconds).
+    pub created_before: Option<i64>,
+    /// Updated at or after (epoch seconds).
+    pub updated_after: Option<i64>,
+    /// Updated before (epoch seconds).
+    pub updated_before: Option<i64>,
 }
 
 impl RunsFilter {
@@ -246,6 +254,16 @@ impl RunsFilter {
         }
         if !self.run_ids.is_empty() {
             filter.insert("runIds".into(), json!(self.run_ids));
+        }
+        for (name, value) in [
+            ("createdAfter", self.created_after),
+            ("createdBefore", self.created_before),
+            ("updatedAfter", self.updated_after),
+            ("updatedBefore", self.updated_before),
+        ] {
+            if let Some(secs) = value {
+                filter.insert(name.into(), json!(secs));
+            }
         }
         Value::Object(filter)
     }
@@ -298,6 +316,23 @@ pub enum PartitionSelection {
     Keys(Vec<String>),
     /// Every partition.
     All,
+}
+
+/// What happened to an asset at one moment (`bdag.asset_events`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AssetEventRecord {
+    /// The asset.
+    pub asset: AssetKey,
+    /// `materialization`, `failure` or `observation`.
+    pub kind: &'static str,
+    /// When (epoch seconds).
+    pub timestamp: f64,
+    /// The run.
+    pub run_id: Option<String>,
+    /// The partition.
+    pub partition: Option<String>,
+    /// Metadata `(label, value)` pairs.
+    pub metadata: Vec<(String, String)>,
 }
 
 /// What an asset backfill launched from the launch dialog targets.
@@ -737,6 +772,77 @@ impl Client {
             .flatten()
             .filter_map(partitions::partition_space)
             .collect())
+    }
+
+    /// Events of `keys` between `after` and `before` (epoch seconds), up
+    /// to `limit` per asset, of the given kinds (`MATERIALIZATION`,
+    /// `FAILED_TO_MATERIALIZE`, `OBSERVATION`), newest first per asset.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn asset_events(
+        &self,
+        keys: &[AssetKey],
+        after: Option<f64>,
+        before: Option<f64>,
+        limit: u32,
+        kinds: &[&str],
+    ) -> Result<Vec<AssetEventRecord>, ClientError> {
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        let millis = |t: Option<f64>| t.map(|t| format!("{:.0}", t * 1000.0));
+        let data = self
+            .run(
+                ops::ASSET_EVENTS,
+                json!({
+                    "keys": key_inputs(keys),
+                    "after": millis(after),
+                    "before": millis(before),
+                    "limit": limit,
+                    "types": kinds,
+                }),
+            )
+            .await?;
+        let connection = union_ok(&data["assetsOrError"], "AssetConnection")?;
+        let mut out = Vec::new();
+        for node in connection["nodes"].as_array().into_iter().flatten() {
+            let Ok(asset) = serde_json::from_value::<AssetKey>(node["key"].clone()) else {
+                continue;
+            };
+            for event in node["assetEventHistory"]["results"]
+                .as_array()
+                .into_iter()
+                .flatten()
+            {
+                let kind = match event["__typename"].as_str() {
+                    Some("MaterializationEvent") => "materialization",
+                    Some("FailedToMaterializeEvent") => "failure",
+                    Some("ObservationEvent") => "observation",
+                    _ => continue,
+                };
+                let metadata = event["metadataEntries"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|m| serde_json::from_value::<models::MetadataEntry>(m.clone()).ok())
+                    .map(|m| (m.label.clone(), m.value()))
+                    .collect();
+                out.push(AssetEventRecord {
+                    asset: asset.clone(),
+                    kind,
+                    timestamp: event["timestamp"]
+                        .as_str()
+                        .and_then(|t| t.parse::<f64>().ok())
+                        .map_or(0.0, |ms| ms / 1000.0),
+                    run_id: event["runId"].as_str().map(str::to_owned),
+                    partition: event["partition"].as_str().map(str::to_owned),
+                    metadata,
+                });
+            }
+        }
+        Ok(out)
     }
 
     /// Partition counts of the partitioned assets among `keys` (one request).

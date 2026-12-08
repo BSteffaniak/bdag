@@ -7,11 +7,13 @@
 use std::collections::BTreeMap;
 
 use bdag_assistant_models::{HostQuery, Screen, Target};
+use bdag_client::RunsFilter;
 use bdag_client::graphql::{check_read_only, fit, search_schema};
-use bdag_client::models::format::now;
+use bdag_client::models::format::{now, parse_when};
 use bdag_client::models::{
     AssetKey, AssetLatestInfo, AssetLive, AssetNode, MaterializationSummary, PartitionStats,
 };
+use bdag_client::models::{RunStatus, RunSummary};
 use bdag_graph::{Direction, Selection};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -20,7 +22,27 @@ use serde_json::{Value, json};
 use super::dagster::{fetch_latest, when};
 use super::{ToolEnv, ToolError, ToolSpec, dagster_error, limit, run, schema, tool_error};
 
-pub(super) const SPECS: [ToolSpec; 3] = [
+pub(super) const SPECS: [ToolSpec; 5] = [
+    ToolSpec {
+        name: "run_query",
+        description: "Runs matching any Dagster run filter: statuses, job, tags, an asset they \
+                      targeted, a partition, and created/updated after/before (`20h`, `3d`, \
+                      `2026-12-07`, `2026-12-07 14:00`). Returns a table of runs, or with \
+                      `group_by` (job, status, asset, partition, day, tag) one row per group \
+                      with run counts by status and median duration. Scans up to `max_runs` \
+                      (default 1000).",
+        read_only: true,
+        schema: schema::<RunQueryInput>,
+    },
+    ToolSpec {
+        name: "asset_events",
+        description: "What happened to the assets a selection matches in a time window: \
+                      materializations, failures to materialize and observations, with run, \
+                      partition and metadata (row counts and the like; pick labels with \
+                      `metadata`). One request for up to 200 assets.",
+        read_only: true,
+        schema: schema::<AssetEventsInput>,
+    },
     ToolSpec {
         name: "asset_query",
         description: "A table of assets: a selection (bdag.search_assets syntax, including \
@@ -65,6 +87,8 @@ pub(super) async fn call(
     Some(match name {
         "graphql" => run(arguments, |input| graphql(env, input)).await,
         "asset_query" => run(arguments, |input| asset_query(env, input)).await,
+        "run_query" => run(arguments, |input| run_query(env, input)).await,
+        "asset_events" => run(arguments, |input| asset_events(env, input)).await,
         "graphql_schema" => {
             run(arguments, |input: SchemaInput| async move {
                 let lines = search_schema(&input.query, limit(input.limit, 60, 300));
@@ -382,6 +406,355 @@ async fn asset_query(env: &ToolEnv, input: AssetQueryInput) -> Result<Value, Too
     }))
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+struct RunTag {
+    /// Tag key (`dagster/partition`, `dagster/backfill`…).
+    key: String,
+    /// Tag value.
+    value: String,
+}
+
+/// What `bdag.run_query` groups by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum GroupBy {
+    Job,
+    Status,
+    Asset,
+    Partition,
+    Day,
+    Tag,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct RunQueryInput {
+    /// Only these statuses (`failure`, `success`, `started`, `queued`, `canceled`…).
+    statuses: Option<Vec<String>>,
+    /// Only this job.
+    job: Option<String>,
+    /// Only runs with all these tags.
+    tags: Option<Vec<RunTag>>,
+    /// Only runs that targeted this asset (slash-joined key).
+    asset: Option<String>,
+    /// Only runs of this partition.
+    partition: Option<String>,
+    /// Created at or after (`20h`, `3d`, `2026-12-07`, `2026-12-07 14:00`).
+    created_after: Option<String>,
+    /// Created before.
+    created_before: Option<String>,
+    /// Updated at or after.
+    updated_after: Option<String>,
+    /// Updated before.
+    updated_before: Option<String>,
+    /// Group the runs instead of listing them.
+    group_by: Option<GroupBy>,
+    /// The tag key for `group_by: tag`.
+    tag_key: Option<String>,
+    /// Most rows (default 50, at most 500).
+    limit: Option<u32>,
+    /// Most runs scanned (default 1000, at most 5000).
+    max_runs: Option<u32>,
+}
+
+/// A time argument as epoch seconds.
+fn time_arg(name: &str, value: Option<&str>) -> Result<Option<i64>, ToolError> {
+    value
+        .map(|text| {
+            parse_when(text, now())
+                .map(|t| {
+                    // Whole seconds suit Dagster's filters.
+                    #[allow(clippy::cast_possible_truncation)]
+                    let secs = t.floor() as i64;
+                    secs
+                })
+                .ok_or_else(|| {
+                    tool_error(
+                        "INVALID_ARGUMENTS",
+                        format!(
+                            "`{name}`: `{text}` is not a time; use `20h`, `3d`, `2026-12-07` or \
+                             `2026-12-07 14:00`"
+                        ),
+                    )
+                })
+        })
+        .transpose()
+}
+
+#[allow(clippy::too_many_lines)] // filter, page, then list or group
+async fn run_query(env: &ToolEnv, input: RunQueryInput) -> Result<Value, ToolError> {
+    let mut statuses = Vec::new();
+    for text in input.statuses.unwrap_or_default() {
+        statuses.push(RunStatus::parse(&text).ok_or_else(|| {
+            tool_error(
+                "INVALID_ARGUMENTS",
+                format!(
+                    "unknown run status `{text}`; use one of {}",
+                    RunStatus::ALL.map(RunStatus::label).join(", ")
+                ),
+            )
+        })?);
+    }
+    let mut tags: Vec<(String, String)> = input
+        .tags
+        .unwrap_or_default()
+        .into_iter()
+        .map(|t| (t.key, t.value))
+        .collect();
+    if let Some(partition) = &input.partition {
+        tags.push(("dagster/partition".to_owned(), partition.clone()));
+    }
+    if input.group_by == Some(GroupBy::Tag) && input.tag_key.is_none() {
+        return Err(tool_error(
+            "INVALID_ARGUMENTS",
+            "`group_by: tag` needs `tag_key`",
+        ));
+    }
+    let filter = RunsFilter {
+        statuses,
+        job_name: input.job.clone(),
+        tags,
+        created_after: time_arg("created_after", input.created_after.as_deref())?,
+        created_before: time_arg("created_before", input.created_before.as_deref())?,
+        updated_after: time_arg("updated_after", input.updated_after.as_deref())?,
+        updated_before: time_arg("updated_before", input.updated_before.as_deref())?,
+        ..RunsFilter::default()
+    };
+    let asset = input.asset.as_deref().map(AssetKey::parse);
+    let max = limit(input.max_runs, 1000, 5000);
+    let client = env.env().client.clone();
+    let mut runs: Vec<RunSummary> = Vec::new();
+    let mut cursor: Option<String> = None;
+    let mut exhausted = false;
+    while runs.len() < max {
+        let page = client
+            .runs(&filter, cursor.as_deref(), 500)
+            .await
+            .map_err(dagster_error)?;
+        let done = page.len() < 500;
+        cursor = page.last().map(|r| r.run_id.clone());
+        runs.extend(page);
+        if done || cursor.is_none() {
+            exhausted = true;
+            break;
+        }
+    }
+    runs.truncate(max);
+    if let Some(key) = &asset {
+        runs.retain(|r| r.asset_selection.as_ref().is_some_and(|s| s.contains(key)));
+    }
+    let scanned = runs.len();
+    let now = now();
+    let cap = limit(input.limit, 50, 500);
+    let Some(group_by) = input.group_by else {
+        let rows: Vec<Value> = runs
+            .iter()
+            .take(cap)
+            .map(|r| {
+                json!([
+                    r.run_id,
+                    r.status.label(),
+                    r.job_name,
+                    when(r.creation_time),
+                    r.duration(now).map(f64::round),
+                    r.partition(),
+                    r.asset_selection.as_ref().map_or(0, Vec::len),
+                ])
+            })
+            .collect();
+        return Ok(json!({
+            "env": env.env().name,
+            "scanned": scanned,
+            "complete": exhausted,
+            "columns": ["run_id", "status", "job", "created", "duration_secs", "partition", "assets"],
+            "rows": rows,
+            "truncated": scanned > rows.len(),
+        }));
+    };
+    // Group: one row per key, with counts by status and the median duration.
+    let mut groups: BTreeMap<String, Vec<&RunSummary>> = BTreeMap::new();
+    for run in &runs {
+        let keys: Vec<String> = match group_by {
+            GroupBy::Job => vec![run.job_name.clone()],
+            GroupBy::Status => vec![run.status.label().to_owned()],
+            GroupBy::Partition => vec![run.partition().unwrap_or("—").to_owned()],
+            GroupBy::Day => vec![
+                bdag_client::models::format::timestamp(run.creation_time)
+                    .chars()
+                    .take(10)
+                    .collect(),
+            ],
+            GroupBy::Tag => vec![
+                input
+                    .tag_key
+                    .as_deref()
+                    .and_then(|k| run.tag(k))
+                    .unwrap_or("—")
+                    .to_owned(),
+            ],
+            GroupBy::Asset => run.asset_selection.as_ref().map_or_else(
+                || vec!["—".to_owned()],
+                |s| s.iter().map(AssetKey::to_slash).collect(),
+            ),
+        };
+        for key in keys {
+            groups.entry(key).or_default().push(run);
+        }
+    }
+    let mut rows: Vec<(usize, Value)> = groups
+        .into_iter()
+        .map(|(key, runs)| {
+            let mut by_status: BTreeMap<String, usize> = BTreeMap::new();
+            for r in &runs {
+                *by_status.entry(r.status.label().to_owned()).or_default() += 1;
+            }
+            let mut durations: Vec<f64> = runs.iter().filter_map(|r| r.duration(now)).collect();
+            durations.sort_by(f64::total_cmp);
+            let median = durations.get(durations.len() / 2).map(|d| d.round());
+            let latest = runs
+                .iter()
+                .map(|r| r.creation_time)
+                .fold(f64::MIN, f64::max);
+            (
+                runs.len(),
+                json!([key, runs.len(), by_status, median, when(latest)]),
+            )
+        })
+        .collect();
+    rows.sort_by_key(|r| std::cmp::Reverse(r.0));
+    let total = rows.len();
+    let rows: Vec<Value> = rows.into_iter().take(cap).map(|(_, r)| r).collect();
+    Ok(json!({
+        "env": env.env().name,
+        "scanned": scanned,
+        "complete": exhausted,
+        "columns": ["group", "runs", "by_status", "median_duration_secs", "latest"],
+        "rows": rows,
+        "groups": total,
+        "truncated": total > rows.len(),
+    }))
+}
+
+/// Kinds of `bdag.asset_events`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum EventKind {
+    Materialization,
+    Failure,
+    Observation,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AssetEventsInput {
+    /// The assets (selection syntax, as `bdag.search_assets`; at most 200).
+    selection: String,
+    /// Which kinds (default: materializations and failures).
+    kinds: Option<Vec<EventKind>>,
+    /// At or after (`20h`, `3d`, `2026-12-07`, `2026-12-07 14:00`).
+    after: Option<String>,
+    /// Before.
+    before: Option<String>,
+    /// Most events per asset (default 20, at most 200).
+    per_asset: Option<u32>,
+    /// Only these metadata labels (default: all, cut to a few per event).
+    metadata: Option<Vec<String>>,
+    /// Most rows (default 200, at most 1000).
+    limit: Option<u32>,
+}
+
+async fn asset_events(env: &ToolEnv, input: AssetEventsInput) -> Result<Value, ToolError> {
+    let graph = env.graph(false).await?;
+    let selection = Selection::parse(&input.selection);
+    let client = env.env().client.clone();
+    let candidates: Vec<AssetKey> = graph
+        .select(&selection.without_live(), &|_| AssetLive::default())
+        .into_iter()
+        .map(|i| graph.nodes()[i].asset_key.clone())
+        .collect();
+    let keys: Vec<AssetKey> = if selection.needs_status() {
+        let latest = fetch_latest(&client, &candidates).await?;
+        let live_of = |k: &AssetKey| latest.get(k).map_or_default(AssetLatestInfo::live);
+        graph
+            .select(&selection, &live_of)
+            .into_iter()
+            .map(|i| graph.nodes()[i].asset_key.clone())
+            .collect()
+    } else {
+        candidates
+    };
+    if keys.len() > 200 {
+        return Err(tool_error(
+            "TOO_MANY",
+            format!(
+                "{} assets match; narrow the selection to at most 200",
+                keys.len()
+            ),
+        ));
+    }
+    let kinds = input
+        .kinds
+        .unwrap_or_else(|| vec![EventKind::Materialization, EventKind::Failure]);
+    let selectors: Vec<&str> = kinds
+        .iter()
+        .map(|k| match k {
+            EventKind::Materialization => "MATERIALIZATION",
+            EventKind::Failure => "FAILED_TO_MATERIALIZE",
+            EventKind::Observation => "OBSERVATION",
+        })
+        .collect();
+    let at = |name: &str, v: Option<&str>| -> Result<Option<f64>, ToolError> {
+        #[allow(clippy::cast_precision_loss)] // epoch seconds
+        Ok(time_arg(name, v)?.map(|t| t as f64))
+    };
+    let per_asset = u32::try_from(limit(input.per_asset, 20, 200)).unwrap_or(20);
+    let mut events = client
+        .asset_events(
+            &keys,
+            at("after", input.after.as_deref())?,
+            at("before", input.before.as_deref())?,
+            per_asset,
+            &selectors,
+        )
+        .await
+        .map_err(dagster_error)?;
+    events.sort_by(|a, b| b.timestamp.total_cmp(&a.timestamp));
+    let total = events.len();
+    let cap = limit(input.limit, 200, 1000);
+    let wanted = input.metadata;
+    let rows: Vec<Value> = events
+        .into_iter()
+        .take(cap)
+        .map(|e| {
+            let metadata: serde_json::Map<String, Value> = e
+                .metadata
+                .into_iter()
+                .filter(|(label, _)| {
+                    wanted
+                        .as_ref()
+                        .is_none_or(|w| w.iter().any(|l| l.eq_ignore_ascii_case(label)))
+                })
+                .take(if wanted.is_some() { usize::MAX } else { 6 })
+                .map(|(label, value)| (label, json!(super::cut(&value, 200))))
+                .collect();
+            json!([
+                e.asset.to_slash(),
+                e.kind,
+                when(e.timestamp),
+                e.run_id,
+                e.partition,
+                metadata,
+            ])
+        })
+        .collect();
+    Ok(json!({
+        "env": env.env().name,
+        "assets": keys.len(),
+        "columns": ["asset", "kind", "time", "run_id", "partition", "metadata"],
+        "rows": rows,
+        "total": total,
+        "truncated": total > rows.len(),
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -491,5 +864,87 @@ mod tests {
         assert_eq!(out["rows"][0][2], "success");
         assert_eq!(out["rows"][1][0], "gold/sales/orders_all");
         assert_eq!(out["rows"][1][1], json!(null));
+    }
+
+    #[tokio::test]
+    async fn run_queries_filter_by_time_and_group() {
+        let run = |id: &str, status: &str, job: &str| {
+            json!({
+                "runId": id, "status": status, "jobName": job, "creationTime": 1.8e9,
+                "startTime": 1.8e9, "endTime": 1.8e9 + 60.0, "tags": [], "canTerminate": false
+            })
+        };
+        let canned = graph_canned().with(
+            "Runs",
+            json!({"runsOrError": {"__typename": "Runs", "results": [
+                run("r1", "SUCCESS", "nightly"),
+                run("r2", "FAILURE", "nightly"),
+                run("r3", "SUCCESS", "bills"),
+            ]}}),
+        );
+        let (env, _rx) = env_with(&canned, None);
+        let out = completed(
+            invoke(
+                &env,
+                "bdag.run_query",
+                r#"{"created_after": "20h", "group_by": "job"}"#,
+            )
+            .await,
+        );
+        assert_eq!(out["rows"][0][0], "nightly");
+        assert_eq!(out["rows"][0][1], 2);
+        assert_eq!(out["rows"][0][2]["failure"], 1);
+        assert_eq!(out["rows"][0][3], 60.0);
+        let (_, vars) = canned
+            .requests()
+            .into_iter()
+            .find(|(op, _)| op == "Runs")
+            .unwrap();
+        let after = vars["filter"]["createdAfter"].as_f64().unwrap();
+        let expected = bdag_client::models::format::now() - 72_000.0;
+        assert!((after - expected).abs() < 5.0, "{after} vs {expected}");
+        let (code, _) =
+            failed(invoke(&env, "bdag.run_query", r#"{"created_after": "whenever"}"#).await);
+        assert_eq!(code, "INVALID_ARGUMENTS");
+    }
+
+    #[tokio::test]
+    async fn asset_events_list_what_happened_with_metadata() {
+        let canned = graph_canned().with(
+            "AssetEvents",
+            json!({"assetsOrError": {"__typename": "AssetConnection", "nodes": [{
+                "key": {"path": ["gold", "sales", "orders_all"]},
+                "assetEventHistory": {"results": [
+                    {"__typename": "MaterializationEvent", "timestamp": "1800000000000",
+                     "runId": "r1", "partition": null, "metadataEntries": [
+                        {"__typename": "IntMetadataEntry", "label": "rows", "intValue": 42}
+                     ]},
+                    {"__typename": "FailedToMaterializeEvent", "timestamp": "1799990000000",
+                     "runId": "r0", "partition": null}
+                ]}
+            }]}}),
+        );
+        let (env, _rx) = env_with(&canned, None);
+        let out = completed(
+            invoke(
+                &env,
+                "bdag.asset_events",
+                r#"{"selection": "key:gold/*", "after": "2d"}"#,
+            )
+            .await,
+        );
+        assert_eq!(out["rows"][0][1], "materialization");
+        assert_eq!(out["rows"][0][5]["rows"], "42");
+        assert_eq!(out["rows"][1][1], "failure");
+        let (_, vars) = canned
+            .requests()
+            .into_iter()
+            .find(|(op, _)| op == "AssetEvents")
+            .unwrap();
+        assert_eq!(
+            vars["types"],
+            json!(["MATERIALIZATION", "FAILED_TO_MATERIALIZE"])
+        );
+        assert!(vars["after"].is_string());
     }
 }

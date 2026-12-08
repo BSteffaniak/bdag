@@ -3777,3 +3777,64 @@ async fn live_graphql() {
             .is_some_and(|a| !a.is_empty())
     );
 }
+
+/// The assistant's bulk queries against a real env:
+/// `BDAG_PREVIEW_ENV=<env> cargo test -p bdag_app live_bulk_queries -- --ignored --nocapture`
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs network access to a Dagster env"]
+async fn live_bulk_queries() {
+    let env = std::env::var("BDAG_PREVIEW_ENV").ok();
+    let app = App::new(live_launch(env.as_deref()));
+    let client = app.client.clone().expect("client");
+    let now = bdag_client::models::format::now();
+    let week_ago = now - 604_800.0;
+    let since = now - 72_000.0;
+    #[allow(clippy::cast_possible_truncation)]
+    let filter = bdag_client::RunsFilter {
+        created_after: Some(since as i64),
+        ..bdag_client::RunsFilter::default()
+    };
+    let runs = client.runs(&filter, None, 500).await.expect("runs");
+    println!("runs created in the last 20h: {}", runs.len());
+    assert!(runs.iter().all(|r| r.creation_time >= since - 60.0));
+    let nodes = client.asset_graph().await.expect("graph");
+    let sample: Vec<AssetKey> = nodes
+        .iter()
+        .filter(|n| !n.is_partitioned)
+        .take(20)
+        .map(|n| n.asset_key.clone())
+        .collect();
+    let events = client
+        .asset_events(
+            &sample,
+            Some(week_ago),
+            None,
+            5,
+            &["MATERIALIZATION", "FAILED_TO_MATERIALIZE"],
+        )
+        .await
+        .expect("events");
+    println!("events in 7 days: {}", events.len());
+    if let Some(e) = events.first() {
+        println!(
+            "e.g. {} {} {:?} {:?}",
+            e.asset,
+            e.kind,
+            e.run_id,
+            e.metadata.iter().take(3).collect::<Vec<_>>()
+        );
+    }
+    let partitioned: Vec<AssetKey> = nodes
+        .iter()
+        .filter(|n| n.is_partitioned)
+        .take(10)
+        .map(|n| n.asset_key.clone())
+        .collect();
+    let stats = client.partition_stats(&partitioned).await.expect("stats");
+    println!(
+        "partition stats for {} assets, e.g. {:?}",
+        stats.len(),
+        stats.first()
+    );
+    assert!(!stats.is_empty(), "partition stats");
+}

@@ -801,7 +801,7 @@ async fn list_runs(env: &ToolEnv, input: ListRunsInput) -> Result<Value, ToolErr
         statuses,
         job_name: input.job,
         tags,
-        run_ids: Vec::new(),
+        ..RunsFilter::default()
     };
     let cap = limit(input.limit, 20, 100);
     let asset = input.asset.as_deref().map(AssetKey::parse);

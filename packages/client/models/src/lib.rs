@@ -1747,6 +1747,22 @@ pub fn millis_to_secs(millis: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn times_parse_relative_dated_and_raw() {
+        use super::format::parse_when;
+        let now = 1_800_000_000.0;
+        assert_eq!(parse_when("20h", now), Some(now - 72_000.0));
+        assert_eq!(parse_when("20h ago", now), Some(now - 72_000.0));
+        assert_eq!(parse_when("-2d", now), Some(now - 172_800.0));
+        assert_eq!(parse_when("1700000000", now), Some(1_700_000_000.0));
+        assert_eq!(parse_when("1700000000000", now), Some(1_700_000_000.0));
+        let day = parse_when("2026-12-07", now).unwrap();
+        assert_eq!(parse_when("2026-12-07 06:00", now), Some(day + 21_600.0));
+        assert_eq!(parse_when("2026-12-07T06:00:30", now), Some(day + 21_630.0));
+        assert_eq!(parse_when("soon", now), None);
+        assert_eq!(parse_when("2026-13-01", now), None);
+    }
     use super::*;
 
     #[test]
@@ -1894,6 +1910,63 @@ pub mod format {
         let format =
             time::macros::format_description!("[year]-[month]-[day] [hour]:[minute]:[second]");
         local.format(&format).unwrap_or_else(|_| "—".to_owned())
+    }
+
+    /// A point in time from text, relative to `now` (epoch seconds).
+    ///
+    /// Takes `20h`, `20h ago` or `-20h` (units s, m, h, d, w), a local date
+    /// `2026-12-07` (midnight) or date and time `2026-12-07 14:00[:30]`
+    /// (`T` works too), or epoch seconds (milliseconds when that large).
+    #[must_use]
+    pub fn parse_when(text: &str, now: f64) -> Option<f64> {
+        let text = text.trim().to_ascii_lowercase();
+        let relative = text
+            .strip_suffix(" ago")
+            .or_else(|| text.strip_prefix('-'))
+            .unwrap_or(&text)
+            .trim();
+        if let Some(unit_at) = relative.find(|c: char| !c.is_ascii_digit() && c != '.')
+            && unit_at > 0
+        {
+            let (n, unit) = relative.split_at(unit_at);
+            let scale = match unit.trim() {
+                "s" | "sec" | "secs" | "second" | "seconds" => Some(1.0),
+                "m" | "min" | "mins" | "minute" | "minutes" => Some(60.0),
+                "h" | "hr" | "hrs" | "hour" | "hours" => Some(3600.0),
+                "d" | "day" | "days" => Some(86_400.0),
+                "w" | "week" | "weeks" => Some(604_800.0),
+                _ => None,
+            };
+            if let (Some(scale), Ok(n)) = (scale, n.parse::<f64>()) {
+                return Some(n.mul_add(-scale, now));
+            }
+        }
+        if let Ok(n) = text.parse::<f64>() {
+            return Some(if n > 1e11 { n / 1000.0 } else { n });
+        }
+        let (date, clock) = text
+            .split_once(['t', ' '])
+            .map_or((text.as_str(), ""), |(d, c)| (d, c.trim()));
+        let mut d = date.split('-').map(str::parse::<i32>);
+        let (Some(Ok(year)), Some(Ok(month)), Some(Ok(day)), None) =
+            (d.next(), d.next(), d.next(), d.next())
+        else {
+            return None;
+        };
+        let mut c = clock
+            .split(':')
+            .filter(|p| !p.is_empty())
+            .map(str::parse::<u8>);
+        let hour = c.next().transpose().ok()?.unwrap_or(0);
+        let minute = c.next().transpose().ok()?.unwrap_or(0);
+        let second = c.next().transpose().ok()?.unwrap_or(0);
+        let month = time::Month::try_from(u8::try_from(month).ok()?).ok()?;
+        let date = time::Date::from_calendar_date(year, month, u8::try_from(day).ok()?).ok()?;
+        let at = date.with_hms(hour, minute, second).ok()?;
+        let offset = time::UtcOffset::current_local_offset().unwrap_or(time::UtcOffset::UTC);
+        #[allow(clippy::cast_precision_loss)] // epoch seconds fit an f64 exactly
+        let secs = at.assume_offset(offset).unix_timestamp() as f64;
+        Some(secs)
     }
 
     /// Local time of day: `14:03:22`.
