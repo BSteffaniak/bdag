@@ -270,6 +270,37 @@ impl Scene<'_> {
         }
     }
 
+    /// Whether a node shows its whole name, growing past its box if it
+    /// must: the selected and the hovered one.
+    fn expands(&self, i: usize) -> bool {
+        matches!(self.role(i), Role::Selected | Role::Hovered)
+    }
+
+    /// A node's name: the whole key when it expands, else the layout's
+    /// label; folded clusters name the cluster and its size.
+    fn name(&self, i: usize) -> String {
+        if let Some(fold) = self.layout.folds.get(&i) {
+            return format!("▣ {} ({})", fold.cluster.name(), fold.members.len());
+        }
+        if self.expands(i) {
+            self.nodes[self.layout.nodes[i].index].asset_key.to_slash()
+        } else {
+            self.layout.labels[i].clone()
+        }
+    }
+
+    /// A node's columns `x0..x0 + w`, widened to `needed` when it expands,
+    /// kept on the canvas (shifted left at its right edge).
+    fn span(&self, i: usize, x0: i32, w: i32, needed: i32) -> (i32, i32) {
+        if !self.expands(i) || needed <= w {
+            return (x0, w);
+        }
+        let v = self.view.viewport;
+        let (left, right) = (i32::from(v.x), i32::from(v.right()));
+        let w = needed.min(right - left);
+        (x0.min(right - w).max(left), w)
+    }
+
     fn fade(&self, rgb: Rgb, faded: bool) -> Rgb {
         if faded {
             mix(rgb, self.canvas_bg, 0.7)
@@ -766,7 +797,8 @@ fn card_lines(app: &App, scene: &Scene<'_>, i: usize, width: usize, bg: Rgb) -> 
     let mut lines = Vec::new();
 
     // Name.
-    let name = scene.layout.labels[i].as_str();
+    let name = scene.name(i);
+    let name = name.as_str();
     let health = health_mark(app.asset_health(&node.asset_key));
     let marks = if node.is_partitioned { " ▦" } else { "" };
     let name_w = width.saturating_sub(2 + display_width(marks) + usize::from(health.is_some()) * 2);
@@ -939,6 +971,14 @@ fn draw_card(app: &App, scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
     if w < 4 || h < 3 {
         return;
     }
+    // An expanding card grows to fit its whole name (with its marks).
+    let (x0, x1, w) = {
+        #[allow(clippy::cast_possible_truncation)] // screen coordinates
+        let (x0i, wi) = (x0 as i32, w as i32);
+        let needed = i32::try_from(display_width(&scene.name(i))).unwrap_or(i32::MAX - 12) + 11;
+        let (x0i, wi) = scene.span(i, x0i, wi, needed);
+        (i64::from(x0i), i64::from(x0i + wi), i64::from(wi))
+    };
     let role = scene.role(i);
     let faded = scene.faded(i);
     let status = status_of(app, scene, i);
@@ -1050,15 +1090,18 @@ fn draw_pill(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
         }
         return;
     }
+    let name = scene.name(i);
+    let (x0, w) = scene.span(
+        i,
+        x0,
+        w,
+        i32::try_from(display_width(&name)).unwrap_or(i32::MAX - 2) + 2,
+    );
     // A status stripe on the left, the name, and a soft cap on the right.
     let stripe = if role == Role::Selected { t.bg } else { fg };
     cx.replace_cell(x0, y, "▎", Style::new().fg(color(stripe)).bg(color(bg)));
     cx.set_cell(x0 + w - 1, y, "▌", Style::new().fg(color(bg)));
     let text_w = usize::try_from(w - 2).unwrap_or(0);
-    let name = scene.layout.folds.get(&i).map_or_else(
-        || scene.layout.labels[i].clone(),
-        |f| format!("▣ {} ({})", f.cluster.name(), f.members.len()),
-    );
     let name = name.as_str();
     let mut name_style = Style::new().fg(color(name_fg)).bg(color(bg));
     if role == Role::Selected {
@@ -1102,7 +1145,11 @@ fn draw_labels(
         }
         let n = &scene.layout.nodes[i];
         let (ex, cy) = view.to_screen(n.x + o.node_width, n.y + o.node_height / 2.0);
-        let text = ui::ellipsize(&scene.layout.labels[i], 28);
+        let text = if scene.expands(i) {
+            scene.name(i)
+        } else {
+            ui::ellipsize(&scene.layout.labels[i], 28)
+        };
         let len = display_width(&text) + 1;
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // checked below
         let (lx, ly) = (

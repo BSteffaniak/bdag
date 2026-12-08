@@ -13,7 +13,7 @@
 │                                            analytics ▸▎ us …▌⠒⣿⣿▸▎cus…▌⠒⠊⢁▸▎reve…▌⣵                                                      │
 │                                             ▎us/c…▌⣸⣿▸▎us/o…▌⣀⣹⣿▸▎ord…▌⣀⠔⡟        ⢸⡆                                                     │
 │                                                    ⠘⣿⣇        ⢸⣿        ⡸          ⣧                                                     │
-│                                             ▎us/o…▌⠉⣿▸▎us/p…▌⠉⢩⣯▸▎pay…▌⠉⠁          ⢸reports                                              │
+│                                             ▎us/o…▌⠉⣿▸▎silver/us/payments▌         ⢸reports                                              │
 │                                             ▎us/p…▌⠔⣿▸▎us/i…▌⠤⢼⣿▸▎inv…▌             ▸▎boar…▌                                             │
 │                                                    ⣀⢿⣷clean   ⣾⡿⡀                   ⡇                                                    │
 │                                             ▎us/i…▌⠁⣸▸▎us/s…▌⢉⣿⣿▸▎shi…▌            ⢰⠁                                                    │
