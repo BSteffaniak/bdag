@@ -292,13 +292,60 @@ pub enum PartitionSelection {
 #[derive(Debug, Clone)]
 pub struct Client {
     transport: Arc<dyn Transport>,
+    health: Arc<std::sync::Mutex<Health>>,
+}
+
+/// Whether the server is reachable, from the outcome of every request: a
+/// network failure (DNS, TCP, TLS, timeout) marks it down, any response
+/// (even an error) marks it up. Shared by a client's clones.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Health {
+    /// When requests started failing at the network level.
+    pub down_since: Option<std::time::Instant>,
+    /// Network failures in a row.
+    pub failures: u32,
+    /// The latest network error.
+    pub error: String,
 }
 
 impl Client {
     /// A client over `transport`.
     #[must_use]
     pub fn new(transport: Arc<dyn Transport>) -> Self {
-        Self { transport }
+        Self {
+            transport,
+            health: Arc::default(),
+        }
+    }
+
+    /// The server's reachability, from recent requests.
+    #[must_use]
+    pub fn health(&self) -> Health {
+        self.health
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Run a document, recording whether the server answered.
+    async fn send(&self, document: String, variables: Value) -> Result<Value, ClientError> {
+        let result = self.transport.execute(document, variables).await;
+        let mut health = self
+            .health
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match &result {
+            Err(ClientError::Network(message)) => {
+                health
+                    .down_since
+                    .get_or_insert_with(std::time::Instant::now);
+                health.failures = health.failures.saturating_add(1);
+                health.error.clone_from(message);
+            }
+            _ => *health = Health::default(),
+        }
+        drop(health);
+        result
     }
 
     /// A client over HTTP for an environment.
@@ -311,9 +358,7 @@ impl Client {
     }
 
     async fn run(&self, operation: &str, variables: Value) -> Result<Value, ClientError> {
-        self.transport
-            .execute(ops::document(operation), variables)
-            .await
+        self.send(ops::document(operation), variables).await
     }
 
     /// Run an arbitrary document (for `bdag query`); returns `data`.
@@ -322,7 +367,7 @@ impl Client {
     ///
     /// * [`ClientError`] on transport or GraphQL errors
     pub async fn raw(&self, document: &str, variables: Value) -> Result<Value, ClientError> {
-        self.transport.execute(document.to_owned(), variables).await
+        self.send(document.to_owned(), variables).await
     }
 
     /// The server's Dagster version.

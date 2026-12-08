@@ -217,6 +217,25 @@ pub fn header(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
 }
 
 pub fn status(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+    if let Some(seconds) = app.retry_in() {
+        let health = app
+            .client
+            .as_ref()
+            .map_or_default(bdag_client::Client::health);
+        let line = Line::from_spans(vec![
+            Span::styled(" ⚠ DISCONNECTED ", app.theme.badge(Tone::Error)),
+            Span::styled(
+                format!(
+                    "  {} unreachable · retrying in {seconds}s · {}",
+                    app.env_name, health.error
+                ),
+                app.theme.tone_text(Tone::Error).bg(color(app.theme.raised)),
+            ),
+        ]);
+        ui::fill(cx, area, app.theme.raised());
+        ui::put(cx, area.x, area.y, area.width, &line);
+        return;
+    }
     let theme = app.theme;
     let raised = color(theme.raised);
     ui::fill(cx, area, theme.raised());

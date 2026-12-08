@@ -17,7 +17,7 @@ use crate::tasks;
 const LATEST_TTL: Duration = Duration::from_secs(30);
 
 impl App {
-    fn with_client(
+    pub(crate) fn with_client(
         &self,
         f: impl FnOnce(&Client) -> bmux_tui_runtime::Command<Msg>,
     ) -> Update<Msg> {
@@ -80,7 +80,7 @@ impl App {
     pub fn reload_current(&mut self) -> Update<Msg> {
         match self.tab {
             Screen::Assets => {
-                self.latest_requested.clear();
+                // Statuses refresh as they age (LATEST_TTL), not all at once.
                 let mut update = self.request_latest_window();
                 if let Some(key) = self.assets.detail_key.clone() {
                     update = update.merge(self.load_asset_detail(key));

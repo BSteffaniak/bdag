@@ -117,6 +117,10 @@ pub struct GraphView {
     pub detail_open: bool,
     /// A ctrl+drag region being drawn: its corners in screen cells.
     pub region: Option<((u16, u16), (u16, u16))>,
+    /// Lay out again at this tick (the filter is being typed).
+    pub sync_at: Option<u64>,
+    /// Where to keep the selection when a background layout arrives.
+    pub anchor_after: Option<(usize, (f64, f64))>,
     /// Assets whose layout is being computed in the background.
     pub pending: Option<Vec<usize>>,
 }
@@ -239,6 +243,19 @@ impl GraphView {
             return false;
         }
         true
+    }
+
+    /// Move the camera (at its zoom) so `world` is drawn at `screen`.
+    pub fn place(&mut self, world: (f64, f64), screen: (f64, f64)) {
+        let (cx, cy) = self.center();
+        let zoom = self.camera.zoom;
+        self.camera = Camera {
+            x: world.0 - (screen.0 - cx) / zoom,
+            y: world.1 - (screen.1 - cy) / zoom,
+            zoom,
+        };
+        self.target = self.camera;
+        self.anchor = None;
     }
 
     /// Jump straight to the target.

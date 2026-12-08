@@ -60,7 +60,11 @@ fn render_program(program: &mut BdagProgram, cx: &mut PaintCx<'_, '_>) {
 pub async fn run(app: App) -> Result<(), TuiError> {
     crate::tasks::capture_tokio();
     let mut guard = TerminalGuard::enter(stdout())?;
+    // Focus reports let polling pause while the window is in the background.
+    let _ = std::io::Write::write_all(&mut stdout(), b"\x1b[?1004h")
+        .and_then(|()| std::io::Write::flush(&mut stdout()));
     let result = Box::pin(run_in_terminal(&mut guard, app)).await;
+    let _ = std::io::Write::write_all(&mut stdout(), b"\x1b[?1004l");
     let restoration = guard.leave().map(|_: Stdout| ());
     match (result, restoration) {
         (Err(error), _) => Err(error),

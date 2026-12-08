@@ -15,6 +15,17 @@ use bmux_tui_runtime::{Command, CommandKey};
 
 use crate::msg::{Msg, Reply};
 
+/// Turn a request's error into a message (the client records reachability).
+fn tracked<T>(result: Result<T, bdag_client::ClientError>) -> Result<T, String> {
+    result.map_err(|e| e.to_string())
+}
+
+/// Record a failed request (writes, multi-step reads) and turn the error
+/// into a message.
+fn failed(e: bdag_client::ClientError) -> String {
+    tracked::<()>(Err(e)).unwrap_err()
+}
+
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
@@ -50,7 +61,7 @@ where
 pub fn version(client: &Client) -> Command<Msg> {
     let client = client.clone();
     Command::replace(CommandKey::new("version"), async move {
-        on_tokio(async move { Some(Msg::Version(client.version().await.map_err(err))) })
+        on_tokio(async move { Some(Msg::Version(tracked(client.version().await))) })
             .await
             .flatten()
     })
@@ -60,7 +71,7 @@ pub fn version(client: &Client) -> Command<Msg> {
 pub fn locations(client: &Client) -> Command<Msg> {
     let client = client.clone();
     Command::replace(CommandKey::new("locations"), async move {
-        on_tokio(async move { Some(Msg::Locations(client.locations().await.map_err(err))) })
+        on_tokio(async move { Some(Msg::Locations(tracked(client.locations().await))) })
             .await
             .flatten()
     })
@@ -70,7 +81,7 @@ pub fn locations(client: &Client) -> Command<Msg> {
 pub fn graph(client: &Client) -> Command<Msg> {
     let client = client.clone();
     Command::replace(CommandKey::new("graph"), async move {
-        on_tokio(async move { Some(Msg::Graph(client.asset_graph().await.map_err(err))) })
+        on_tokio(async move { Some(Msg::Graph(tracked(client.asset_graph().await))) })
             .await
             .flatten()
     })
@@ -117,7 +128,7 @@ pub fn asset_detail(client: &Client, key: AssetKey) -> Command<Msg> {
     let client = client.clone();
     Command::replace(CommandKey::new("asset-detail"), async move {
         on_tokio(async move {
-            let result = client.asset_detail(&key, 25).await.map_err(err);
+            let result = tracked(client.asset_detail(&key, 25).await);
             Some(Msg::AssetDetail(key, result))
         })
         .await
@@ -130,7 +141,7 @@ pub fn asset_partitions(client: &Client, key: AssetKey) -> Command<Msg> {
     let client = client.clone();
     Command::replace(CommandKey::new("asset-partitions"), async move {
         on_tokio(async move {
-            let result = client.asset_partitions(&key).await.map_err(err);
+            let result = tracked(client.asset_partitions(&key).await);
             Some(Msg::AssetPartitions(key, result))
         })
         .await
@@ -142,13 +153,9 @@ pub fn asset_partitions(client: &Client, key: AssetKey) -> Command<Msg> {
 pub fn runs(client: &Client, filter: RunsFilter) -> Command<Msg> {
     let client = client.clone();
     Command::replace(CommandKey::new("runs"), async move {
-        on_tokio(async move {
-            Some(Msg::Runs(
-                client.runs(&filter, None, 200).await.map_err(err),
-            ))
-        })
-        .await
-        .flatten()
+        on_tokio(async move { Some(Msg::Runs(tracked(client.runs(&filter, None, 200).await))) })
+            .await
+            .flatten()
     })
 }
 
@@ -157,7 +164,7 @@ pub fn run_detail(client: &Client, run_id: String, key: &str) -> Command<Msg> {
     let client = client.clone();
     Command::replace(CommandKey::new(key.to_owned()), async move {
         on_tokio(async move {
-            let result = client.run_detail(&run_id).await.map_err(err);
+            let result = tracked(client.run_detail(&run_id).await);
             Some(Msg::RunDetail(run_id, result))
         })
         .await
@@ -173,7 +180,7 @@ pub fn run_logs(client: &Client, run_id: String, cursor: Option<String>) -> Comm
             let result = client
                 .run_logs(&run_id, cursor.as_deref(), 2000)
                 .await
-                .map_err(err);
+                .map_err(failed);
             Some(Msg::RunLogs(run_id, result))
         })
         .await
@@ -186,7 +193,7 @@ pub fn compute(client: &Client, run_id: String, step: String, file_key: String) 
     let client = client.clone();
     Command::replace(CommandKey::new("compute"), async move {
         on_tokio(async move {
-            let result = client.captured_logs(&run_id, &file_key).await.map_err(err);
+            let result = tracked(client.captured_logs(&run_id, &file_key).await);
             Some(Msg::Compute(run_id, step, result))
         })
         .await
@@ -198,7 +205,7 @@ pub fn compute(client: &Client, run_id: String, step: String, file_key: String) 
 pub fn instigators(client: &Client) -> Command<Msg> {
     let client = client.clone();
     Command::replace(CommandKey::new("instigators"), async move {
-        on_tokio(async move { Some(Msg::Instigators(client.instigators(5).await.map_err(err))) })
+        on_tokio(async move { Some(Msg::Instigators(tracked(client.instigators(5).await))) })
             .await
             .flatten()
     })
@@ -217,7 +224,7 @@ pub fn ticks(
             let result = client
                 .instigator_ticks(&address, &name, 50)
                 .await
-                .map_err(err);
+                .map_err(failed);
             Some(Msg::Ticks(key, result))
         })
         .await
@@ -229,13 +236,9 @@ pub fn ticks(
 pub fn backfills(client: &Client) -> Command<Msg> {
     let client = client.clone();
     Command::replace(CommandKey::new("backfills"), async move {
-        on_tokio(async move {
-            Some(Msg::Backfills(
-                client.backfills(None, 100).await.map_err(err),
-            ))
-        })
-        .await
-        .flatten()
+        on_tokio(async move { Some(Msg::Backfills(tracked(client.backfills(None, 100).await))) })
+            .await
+            .flatten()
     })
 }
 
@@ -296,7 +299,7 @@ async fn run_action(
                 .materialize(&nodes, partition.as_deref(), &tags)
                 .await
                 .map(|id| format!("run {id}"))
-                .map_err(err)
+                .map_err(failed)
         }
         AppAction::Backfill { assets, partitions } => {
             let keys: Vec<AssetKey> = assets.iter().map(|k| AssetKey::parse(k)).collect();
@@ -309,7 +312,7 @@ async fn run_action(
                 .launch_backfill(&keys, &selection, None, &tags)
                 .await
                 .map(|id| format!("backfill {id}"))
-                .map_err(err)
+                .map_err(failed)
         }
         AppAction::Reexecute { run_id, all_steps } => {
             let strategy = if *all_steps {
@@ -321,23 +324,23 @@ async fn run_action(
                 .reexecute(run_id, strategy)
                 .await
                 .map(|id| format!("run {id}"))
-                .map_err(err)
+                .map_err(failed)
         }
         AppAction::Terminate { run_id } => client
             .terminate(run_id, false)
             .await
             .map(|()| format!("terminating {run_id}"))
-            .map_err(err),
+            .map_err(failed),
         AppAction::RetryBackfill { id } => client
             .reexecute_backfill(id)
             .await
             .map(|new| format!("backfill {new}"))
-            .map_err(err),
+            .map_err(failed),
         AppAction::CancelBackfill { id } => client
             .cancel_backfill(id)
             .await
             .map(|()| format!("canceling backfill {id}"))
-            .map_err(err),
+            .map_err(failed),
         AppAction::SetInstigator {
             name,
             location,
@@ -349,12 +352,12 @@ async fn run_action(
                 .set_instigator(instigator, *running)
                 .await
                 .map(|()| format!("{} {name}", if *running { "started" } else { "stopped" }))
-                .map_err(err)
+                .map_err(failed)
         }
         AppAction::ReloadLocation { name } => client
             .reload_location(name)
             .await
             .map(|()| format!("reloading {name}"))
-            .map_err(err),
+            .map_err(failed),
     }
 }

@@ -243,6 +243,8 @@ impl App {
             Action::Appearance => self.open_appearance(),
             Action::Refresh => {
                 self.toast(Tone::Info, "Refreshing…");
+                // An explicit refresh fetches every status again.
+                self.latest_requested.clear();
                 self.reload_current()
             }
             Action::HistoryBack => self.go_back(),

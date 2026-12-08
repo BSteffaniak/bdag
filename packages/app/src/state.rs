@@ -737,6 +737,11 @@ pub struct App {
     pub since_refresh: u64,
     /// Ticks since the last log poll.
     pub since_log_poll: u64,
+    /// The terminal window has focus (polling pauses while it does not).
+    pub terminal_focused: bool,
+    /// The server was unreachable at the last check, and the tick of the
+    /// next retry.
+    pub offline: Option<u64>,
     /// Server version.
     pub version: Loadable<String>,
     /// Code locations.
@@ -822,6 +827,8 @@ impl App {
             tick: 0,
             since_refresh: 0,
             since_log_poll: 0,
+            terminal_focused: true,
+            offline: None,
             version: Loadable::default(),
             locations: Loadable::default(),
             graph: Loadable::default(),

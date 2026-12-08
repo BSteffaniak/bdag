@@ -36,7 +36,9 @@ impl App {
             Msg::Tick => self.on_tick(),
             Msg::InputError(_) => Update::none(),
             Msg::Version(result) => {
-                if let Err(e) = &result {
+                if let Err(e) = &result
+                    && self.offline.is_none()
+                {
                     self.toast(Tone::Error, format!("Cannot reach {}: {e}", self.env_name));
                 }
                 self.version.finish(result);
@@ -253,6 +255,34 @@ impl App {
         } else {
             Update::none()
         };
+        // Unreachable: one banner, retries with backoff, no other polling.
+        let health = self
+            .client
+            .as_ref()
+            .map_or_default(bdag_client::Client::health);
+        if health.down_since.is_some() {
+            let backoff = 1u64 << health.failures.clamp(1, 6);
+            let due = *self
+                .offline
+                .get_or_insert(self.tick + backoff * TICKS_PER_SEC);
+            if self.tick >= due {
+                self.offline = Some(self.tick + backoff * TICKS_PER_SEC);
+                update = update.merge(self.retry_connection());
+            }
+            return update.merge(Update::redraw());
+        }
+        if self.offline.take().is_some() {
+            self.toast(Tone::Success, format!("Reconnected to {}", self.env_name));
+            self.since_refresh = 0;
+            return update
+                .merge(self.reload_current())
+                .merge(self.reload_runs())
+                .merge(self.reload_locations());
+        }
+        // In the background: keep animations, skip polling.
+        if !self.terminal_focused {
+            return update;
+        }
         update = update.merge(self.graph_tick());
         if self.since_log_poll >= self.config.ui.log_poll_secs.max(1) * TICKS_PER_SEC {
             self.since_log_poll = 0;
@@ -271,6 +301,18 @@ impl App {
         update
     }
 
+    /// Probe the server while it is unreachable.
+    fn retry_connection(&self) -> Update<Msg> {
+        self.with_client(crate::tasks::version)
+    }
+
+    /// Seconds until the next reconnection attempt, while unreachable.
+    #[must_use]
+    pub fn retry_in(&self) -> Option<u64> {
+        self.offline
+            .map(|due| due.saturating_sub(self.tick).div_ceil(TICKS_PER_SEC))
+    }
+
     /// Handle a terminal event. Returns `None` to quit.
     pub fn on_event(&mut self, event: &Event) -> Option<Update<Msg>> {
         match event {
@@ -285,6 +327,16 @@ impl App {
                 }))
             }
             Event::Resize(_) => Some(Update::redraw()),
+            Event::Focus(bmux_tui::event::FocusEvent::Lost) => {
+                self.terminal_focused = false;
+                Some(Update::none())
+            }
+            Event::Focus(bmux_tui::event::FocusEvent::Gained) => {
+                self.terminal_focused = true;
+                // Catch up on what changed while away.
+                self.since_refresh = 0;
+                Some(self.reload_current().merge(Update::redraw()))
+            }
             _ => Some(Update::none()),
         }
     }

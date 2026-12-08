@@ -182,3 +182,25 @@ async fn logs_tolerate_unknown_event_shapes() {
     assert!(page.events[0].is_failure());
     assert_eq!(page.cursor, "c2");
 }
+
+#[tokio::test]
+async fn health_follows_network_failures_and_recovers() {
+    use crate::testing::Canned;
+    let canned = Canned::new();
+    let client = Client::new(std::sync::Arc::new(canned.clone()));
+    assert_eq!(client.health(), crate::Health::default());
+    canned.set(
+        "Version",
+        Err(ClientError::Network("connection refused".into())),
+    );
+    assert!(client.version().await.is_err());
+    assert!(client.version().await.is_err());
+    let health = client.health();
+    assert!(health.down_since.is_some());
+    assert_eq!(health.failures, 2);
+    assert_eq!(health.error, "connection refused");
+    // Any answer, even a GraphQL error, means the server is reachable.
+    canned.set("Version", Err(ClientError::GraphQl("boom".into())));
+    assert!(client.version().await.is_err());
+    assert_eq!(client.health(), crate::Health::default());
+}

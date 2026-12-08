@@ -1695,3 +1695,92 @@ fn printable_keys_type_into_text_boxes_even_when_bound() {
     assert_eq!(app.assets.filter.value(), "q1:r");
     assert!(app.on_event(&ctrl_key('c')).is_none());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_banner_while_unreachable_then_recovery() {
+    use bdag_client::ClientError;
+    use bdag_client::testing::Canned;
+    let canned = Canned::new();
+    let client = bdag_client::Client::new(std::sync::Arc::new(canned.clone()));
+    let mut app = app_with_data("staging");
+    app.client = Some(client.clone());
+    canned.set(
+        "Version",
+        Err(ClientError::Network("connection refused".into())),
+    );
+    let _ = client.version().await;
+    let _ = app.on_tick();
+    let text = screen(&mut app, 160, 44);
+    assert!(text.contains("DISCONNECTED"), "{text}");
+    assert!(text.contains("retrying in 2s"), "{text}");
+    assert!(text.contains("connection refused"), "{text}");
+    // Polling stops while unreachable: no periodic refresh fires.
+    app.since_refresh = 10_000;
+    let _ = app.on_tick();
+    assert!(app.since_refresh > 0, "the refresh did not run");
+
+    canned.set("Version", Ok(serde_json::json!({"version": "1.13.26"})));
+    let _ = client.version().await;
+    let _ = app.on_tick();
+    assert!(app.offline.is_none());
+    assert!(app.toasts.iter().any(|t| t.text.contains("Reconnected")));
+    let text = screen(&mut app, 160, 44);
+    assert!(!text.contains("DISCONNECTED"), "{text}");
+}
+
+#[test]
+fn polling_pauses_in_the_background_and_statuses_age_out() {
+    let mut app = app_with_data("staging");
+    let _ = screen(&mut app, 160, 44);
+    let _ = app.on_event(&Event::Focus(bmux_tui::event::FocusEvent::Lost));
+    app.since_refresh = 10_000;
+    let _ = app.on_tick();
+    assert!(app.since_refresh > 10_000, "no refresh while unfocused");
+    let _ = app.on_event(&Event::Focus(bmux_tui::event::FocusEvent::Gained));
+    assert_eq!(app.since_refresh, 0, "refocusing refreshes at once");
+
+    // A periodic refresh keeps fresh statuses; an explicit one refetches.
+    let key = AssetKey::parse("bronze/eu/orders/orders_raw");
+    let earlier = std::time::Instant::now()
+        .checked_sub(std::time::Duration::from_secs(5))
+        .unwrap();
+    app.latest_requested.insert(key.clone(), earlier);
+    let _ = app.reload_current();
+    assert_eq!(
+        app.latest_requested[&key], earlier,
+        "still fresh: not refetched"
+    );
+    let _ = app.on_event(&ch('r'));
+    assert!(app.latest_requested[&key] > earlier, "refetched");
+}
+
+#[test]
+fn graph_lays_out_after_typing_pauses_and_keeps_the_selection_in_place() {
+    let mut app = graph_app();
+    let _ = app.go(Target::Asset {
+        key: "gold/revenue".to_owned(),
+    });
+    let _ = screen(&mut app, 160, 44);
+    let before = node_cell(&mut app, "gold/revenue");
+    let built = app.assets.graph.built_for.clone();
+    let _ = app.on_event(&ch('/'));
+    for c in "gold".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    assert_eq!(app.assets.graph.built_for, built, "no layout while typing");
+    for _ in 0..3 {
+        let _ = app.on_tick();
+    }
+    assert_ne!(
+        app.assets.graph.built_for, built,
+        "laid out after the pause"
+    );
+    let _ = screen(&mut app, 160, 44);
+    let layout = app.assets.graph.layout.clone().unwrap();
+    let pos = layout.position(graph_index(&app, "gold/revenue")).unwrap();
+    let (x, y) = layout.center(pos);
+    let (sx, sy) = app.assets.graph.to_screen(x, y);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let after = (sx as u16, sy as u16);
+    assert_eq!(after, before, "the selection stays where it was");
+}

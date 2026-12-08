@@ -21,6 +21,8 @@ const FRAME: Duration = Duration::from_millis(16);
 const SCROLL_ZOOM: f64 = 1.1;
 /// Zoom per key press.
 const KEY_ZOOM: f64 = 1.6;
+/// Ticks of quiet in the filter before the graph lays out again.
+const SYNC_DELAY: u64 = 2;
 /// Largest graph laid out on the UI thread (bigger ones go to a task).
 const INLINE_LAYOUT: usize = 400;
 /// Most statuses requested for what is on screen at once.
@@ -64,6 +66,13 @@ impl App {
         if self.assets.view != AssetView::Graph {
             return Update::none();
         }
+        // While the filter is being typed, wait for a pause.
+        if self.assets.filter_editing && self.assets.graph.layout.is_some() {
+            self.assets.graph.sync_at = Some(self.tick + SYNC_DELAY);
+            return Update::none();
+        }
+        self.assets.graph.sync_at = None;
+        let anchor = self.graph_anchor();
         let Some(graph) = self.graph().cloned() else {
             return Update::none();
         };
@@ -74,9 +83,11 @@ impl App {
         }
         if visible.len() <= INLINE_LAYOUT || self.hub.get().is_none() {
             view.build(&graph, &visible);
+            self.restore_anchor(anchor);
             return Update::redraw();
         }
         view.pending = Some(visible.clone());
+        view.anchor_after = anchor;
         Update::redraw().with_command(crate::tasks::graph_layout(graph, visible))
     }
 
@@ -91,7 +102,37 @@ impl App {
             return Update::none();
         }
         self.assets.graph.install(visible, layout);
+        let anchor = self.assets.graph.anchor_after.take();
+        self.restore_anchor(anchor);
         self.request_latest_window().merge(Update::redraw())
+    }
+
+    /// The selected asset (graph index) and where it is on screen, to keep
+    /// it in place across a new layout.
+    fn graph_anchor(&self) -> Option<(usize, (f64, f64))> {
+        let view = &self.assets.graph;
+        let layout = view.layout.as_ref()?;
+        let index = self.graph()?.index(self.selected_asset()?)?;
+        let (x, y) = layout.center(layout.position(index)?);
+        Some((index, view.to_screen(x, y)))
+    }
+
+    /// Put the anchored asset back where it was on screen (when it is still
+    /// laid out), instead of framing the new layout.
+    fn restore_anchor(&mut self, anchor: Option<(usize, (f64, f64))>) {
+        let Some((index, screen)) = anchor else {
+            return;
+        };
+        let view = &mut self.assets.graph;
+        let Some(world) = view
+            .layout
+            .as_ref()
+            .and_then(|l| l.position(index).map(|p| l.center(p)))
+        else {
+            return;
+        };
+        view.place(world, screen);
+        view.needs_framing = false;
     }
 
     /// The selected asset's position in the layout.
@@ -171,11 +212,17 @@ impl App {
         if !self.graph_active() {
             return Update::none();
         }
-        let update = if self.assets.graph.animating() && !self.assets.graph.frame_scheduled {
+        let mut update = if self.assets.graph.animating() && !self.assets.graph.frame_scheduled {
             self.kick()
         } else {
             Update::none()
         };
+        if self.assets.graph.sync_at.is_some_and(|at| self.tick >= at) {
+            // The filter paused: lay out what it selects now.
+            let editing = std::mem::replace(&mut self.assets.filter_editing, false);
+            update = update.merge(self.sync_graph());
+            self.assets.filter_editing = editing;
+        }
         update.merge(self.request_latest_window())
     }
 

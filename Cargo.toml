@@ -113,11 +113,12 @@ toml = { version = "1.2.3", default-features = false, features = [
 ] }
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 
-# Fat LTO over the whole graph (embedded Bcode included) makes the final link
-# a single-threaded, memory-hungry optimization of every crate at once, so it
-# lives in an opt-in profile, as in bcode, bdata, and bmux.
+# Release builds parallelize code generation (16 units) and skip LTO: whole-
+# program optimization over every crate (embedded Bcode included) turns the
+# final link into one long single-threaded step. `release-lto` opts into thin
+# LTO with one codegen unit for the smallest, fastest binary.
 [profile.release]
-codegen-units = 1
+codegen-units = 16
 lto           = false
 opt-level     = 3
 strip         = "symbols"
@@ -128,8 +129,9 @@ inherits = "release"
 strip    = "none"
 
 [profile.release-lto]
-inherits = "release"
-lto      = "fat"
+codegen-units = 1
+inherits      = "release"
+lto           = "thin"
 
 # The embedded Bcode identifies itself by a SHA-256 of bdag's executable when
 # it starts; unoptimized hashing of a debug build would delay that by seconds.
