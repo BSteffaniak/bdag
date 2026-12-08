@@ -129,6 +129,14 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         context(app, cx, stage);
         return;
     }
+    if matches!(app.modal, Some(Modal::Favorites(_))) {
+        super::favorites::panel(app, cx, stage);
+        return;
+    }
+    if matches!(app.modal, Some(Modal::FilterEditor(_))) {
+        super::favorites::editor(app, cx, stage);
+        return;
+    }
     if matches!(app.modal, Some(Modal::Launch(_))) {
         super::launch::render(app, cx, stage);
         return;
@@ -153,6 +161,8 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         | Modal::Layout { .. }
         | Modal::Prompt { .. }
         | Modal::Context(_)
+        | Modal::Favorites(_)
+        | Modal::FilterEditor(_)
         | Modal::Launch(_) => {}
         Modal::Help { scroll } => {
             let lines = &help;
@@ -597,9 +607,7 @@ fn context(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
             crate::context::ContextRun::Action(action) => {
                 app.keymap.key(action).unwrap_or_default()
             }
-            crate::context::ContextRun::LaunchJob { .. }
-            | crate::context::ContextRun::ApplyFilter { .. }
-            | crate::context::ContextRun::DeleteFilter { .. } => String::new(),
+            crate::context::ContextRun::LaunchJob { .. } => String::new(),
         })
         .collect();
     let label_w = menu
@@ -709,11 +717,6 @@ fn prompt(app: &App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
             format!(" Cursor of {name} "),
             "The sensor resumes from this cursor; leave it empty to clear it.".to_owned(),
             "cursor",
-        ),
-        PromptFor::SaveFilter { filter, .. } => (
-            " Save filter ".to_owned(),
-            format!("{filter}  ·  apply it later from the saved filters, or as @label"),
-            "label",
         ),
     };
     let theme = app.theme;

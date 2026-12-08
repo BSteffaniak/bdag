@@ -242,6 +242,9 @@ impl App {
         if let Some(update) = self.field_click(regions.field, x, y) {
             return update;
         }
+        if let Some((hit, _)) = regions.favorites.iter().find(|(_, r)| contains(*r, x, y)) {
+            return self.favorites_click(*hit);
+        }
         if let Some((hit, _)) = regions.launch.iter().find(|(_, r)| contains(*r, x, y)) {
             return self.launch_click(*hit, double);
         }

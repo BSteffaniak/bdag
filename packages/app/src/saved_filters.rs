@@ -7,18 +7,14 @@
 
 use bdag_assistant_models::Screen;
 use bdag_config::FilterScreen;
-use bdag_config::filters::{check_label, expand_references, reference};
+use bdag_config::filters::expand_references;
 use bdag_graph::Selection;
 use bdag_theme::Tone;
-use bmux_tui_components::uniform_list::UniformListState;
 use bmux_tui_runtime::Update;
 use serde::{Deserialize, Serialize};
 
-use crate::context::{ContextItem, ContextMenu, ContextRun};
-use crate::field::TextField;
-use crate::keymap::Action;
 use crate::msg::Msg;
-use crate::state::{App, Modal, PromptFor};
+use crate::state::App;
 
 /// A filter saved from the app.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +25,9 @@ pub struct StoredFilter {
     pub label: String,
     /// The filter text.
     pub filter: String,
+    /// What it is for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 /// Where a saved filter comes from.
@@ -91,7 +90,7 @@ pub fn favorites_of(
             .map(|s| Favorite {
                 label: s.label.clone(),
                 filter: s.filter.clone(),
-                description: None,
+                description: s.description.clone(),
                 origin: Origin::Saved,
             }),
     );
@@ -170,84 +169,25 @@ impl App {
         parsed
     }
 
-    /// Ask for a label to save the current screen's filter under.
+    /// Save the current screen's filter: the editor, for the saved filter
+    /// it already is or a new one.
     pub(crate) fn prompt_save_filter(&mut self) -> Update<Msg> {
         let Some(screen) = filter_screen(self.tab) else {
             return Update::none();
         };
-        let filter = self.screen_filter_text(screen);
+        let filter = match screen {
+            FilterScreen::Assets => self.assets.filter.value().to_owned(),
+            FilterScreen::Runs => self.runs.filter.value().to_owned(),
+        };
         if filter.trim().is_empty() {
             self.toast(Tone::Info, "Type a filter first, then save it");
             return Update::redraw();
         }
-        let label = self
+        self.stop_editing();
+        let existing = self
             .favorite_matching(screen, &filter)
-            .map_or_else(String::new, |f| f.label);
-        self.modal = Some(Modal::Prompt {
-            field: TextField::new("a label, like stale-silver").with_value(&label),
-            purpose: PromptFor::SaveFilter {
-                screen,
-                filter: filter.trim().to_owned(),
-            },
-        });
-        Update::redraw()
-    }
-
-    fn screen_filter_text(&self, screen: FilterScreen) -> String {
-        match screen {
-            FilterScreen::Assets => self.assets.filter.value().to_owned(),
-            FilterScreen::Runs => self.runs.filter.value().to_owned(),
-        }
-    }
-
-    /// Save `filter` under `label` (replacing a saved one with that label).
-    pub(crate) fn save_filter(
-        &mut self,
-        screen: FilterScreen,
-        label: &str,
-        filter: &str,
-    ) -> Update<Msg> {
-        if let Err(problem) = check_label(label) {
-            self.toast(Tone::Error, problem);
-            return Update::redraw();
-        }
-        if self.config.filters.of(screen).contains_key(label) {
-            self.toast(
-                Tone::Error,
-                format!("“{label}” is declared in your configuration; pick another label"),
-            );
-            return Update::redraw();
-        }
-        self.modal = None;
-        let entry = StoredFilter {
-            screen,
-            label: label.to_owned(),
-            filter: filter.to_owned(),
-        };
-        let replaced = if let Some(existing) = self
-            .saved_filters
-            .iter_mut()
-            .find(|s| s.screen == screen && s.label == label)
-        {
-            *existing = entry;
-            true
-        } else {
-            self.saved_filters.push(entry);
-            false
-        };
-        self.store_saved_filters();
-        self.assistant_filters_changed();
-        self.toast(
-            Tone::Success,
-            format!(
-                "{} ★ {label} · use {} in any {} filter",
-                if replaced { "Updated" } else { "Saved" },
-                reference(label),
-                screen.name()
-            ),
-        );
-        self.refresh_filter_help();
-        Update::redraw()
+            .filter(|f| f.origin == Origin::Saved);
+        self.open_editor(screen, existing.as_ref(), false)
     }
 
     /// Forget a filter saved here.
@@ -295,71 +235,8 @@ impl App {
         update
     }
 
-    /// The saved filters of this screen, to apply one (or save or delete).
-    pub(crate) fn open_saved_filters(&mut self) -> Update<Msg> {
-        let Some(screen) = filter_screen(self.tab) else {
-            return Update::none();
-        };
-        let current = self.screen_filter_text(screen);
-        let matching = self.favorite_matching(screen, &current);
-        let mut items: Vec<ContextItem> = self
-            .favorites(screen)
-            .into_iter()
-            .map(|f| ContextItem {
-                label: format!(
-                    "{} {}  {}",
-                    if matching.as_ref().is_some_and(|m| m.label == f.label) {
-                        "★"
-                    } else {
-                        "☆"
-                    },
-                    f.label,
-                    f.description.clone().unwrap_or(f.filter)
-                ),
-                run: ContextRun::ApplyFilter {
-                    screen,
-                    label: f.label,
-                },
-            })
-            .collect();
-        if !current.trim().is_empty() && matching.is_none() {
-            items.push(ContextItem {
-                label: "Save this filter…".to_owned(),
-                run: ContextRun::Action(Action::SaveFilter),
-            });
-        }
-        if let Some(m) = matching.filter(|m| m.origin == Origin::Saved) {
-            items.push(ContextItem {
-                label: format!("Delete ★ {}", m.label),
-                run: ContextRun::DeleteFilter {
-                    screen,
-                    label: m.label,
-                },
-            });
-        }
-        if items.is_empty() {
-            self.toast(
-                Tone::Info,
-                "No saved filters yet: type a filter, then save it",
-            );
-            return Update::redraw();
-        }
-        let (x, y) = self
-            .regions
-            .borrow()
-            .field
-            .map_or((2, 4), |f| (f.x, f.y.saturating_sub(1)));
-        self.modal = Some(Modal::Context(ContextMenu {
-            title: format!("saved {} filters", screen.name()),
-            items,
-            rows: UniformListState::default(),
-            at: (x, y),
-        }));
-        Update::redraw()
-    }
-
     /// Write the filters saved here to the state file.
-    fn store_saved_filters(&self) {
+    pub(crate) fn store_saved_filters(&self) {
         if let Some(path) = &self.panes.state_file {
             let filters = self.saved_filters.clone();
             crate::session::update(path, |file| file.filters = filters);

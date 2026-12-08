@@ -667,13 +667,6 @@ pub enum PromptFor {
         /// Its code location.
         location: String,
     },
-    /// Save a filter under a label.
-    SaveFilter {
-        /// Which filter.
-        screen: bdag_config::FilterScreen,
-        /// Its text.
-        filter: String,
-    },
 }
 
 /// A write waiting for confirmation.
@@ -735,6 +728,10 @@ pub enum Modal {
     },
     /// What can be done with the thing under the pointer (right click).
     Context(crate::context::ContextMenu),
+    /// The saved filters of a screen.
+    Favorites(crate::favorites_ui::Panel),
+    /// Editing one saved filter.
+    FilterEditor(Box<crate::favorites_ui::Editor>),
     /// Materialize or backfill: partitions, tags, config, preview.
     Launch(Box<crate::launch::Launch>),
     /// A scrollable text (stack traces, run config, tick errors).
@@ -835,6 +832,8 @@ pub struct Regions {
     pub jobs: Vec<(String, String, Rect)>,
     /// The text box with the keyboard (a click moves its cursor).
     pub field: Option<FieldRegion>,
+    /// The saved filters panel and editor.
+    pub favorites: Vec<(crate::favorites_ui::Hit, Rect)>,
     /// The filter helper (clicks there keep the filter typing).
     pub filter_help: Option<Rect>,
     /// Its suggestions.

@@ -4447,7 +4447,7 @@ fn saved_filters_save_apply_reference_and_delete() {
             ..Modifiers::NONE
         },
     ));
-    assert!(matches!(app.modal, Some(Modal::Prompt { .. })));
+    assert!(matches!(app.modal, Some(Modal::FilterEditor(_))));
     type_text(&mut app, "sales");
     if std::env::var("BDAG_SHOW_FRAMES").is_ok() {
         println!("{}", screen(&mut app, 120, 36));
@@ -4485,7 +4485,7 @@ fn saved_filters_save_apply_reference_and_delete() {
     let _ = app.apply_favorite(bdag_config::FilterScreen::Assets, "sales");
     assert_eq!(app.tab, Screen::Assets);
     assert_eq!(app.assets.filter.value(), "group:sales");
-    // The saved filters menu offers it, and deleting it.
+    // The saved filters panel lists it; d twice deletes it.
     let _ = app.on_event(&key_with(
         KeyCode::Char('f'),
         Modifiers {
@@ -4493,19 +4493,18 @@ fn saved_filters_save_apply_reference_and_delete() {
             ..Modifiers::NONE
         },
     ));
-    let Some(Modal::Context(menu)) = &app.modal else {
-        panic!("{:?}", app.modal)
-    };
-    assert!(menu.items.iter().any(|i| i.label.starts_with("★ sales")));
-    let delete = menu
-        .items
-        .iter()
-        .position(|i| i.label == "Delete ★ sales")
-        .unwrap();
-    if let Some(Modal::Context(menu)) = app.modal.as_mut() {
-        menu.rows.selected = delete;
-    }
-    let _ = app.on_event(&key(KeyCode::Enter));
+    assert!(
+        matches!(app.modal, Some(Modal::Favorites(_))),
+        "{:?}",
+        app.modal
+    );
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("★ sales"), "{frame}");
+    let _ = app.on_event(&ch('d'));
+    assert_eq!(app.saved_filters.len(), 1, "the first press only arms");
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("again to delete"), "{frame}");
+    let _ = app.on_event(&ch('d'));
     assert_eq!(app.saved_filters.len(), 0);
 }
 
@@ -4537,8 +4536,30 @@ fn declared_filters_apply_and_cannot_be_overwritten() {
     app.assets.filter.set("@eu");
     let _ = app.recompute_assets();
     assert_eq!(app.assets.visible.len(), 3);
-    let _ = app.save_filter(bdag_config::FilterScreen::Assets, "eu", "group:sales");
+    // Saving under a declared label is refused, in the editor.
+    app.assets.filter.set("group:sales");
+    let _ = app.on_event(&key_with(
+        KeyCode::Char('s'),
+        Modifiers {
+            ctrl: true,
+            ..Modifiers::NONE
+        },
+    ));
+    type_text(&mut app, "eu");
+    let _ = app.on_event(&key(KeyCode::Enter));
     assert_eq!(app.saved_filters.len(), 0);
+    match &app.modal {
+        Some(Modal::FilterEditor(editor)) => {
+            assert!(
+                editor
+                    .error
+                    .as_deref()
+                    .unwrap_or_default()
+                    .contains("declared")
+            );
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 fn key_with(code: KeyCode, modifiers: Modifiers) -> Event {
@@ -4565,7 +4586,7 @@ fn clicking_the_star_saves_or_lists() {
         u16::try_from(row).unwrap(),
     ));
     assert!(
-        matches!(app.modal, Some(Modal::Prompt { .. })),
+        matches!(app.modal, Some(Modal::FilterEditor(_))),
         "the save dialog: {:?}, editing {}",
         app.modal,
         app.assets.filter_editing
@@ -4580,8 +4601,132 @@ fn clicking_the_star_saves_or_lists() {
         u16::try_from(row).unwrap(),
     ));
     assert!(
-        matches!(app.modal, Some(Modal::Context(_))),
+        matches!(app.modal, Some(Modal::Favorites(_))),
         "{:?}",
         app.modal
     );
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // one story: edit, preview, rename, delete
+fn the_editor_edits_renames_and_follows_references() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app_with_data("staging");
+    app.panes.state_file = Some(dir.path().join("state.toml"));
+    let saved = |label: &str, filter: &str| crate::saved_filters::StoredFilter {
+        screen: bdag_config::FilterScreen::Assets,
+        label: label.to_owned(),
+        filter: filter.to_owned(),
+        description: None,
+    };
+    app.saved_filters = vec![
+        saved("sales", "group:sales"),
+        saved("both", "@sales or group:billing"),
+    ];
+    app.assets.filter.set("@sales");
+    let _ = app.recompute_assets();
+    // The panel: e edits the highlighted one.
+    let _ = app.on_event(&key_with(
+        KeyCode::Char('f'),
+        Modifiers {
+            alt: true,
+            ..Modifiers::NONE
+        },
+    ));
+    let _ = app.on_event(&ch('e'));
+    let Some(Modal::FilterEditor(editor)) = &app.modal else {
+        panic!("{:?}", app.modal)
+    };
+    assert_eq!(editor.original.as_deref(), Some("sales"));
+    assert_eq!(editor.preview, "3 of 4 assets");
+    let frame = screen(&mut app, 160, 44);
+    if std::env::var("BDAG_SHOW_FRAMES").is_ok() {
+        println!("{frame}");
+    }
+    assert!(frame.contains("Edit ★ sales"), "{frame}");
+    assert!(frame.contains("✓ 3 of 4 assets"), "{frame}");
+    // Change the filter: the preview follows; a bad term is flagged.
+    let _ = app.on_event(&key_with(
+        KeyCode::Char('u'),
+        Modifiers {
+            ctrl: true,
+            ..Modifiers::NONE
+        },
+    ));
+    type_text(&mut app, "colour:red");
+    let Some(Modal::FilterEditor(editor)) = &app.modal else {
+        panic!()
+    };
+    assert!(
+        editor.problems[0].contains("unknown filter"),
+        "{:?}",
+        editor.problems
+    );
+    let _ = app.on_event(&key_with(
+        KeyCode::Char('u'),
+        Modifiers {
+            ctrl: true,
+            ..Modifiers::NONE
+        },
+    ));
+    type_text(&mut app, "group:sales kind:postgres");
+    // Rename it and describe it.
+    let _ = app.on_event(&key(KeyCode::Tab));
+    type_text(&mut app, "postgres sales");
+    let _ = app.on_event(&key(KeyCode::Tab));
+    let _ = app.on_event(&key_with(
+        KeyCode::Char('u'),
+        Modifiers {
+            ctrl: true,
+            ..Modifiers::NONE
+        },
+    ));
+    type_text(&mut app, "sales-pg");
+    let _ = app.on_event(&key(KeyCode::Enter));
+    // Back in the panel, on it; references followed the rename.
+    assert!(
+        matches!(app.modal, Some(Modal::Favorites(_))),
+        "{:?}",
+        app.modal
+    );
+    assert_eq!(app.saved_filters[0].label, "sales-pg");
+    assert_eq!(app.saved_filters[0].filter, "group:sales kind:postgres");
+    assert_eq!(
+        app.saved_filters[0].description.as_deref(),
+        Some("postgres sales")
+    );
+    assert_eq!(app.saved_filters[1].filter, "@sales-pg or group:billing");
+    assert_eq!(app.assets.filter.value(), "@sales-pg");
+    let file = crate::session::read(&dir.path().join("state.toml"));
+    assert_eq!(file.filters, app.saved_filters);
+    // Clicking a row's edit button opens it; Delete removes it.
+    let frame = screen(&mut app, 160, 44);
+    if std::env::var("BDAG_SHOW_FRAMES").is_ok() {
+        println!("{frame}");
+    }
+    let edit = app
+        .regions
+        .borrow()
+        .favorites
+        .iter()
+        .find(|(h, _)| *h == crate::favorites_ui::Hit::Edit(1))
+        .map(|(_, r)| *r)
+        .unwrap();
+    let _ = app.on_event(&click_at(edit.x + 1, edit.y));
+    let Some(Modal::FilterEditor(editor)) = &app.modal else {
+        panic!()
+    };
+    assert_eq!(editor.original.as_deref(), Some("both"));
+    let _ = app.on_event(&key_with(
+        KeyCode::Char('d'),
+        Modifiers {
+            alt: true,
+            ..Modifiers::NONE
+        },
+    ));
+    assert_eq!(app.saved_filters.len(), 1);
+    assert!(matches!(app.modal, Some(Modal::Favorites(_))));
+    // Escape closes the panel.
+    let _ = app.on_event(&key(KeyCode::Escape));
+    assert!(app.modal.is_none());
 }

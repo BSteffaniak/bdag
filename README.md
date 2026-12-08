@@ -105,10 +105,14 @@ is optional); a term bdag doesn't understand is flagged with ⚠ instead of
 being ignored.
 
 **Saved filters.** `ctrl+s` saves the asset or runs filter under a label
-(★); the filter row shows ★ and the label whenever the filter is a saved one,
-or ☆ to save it. `alt+f` lists the screen's saved filters to apply one (or
-save or delete), they head the filter helper when the box is empty, and the
-command palette applies any of them from anywhere. `@label` inside a filter
+(★), in an editor with the label, the filter and an optional description,
+showing what the filter selects as you type. The filter row shows ★ and the
+label whenever the filter is a saved one, or ☆ to save it. `alt+f` (or a
+click on the ★) opens the screen's saved filters: `enter` applies one, `e`
+(or ✎) edits it, `n` makes a new one, `d` twice (or ×) deletes it. Renaming
+one updates the `@label` references in your other saved filters. Saved
+filters head the filter helper when the box is empty, and the command
+palette applies any of them from anywhere. `@label` inside a filter
 means that saved filter, so they combine: `@stale-silver and kind:dbt`,
 `@team-a or @team-b`. Filters saved in bdag are kept in its state file and
 shared by every environment. To declare them instead (to keep in dotfiles

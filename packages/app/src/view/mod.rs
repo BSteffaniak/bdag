@@ -7,6 +7,7 @@ mod assistant;
 mod automation;
 mod backfills;
 mod chrome;
+mod favorites;
 mod graph;
 mod launch;
 mod locations;

@@ -50,20 +50,6 @@ pub enum ContextRun {
         /// Its code location.
         location: String,
     },
-    /// Apply a saved filter.
-    ApplyFilter {
-        /// Which filter.
-        screen: bdag_config::FilterScreen,
-        /// Its label.
-        label: String,
-    },
-    /// Delete a filter saved from the app.
-    DeleteFilter {
-        /// Which filter.
-        screen: bdag_config::FilterScreen,
-        /// Its label.
-        label: String,
-    },
 }
 
 /// What was under the pointer.
@@ -424,11 +410,6 @@ impl App {
         match menu.items.get(menu.rows.selected).map(|i| i.run.clone()) {
             Some(ContextRun::Action(action)) => self.dispatch_action(action),
             Some(ContextRun::LaunchJob { job, location }) => self.prompt_launch_job(job, location),
-            Some(ContextRun::ApplyFilter { screen, label }) => self.apply_favorite(screen, &label),
-            Some(ContextRun::DeleteFilter { screen, label }) => {
-                self.modal = None;
-                self.delete_filter(screen, &label)
-            }
             None => Update::redraw(),
         }
     }

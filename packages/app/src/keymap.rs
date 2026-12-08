@@ -72,6 +72,10 @@ pub enum Scope {
     Input,
     /// Filter and search boxes.
     Filter,
+    /// The saved filters panel.
+    SavedFilters,
+    /// The saved filter editor.
+    FilterEditor,
     /// The assistant panel.
     Assistant,
     /// A permission the assistant asks for.
@@ -82,7 +86,7 @@ pub enum Scope {
 
 impl Scope {
     /// Every scope, in help order.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 25] = [
         Self::Global,
         Self::Navigation,
         Self::Assets,
@@ -103,6 +107,8 @@ impl Scope {
         Self::Launch,
         Self::Input,
         Self::Filter,
+        Self::SavedFilters,
+        Self::FilterEditor,
         Self::Assistant,
         Self::Permission,
         Self::Always,
@@ -132,6 +138,8 @@ impl Scope {
             Self::Launch => "launch",
             Self::Input => "input",
             Self::Filter => "filter",
+            Self::SavedFilters => "saved-filters",
+            Self::FilterEditor => "filter-editor",
             Self::Assistant => "assistant",
             Self::Permission => "permission",
             Self::Always => "always",
@@ -162,6 +170,8 @@ impl Scope {
             Self::Launch => "Launch dialog",
             Self::Input => "Text boxes",
             Self::Filter => "Filters",
+            Self::SavedFilters => "Saved filters",
+            Self::FilterEditor => "Saved filter editor",
             Self::Assistant => "Assistant",
             Self::Permission => "Assistant permissions",
             Self::Always => "Always",
@@ -447,6 +457,12 @@ actions! {
     InputDeleteToEnd => Input, "delete-to-end", "delete to end", "Delete to the end", "", false, ["ctrl+k"];
     SaveFilter => Global, "save-filter", "save filter", "Save the filter under a label (★)", "favorite bookmark star", true, ["ctrl+s"];
     SavedFilters => Global, "saved-filters", "saved filters", "Apply a saved filter (or save, or delete)", "favorites bookmarks stars", true, ["alt+f"];
+    SavedFilterEdit => SavedFilters, "edit", "edit", "Edit the saved filter (label, filter, description)", "", false, ["e"];
+    SavedFilterNew => SavedFilters, "new", "new", "A new saved filter (from the current filter)", "", false, ["n"];
+    SavedFilterDelete => SavedFilters, "delete", "delete", "Delete the saved filter (press twice)", "", false, ["d"];
+    EditorNextField => FilterEditor, "next-field", "next field", "The next field", "", false, ["tab"];
+    EditorPreviousField => FilterEditor, "previous-field", "previous field", "The previous field", "", false, ["shift+tab"];
+    EditorDelete => FilterEditor, "delete", "delete", "Delete this saved filter", "", false, ["alt+d"];
     FilterComplete => Filter, "complete", "complete", "Complete with the highlighted suggestion (or the first)", "", false, ["tab"];
     FilterNextSuggestion => Filter, "next-suggestion", "choose", "Highlight the next suggestion (without any, leave the filter)", "", false, ["down", "ctrl+n"];
     FilterPreviousSuggestion => Filter, "previous-suggestion", "choose", "Highlight the previous suggestion", "", false, ["up", "ctrl+p", "shift+tab"];

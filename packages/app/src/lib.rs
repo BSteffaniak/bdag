@@ -26,6 +26,7 @@ mod compare;
 pub mod context;
 pub mod deeplink;
 mod dispatch;
+mod favorites_ui;
 mod field;
 mod filter_help;
 mod graph_input;

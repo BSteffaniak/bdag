@@ -217,6 +217,52 @@ fn expand(
     out
 }
 
+/// `text` with every `@old` reference (outside quotes) pointing at `new`.
+#[must_use]
+pub fn rename_references(text: &str, old: &str, new: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut quoted = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let starts_word = i == 0
+            || chars[i - 1].is_whitespace()
+            || matches!(chars[i - 1], '(' | '+' | '*' | '-' | '!');
+        if c == '"' {
+            quoted = !quoted;
+        }
+        if c != '@' || quoted || !starts_word {
+            out.push(c);
+            i += 1;
+            continue;
+        }
+        let (label, next) = if chars.get(i + 1) == Some(&'"') {
+            let end = chars[i + 2..]
+                .iter()
+                .position(|c| *c == '"')
+                .map_or(chars.len(), |p| i + 2 + p);
+            (
+                chars[i + 2..end].iter().collect::<String>(),
+                (end + 1).min(chars.len()),
+            )
+        } else {
+            let end = chars[i + 1..]
+                .iter()
+                .position(|c| !bare(*c))
+                .map_or(chars.len(), |p| i + 1 + p);
+            (chars[i + 1..end].iter().collect::<String>(), end)
+        };
+        if label == old {
+            out.push_str(&reference(new));
+        } else {
+            out.extend(&chars[i..next]);
+        }
+        i = next.max(i + 1);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,6 +310,18 @@ mod tests {
             expand_references(r#"owner:me@example.com key:"a@b" @"#, &saved, true);
         assert_eq!(out, r#"owner:me@example.com key:"a@b" @"#);
         assert_eq!(problems, Vec::<String>::new());
+    }
+
+    #[test]
+    fn renaming_rewrites_references_only() {
+        assert_eq!(
+            rename_references(
+                r#"@old kind:x or +@old+ @older key:"@old""#,
+                "old",
+                "new one"
+            ),
+            r#"@"new one" kind:x or +@"new one"+ @older key:"@old""#
+        );
     }
 
     #[test]

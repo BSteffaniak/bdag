@@ -57,6 +57,10 @@ impl App {
             }
             Some(Modal::Help { .. } | Modal::Text { .. }) => scopes.push(Scope::Pager),
             Some(Modal::Prompt { .. }) => scopes.push(Scope::Input),
+            Some(Modal::Favorites(_)) => {
+                scopes.extend([Scope::SavedFilters, Scope::ListMenu, Scope::Menu]);
+            }
+            Some(Modal::FilterEditor(_)) => scopes.extend([Scope::FilterEditor, Scope::Input]),
             Some(Modal::Launch(launch)) if launch.typing() => {
                 scopes.extend([Scope::Input, Scope::Launch]);
             }
@@ -95,7 +99,7 @@ impl App {
     /// Whether a text box has the keyboard (printable keys type into it).
     fn typing(&self) -> bool {
         match &self.modal {
-            Some(Modal::Palette { .. } | Modal::Prompt { .. }) => true,
+            Some(Modal::Palette { .. } | Modal::Prompt { .. } | Modal::FilterEditor(_)) => true,
             Some(Modal::Launch(launch)) => launch.typing(),
             Some(Modal::Confirm(confirm)) => confirm.typed.is_some(),
             Some(_) => false,
@@ -484,6 +488,12 @@ impl App {
             }
             Action::InputSubmit => self.submit_field(action),
             Action::SaveFilter => self.prompt_save_filter(),
+            Action::SavedFilterEdit | Action::SavedFilterNew | Action::SavedFilterDelete => {
+                self.panel_action(action)
+            }
+            Action::EditorNextField => self.editor_step(1),
+            Action::EditorPreviousField => self.editor_step(-1),
+            Action::EditorDelete => self.editor_delete(),
             Action::SavedFilters => {
                 self.stop_editing();
                 self.open_saved_filters()
@@ -581,6 +591,7 @@ impl App {
             Some(Modal::Prompt { .. }) if action == Action::InputSubmit => self.submit_prompt(),
             Some(Modal::Launch(_)) if action == Action::InputSubmit => self.launch_submit_field(),
             Some(Modal::Confirm(_)) if action == Action::InputSubmit => self.confirm_action(),
+            Some(Modal::FilterEditor(_)) if action == Action::InputSubmit => self.editor_save(),
             Some(_) => Update::none(),
             None => {
                 self.remember_filter();
@@ -600,6 +611,7 @@ impl App {
             }
             Some(Modal::Launch(_)) => self.launch_cancel_field(),
             Some(Modal::Confirm(_)) => self.cancel_action(),
+            Some(Modal::FilterEditor(_)) => self.editor_cancel(),
             Some(_) => Update::none(),
             None => {
                 if let Some(field) = self.active_field() {
@@ -1013,6 +1025,9 @@ impl App {
             Action::MenuPageDown => Some(10),
             _ => None,
         };
+        if matches!(self.modal, Some(Modal::Favorites(_))) {
+            return self.panel_menu(action, step);
+        }
         if matches!(self.modal, Some(Modal::Appearance(_))) {
             return match (action, step) {
                 (_, Some(delta)) => self.appearance_menu_step(delta),

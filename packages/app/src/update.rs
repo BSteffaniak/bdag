@@ -779,6 +779,7 @@ impl App {
             Some(Modal::Launch(launch)) => return launch.field(),
             Some(Modal::Confirm(confirm)) => return confirm.typed.as_mut(),
             Some(Modal::Prompt { field, .. }) => return Some(field),
+            Some(Modal::FilterEditor(editor)) => return Some(editor.field()),
             Some(_) => return None,
             None => {}
         }
@@ -807,6 +808,11 @@ impl App {
         }
         if let Some(Modal::Launch(launch)) = self.modal.as_mut() {
             launch.error = None;
+            return Update::redraw();
+        }
+        if let Some(Modal::FilterEditor(editor)) = self.modal.as_mut() {
+            editor.error = None;
+            self.refresh_editor_preview();
             return Update::redraw();
         }
         let update = self.after_screen_filter_change();
