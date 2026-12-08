@@ -236,8 +236,16 @@ impl App {
                 Update::redraw()
             }
             Msg::Locations(result) => {
+                let deployed = self.deployed_locations(&result);
                 self.locations.finish(result);
-                Update::redraw()
+                if deployed.is_empty() || self.graph.loading {
+                    return Update::redraw();
+                }
+                self.toast(
+                    Tone::Info,
+                    format!("{} changed: reloading the assets", deployed.join(", ")),
+                );
+                self.reload_graph().merge(Update::redraw())
             }
             Msg::GraphLayout(visible, layout) => self.graph_layout_done(visible, layout),
             Msg::RunLiveEnded(run_id) => {
@@ -520,6 +528,42 @@ impl App {
     }
 
     /// Advance animations and periodic refreshes.
+    /// Code locations whose code changed since the last poll (a new version
+    /// key or load time, or a location added or removed), when the asset
+    /// graph was already loaded from the old ones.
+    fn deployed_locations(
+        &self,
+        result: &Result<Vec<bdag_client::models::LocationStatus>, String>,
+    ) -> Vec<String> {
+        let (Some(old), Ok(new)) = (&self.locations.data, result) else {
+            return Vec::new();
+        };
+        if self.graph.data.is_none() {
+            return Vec::new();
+        }
+        let version =
+            |l: &bdag_client::models::LocationStatus| (l.version_key.clone(), l.updated.to_bits());
+        let before: std::collections::BTreeMap<&str, _> =
+            old.iter().map(|l| (l.name.as_str(), version(l))).collect();
+        let after: std::collections::BTreeMap<&str, _> = new
+            .iter()
+            .filter(|l| !l.loading)
+            .map(|l| (l.name.as_str(), version(l)))
+            .collect();
+        let mut changed: Vec<String> = after
+            .iter()
+            .filter(|(name, v)| before.get(*name) != Some(*v))
+            .map(|(name, _)| (*name).to_owned())
+            .collect();
+        changed.extend(
+            before
+                .keys()
+                .filter(|name| !new.iter().any(|l| l.name == **name))
+                .map(|name| (*name).to_owned()),
+        );
+        changed
+    }
+
     pub fn on_tick(&mut self) -> Update<Msg> {
         self.tick += 1;
         self.since_refresh += 1;
@@ -574,7 +618,11 @@ impl App {
         if self.since_refresh >= self.config.ui.refresh_secs.max(5) * TICKS_PER_SEC {
             self.since_refresh = 0;
             if self.modal.is_none() {
-                update = update.merge(self.reload_current());
+                // Code locations too: a changed version (a deploy) reloads
+                // the asset graph (see `Msg::Locations`).
+                update = update
+                    .merge(self.reload_current())
+                    .merge(self.reload_locations());
                 if self.tab != Screen::Runs {
                     // The header's active-run count stays fresh everywhere.
                     update = update.merge(self.reload_runs());

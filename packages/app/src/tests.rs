@@ -3912,3 +3912,35 @@ fn launches_span_code_locations_and_partition_schemes_under_one_confirmation() {
         other => panic!("expected a confirmation, got {other:?}"),
     }
 }
+
+#[test]
+fn deploys_and_refresh_reload_the_asset_graph() {
+    let location = |version: &str| bdag_client::models::LocationStatus {
+        name: "analytics".to_owned(),
+        loading: false,
+        error: None,
+        updated: 1.0e9,
+        version_key: version.to_owned(),
+        repositories: vec!["__repository__".to_owned()],
+        libraries: Vec::new(),
+    };
+    let mut app = app_with_data("staging");
+    let _ = app.on_message(Msg::Locations(Ok(vec![location("v1")])));
+    assert!(!app.graph.loading, "the first poll is not a deploy");
+    let _ = app.on_message(Msg::Locations(Ok(vec![location("v1")])));
+    assert!(!app.graph.loading, "nothing changed");
+    let _ = app.on_message(Msg::Locations(Ok(vec![location("v2")])));
+    assert!(app.graph.loading, "a new code version reloads the assets");
+    assert!(
+        app.toasts
+            .iter()
+            .any(|t| t.text.contains("analytics changed")),
+        "{:?}",
+        app.toasts
+    );
+    // `r` on the Assets screen reloads the graph too.
+    let mut app = app_with_data("staging");
+    assert!(!app.graph.loading);
+    let _ = app.on_event(&ch('r'));
+    assert!(app.graph.loading);
+}

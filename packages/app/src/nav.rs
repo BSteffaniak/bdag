@@ -87,7 +87,8 @@ impl App {
     pub fn reload_current(&mut self) -> Update<Msg> {
         match self.tab {
             Screen::Assets => {
-                // Statuses refresh as they age (LATEST_TTL), not all at once.
+                // Statuses refresh as they age (LATEST_TTL), not all at once;
+                // new or removed assets come with the graph.
                 let mut update = self.request_latest_window();
                 if let Some(key) = self.assets.detail_key.clone() {
                     update = update.merge(self.load_asset_detail(key));

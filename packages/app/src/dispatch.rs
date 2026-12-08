@@ -267,9 +267,14 @@ impl App {
             Action::Appearance => self.open_appearance(),
             Action::Refresh => {
                 self.toast(Tone::Info, "Refreshing…");
-                // An explicit refresh fetches every status again.
+                // An explicit refresh fetches every status again, and on the
+                // Assets screen the asset graph too (new or removed assets).
                 self.latest_requested.clear();
-                self.reload_current()
+                let mut update = self.reload_current().merge(self.reload_locations());
+                if self.tab == Screen::Assets {
+                    update = update.merge(self.reload_graph());
+                }
+                update
             }
             Action::HistoryBack => self.go_back(),
             Action::HistoryForward => self.go_forward(),
