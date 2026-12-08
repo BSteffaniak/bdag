@@ -390,3 +390,51 @@ fn materializations_split_by_location_and_job() {
     let orphan = node("e/x", "one", &["my_job"]);
     assert!(crate::asset_job_groups(&[orphan]).is_err());
 }
+
+#[tokio::test]
+async fn reads_retry_gateway_hiccups_and_writes_never_do() {
+    let canned = Canned::new();
+    let gateway = || ClientError::Http {
+        status: 504,
+        body: "gateway timeout: Dagster took too long to answer".to_owned(),
+    };
+    // Two 504s, then an answer: the read succeeds.
+    canned.set("Version", Err(gateway()));
+    let client = Client::new(Arc::new(canned.clone()));
+    let pending = tokio::spawn({
+        let client = client.clone();
+        async move { client.version().await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+    canned.set("Version", Ok(json!({"version": "1.9.0"})));
+    assert_eq!(pending.await.unwrap().unwrap(), "1.9.0");
+    // A write fails at once, sent once.
+    canned.set("LaunchRun", Err(gateway()));
+    let before = canned.requests().len();
+    let err = client
+        .raw(
+            "mutation LaunchRun { launchRun(executionParams: {}) { __typename } }",
+            json!({}),
+        )
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("gateway timeout"), "{err}");
+    assert_eq!(canned.requests().len(), before + 1, "no retry for writes");
+}
+
+#[test]
+fn http_errors_read_well() {
+    let html = "<html>\r\n<head><title>504 Gateway Time-out</title></head>\r\n<body>…";
+    assert_eq!(
+        crate::http_body_summary(504, html),
+        "gateway timeout: Dagster took too long to answer"
+    );
+    assert_eq!(
+        crate::http_body_summary(418, "<html><title>I'm a teapot</title></html>"),
+        "I'm a teapot"
+    );
+    assert_eq!(
+        crate::http_body_summary(500, "  boom\n  again "),
+        "boom again"
+    );
+}

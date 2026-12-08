@@ -164,7 +164,7 @@ impl Transport for HttpTransport {
                 }
                 return Err(ClientError::Http {
                     status,
-                    body: text.chars().take(300).collect(),
+                    body: http_body_summary(status, &text),
                 });
             }
             let value: Value = serde_json::from_slice(&bytes)
@@ -180,6 +180,49 @@ impl Transport for HttpTransport {
         })
     }
 }
+
+/// A readable line for a failed HTTP response: proxies answer with an HTML
+/// page, which says less than the status does.
+fn http_body_summary(status: u16, text: &str) -> String {
+    let trimmed = text.trim();
+    let html = trimmed.starts_with('<');
+    let known = match status {
+        502 => Some("bad gateway: Dagster's webserver did not answer the proxy"),
+        503 => Some("service unavailable: Dagster's webserver is restarting or overloaded"),
+        504 => Some("gateway timeout: Dagster took too long to answer"),
+        _ => None,
+    };
+    if let Some(known) = known
+        && (html || trimmed.is_empty())
+    {
+        return known.to_owned();
+    }
+    if html {
+        // The page's title, else its text without tags.
+        let title = trimmed
+            .split_once("<title>")
+            .and_then(|(_, rest)| rest.split_once("</title>"))
+            .map(|(t, _)| t.trim().to_owned());
+        if let Some(title) = title.filter(|t| !t.is_empty()) {
+            return title;
+        }
+    }
+    let flat: String = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
+    flat.chars().take(200).collect()
+}
+
+/// Whether a failed request may succeed if sent again: a proxy or webserver
+/// hiccup, or a timeout.
+const fn transient(error: &ClientError) -> bool {
+    match error {
+        ClientError::Http { status, .. } => matches!(*status, 502..=504),
+        ClientError::Network(_) => true,
+        _ => false,
+    }
+}
+
+/// Pauses before retrying a read that failed transiently.
+const READ_RETRIES: [u64; 2] = [500, 1500];
 
 fn network_error(e: &switchy_http::native::Error) -> ClientError {
     use switchy_http::native::Error;
@@ -508,7 +551,29 @@ impl Client {
 
     /// Run a document, recording whether the server answered.
     async fn send(&self, document: String, variables: Value) -> Result<Value, ClientError> {
-        let result = self.transport.execute(document, variables).await;
+        // Reads are retried after transient failures; writes never are (a
+        // retried launch could run twice).
+        let read = !document
+            .lines()
+            .any(|line| line.trim_start().starts_with("mutation"));
+        let mut result = self
+            .transport
+            .execute(document.clone(), variables.clone())
+            .await;
+        if read {
+            for pause in READ_RETRIES {
+                match &result {
+                    Err(e) if transient(e) => {
+                        tokio::time::sleep(std::time::Duration::from_millis(pause)).await;
+                        result = self
+                            .transport
+                            .execute(document.clone(), variables.clone())
+                            .await;
+                    }
+                    _ => break,
+                }
+            }
+        }
         let mut health = self
             .health
             .lock()

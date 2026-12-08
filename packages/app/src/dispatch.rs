@@ -455,6 +455,7 @@ impl App {
             | Action::LaunchType
             | Action::LaunchAddKey
             | Action::LaunchPreview
+            | Action::LaunchRetry
             | Action::LaunchGo
             | Action::LaunchClose => self.launch_action(action),
             Action::MenuEffort => self.picker_effort(),

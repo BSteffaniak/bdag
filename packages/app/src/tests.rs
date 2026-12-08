@@ -4180,3 +4180,31 @@ fn a_smaller_asset_graph_keeps_the_selection_and_draws() {
         "{frame}"
     );
 }
+
+#[test]
+fn a_failed_partition_load_says_why_and_offers_a_retry() {
+    let mut app = app_with_data("staging");
+    let _ = app.go(Target::Asset {
+        key: "silver/eu/orders/orders_daily".to_owned(),
+    });
+    let _ = app.on_event(&ch('m'));
+    let request = app.launch_requests;
+    let _ = app.partition_spaces_loaded(
+        request,
+        Err("HTTP 504: gateway timeout: Dagster took too long to answer".to_owned()),
+    );
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("gateway timeout"), "{frame}");
+    assert!(frame.contains("retry (r)"), "{frame}");
+    let retry = app
+        .regions
+        .borrow()
+        .launch
+        .iter()
+        .find(|(h, _)| *h == crate::launch::Hit::Retry)
+        .map(|(_, r)| *r)
+        .expect("a retry button");
+    // The button retries in place (tests have no client to load with).
+    let _ = app.on_event(&click_at(retry.x + 1, retry.y));
+    assert!(matches!(app.modal, Some(Modal::Launch(_))));
+}

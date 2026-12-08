@@ -140,14 +140,28 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
     } else {
         theme.muted().bg(overlay)
     };
+    // After a failed load: the error, and a way to try again.
+    let retry = matches!(launch.plan, Some(Err(_))).then(|| {
+        app.keymap
+            .key(Action::LaunchRetry)
+            .map_or_else(|| " retry ".to_owned(), |k| format!(" retry ({k}) "))
+    });
+    let retry_w = retry.as_deref().map_or(0, |r| ui::width_of(r) + 1);
+    let room = inner.width.saturating_sub(vw + 2 + retry_w);
     ui::put_str(
         cx,
         inner.x,
         y,
-        inner.width.saturating_sub(vw + 2),
-        &ui::ellipsize(&scheme, usize::from(inner.width.saturating_sub(vw + 2))),
+        room,
+        &ui::ellipsize(&scheme, usize::from(room)),
         scheme_style,
     );
+    if let Some(retry) = &retry {
+        let rx = inner.x + room.min(ui::width_of(&scheme)) + 1;
+        let rw = ui::width_of(retry);
+        ui::put_str(cx, rx, y, rw, retry, theme.key());
+        hit(app, cx, Hit::Retry, Rect::new(rx, y, rw, 1));
+    }
     ui::put_str(
         cx,
         inner.right() - vw,

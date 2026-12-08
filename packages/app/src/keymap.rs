@@ -428,6 +428,7 @@ actions! {
     LaunchFailedOrMissing => Launch, "failed-or-missing", "failed+missing", "Failed and missing partitions", "", false, ["b"];
     LaunchType => Launch, "type", "type", "Type partitions (a..b, last 7, a prefix)", "", false, ["/"];
     LaunchAddKey => Launch, "add", "add partition", "Add a dynamic partition", "", false, ["+"];
+    LaunchRetry => Launch, "retry", "retry", "Load the partitions again (after an error)", "", false, ["r"];
     LaunchPreview => Launch, "preview", "preview", "Show what each asset gets", "", false, ["p"];
     LaunchGo => Launch, "launch", "launch", "Launch", "", false, ["enter"];
     LaunchClose => Launch, "cancel", "cancel", "Close the dialog", "", false, ["escape"];

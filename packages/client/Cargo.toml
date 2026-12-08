@@ -22,7 +22,7 @@ serde                    = { workspace = true }
 serde_json               = { workspace = true }
 switchy_http             = { workspace = true, features = ["json", "native", "net-tokio"] }
 thiserror                = { workspace = true }
-tokio                    = { workspace = true, features = ["rt", "sync"] }
+tokio                    = { workspace = true, features = ["rt", "sync", "time"] }
 tokio-tungstenite        = { workspace = true }
 
 [dev-dependencies]

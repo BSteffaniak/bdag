@@ -80,6 +80,8 @@ pub enum Hit {
     Button(Button),
     /// "Add a partition" (dynamic).
     AddKey,
+    /// Load the partitions again after an error.
+    Retry,
 }
 
 /// What the loaded partition data means for this selection.
@@ -981,6 +983,7 @@ impl App {
         };
         self.launch_requests += 1;
         launch.request = self.launch_requests;
+        launch.plan = None;
         let keys: Vec<AssetKey> = launch.assets.iter().map(|k| AssetKey::parse(k)).collect();
         Update::redraw().with_command(crate::tasks::partition_spaces(
             &client,
@@ -1011,6 +1014,11 @@ impl App {
             Action::LaunchClose => return self.close_launch(),
             Action::LaunchGo => return self.launch_submit(),
             Action::LaunchPreview => launch.preview = !launch.preview,
+            Action::LaunchRetry => {
+                if matches!(launch.plan, Some(Err(_))) {
+                    return self.reload_launch();
+                }
+            }
             Action::LaunchAll => launch.use_preset(Preset::All),
             Action::LaunchFailed => launch.use_preset(Preset::Failed),
             Action::LaunchMissing => launch.use_preset(Preset::Missing),
@@ -1187,6 +1195,7 @@ impl App {
                 launch.choice.clear();
                 launch.focus = Section::Choice;
             }
+            Hit::Retry => return self.reload_launch(),
             Hit::Button(Button::Preview) => launch.preview = !launch.preview,
             Hit::Button(Button::Cancel) => return self.close_launch(),
             Hit::Button(Button::Launch) => return self.launch_submit(),
