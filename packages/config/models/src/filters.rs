@@ -1,0 +1,278 @@
+//! Saved filters: a label for an asset selection or a runs filter, and
+//! `@label` references that expand to it inside another filter.
+//!
+//! Declared filters come from configuration (`filters.toml`, or
+//! `[filters.assets.<label>]` / `[filters.runs.<label>]` in any config
+//! file); bdag keeps the ones saved from the app in its state file. Both
+//! answer to `@label`.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+/// Which filter a saved filter is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FilterScreen {
+    /// The asset selection.
+    Assets,
+    /// The runs filter.
+    Runs,
+}
+
+impl FilterScreen {
+    /// `assets` / `runs`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Assets => "assets",
+            Self::Runs => "runs",
+        }
+    }
+}
+
+/// Saved filters declared in configuration, by label.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DeclaredFilters {
+    /// Asset selections.
+    pub assets: BTreeMap<String, SavedFilter>,
+    /// Runs filters.
+    pub runs: BTreeMap<String, SavedFilter>,
+}
+
+impl DeclaredFilters {
+    /// The filters for `screen`.
+    #[must_use]
+    pub const fn of(&self, screen: FilterScreen) -> &BTreeMap<String, SavedFilter> {
+        match screen {
+            FilterScreen::Assets => &self.assets,
+            FilterScreen::Runs => &self.runs,
+        }
+    }
+
+    /// Every label that is not valid, with why.
+    #[must_use]
+    pub fn invalid_labels(&self) -> Vec<String> {
+        self.assets
+            .keys()
+            .chain(self.runs.keys())
+            .filter_map(|label| check_label(label).err().map(|e| format!("`{label}`: {e}")))
+            .collect()
+    }
+}
+
+/// One saved filter.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SavedFilter {
+    /// The filter text.
+    pub filter: String,
+    /// What it is for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Only in these environments (empty: all).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub envs: Vec<String>,
+}
+
+impl SavedFilter {
+    /// Whether it applies in `env`.
+    #[must_use]
+    pub fn applies_to(&self, env: &str) -> bool {
+        self.envs.is_empty() || self.envs.iter().any(|e| e == env)
+    }
+}
+
+/// Longest label.
+pub const MAX_LABEL: usize = 60;
+
+/// Check a label: not empty, no quotes, no surrounding space, at most
+/// [`MAX_LABEL`] characters.
+///
+/// # Errors
+///
+/// Why the label cannot be used.
+pub fn check_label(label: &str) -> Result<(), String> {
+    if label.trim().is_empty() {
+        return Err("a label can't be empty".to_owned());
+    }
+    if label.trim() != label {
+        return Err("a label can't start or end with a space".to_owned());
+    }
+    if label.contains('"') || label.chars().any(char::is_control) {
+        return Err("a label can't contain quotes".to_owned());
+    }
+    if label.chars().count() > MAX_LABEL {
+        return Err(format!("a label can have at most {MAX_LABEL} characters"));
+    }
+    Ok(())
+}
+
+/// How a label is referred to: `@label`, or `@"label"` when it has
+/// characters a bare reference stops at.
+#[must_use]
+pub fn reference(label: &str) -> String {
+    if !label.is_empty() && label.chars().all(bare) {
+        format!("@{label}")
+    } else {
+        format!("@\"{label}\"")
+    }
+}
+
+/// Characters a bare `@label` may contain.
+const fn bare(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/')
+}
+
+/// Expand every `@label` (outside quotes) in `text`, recursively.
+///
+/// `lookup` says what a label is. With `group`, each expansion is parenthesized (asset
+/// selections); without, it is spliced in (runs filters, whose terms all
+/// intersect anyway). Unknown labels and labels that refer to themselves
+/// are reported and expand to nothing (`()` in a group, which selects
+/// nothing).
+///
+/// Returns the expanded text and the problems.
+#[must_use]
+pub fn expand_references(
+    text: &str,
+    lookup: &dyn Fn(&str) -> Option<String>,
+    group: bool,
+) -> (String, Vec<String>) {
+    let mut problems = Vec::new();
+    let mut stack = Vec::new();
+    let out = expand(text, lookup, group, &mut stack, &mut problems);
+    (out, problems)
+}
+
+fn expand(
+    text: &str,
+    lookup: &dyn Fn(&str) -> Option<String>,
+    group: bool,
+    stack: &mut Vec<String>,
+    problems: &mut Vec<String>,
+) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut quoted = false;
+    let mut i = 0;
+    let nothing = if group { "()" } else { "" };
+    while i < chars.len() {
+        let c = chars[i];
+        let starts_word = i == 0
+            || chars[i - 1].is_whitespace()
+            || matches!(chars[i - 1], '(' | '+' | '*' | '-' | '!');
+        if c == '"' {
+            quoted = !quoted;
+        }
+        if c != '@' || quoted || !starts_word {
+            out.push(c);
+            i += 1;
+            continue;
+        }
+        // The label: quoted, or bare characters.
+        let (label, next) = if chars.get(i + 1) == Some(&'"') {
+            let end = chars[i + 2..]
+                .iter()
+                .position(|c| *c == '"')
+                .map_or(chars.len(), |p| i + 2 + p);
+            (
+                chars[i + 2..end].iter().collect::<String>(),
+                (end + 1).min(chars.len()),
+            )
+        } else {
+            let end = chars[i + 1..]
+                .iter()
+                .position(|c| !bare(*c))
+                .map_or(chars.len(), |p| i + 1 + p);
+            (chars[i + 1..end].iter().collect::<String>(), end)
+        };
+        i = next;
+        if label.is_empty() {
+            out.push('@');
+            continue;
+        }
+        if stack.contains(&label) {
+            problems.push(format!("`{}` refers to itself", reference(&label)));
+            out.push_str(nothing);
+            continue;
+        }
+        if let Some(filter) = lookup(&label) {
+            stack.push(label);
+            let inner = expand(&filter, lookup, group, stack, problems);
+            stack.pop();
+            if group {
+                out.push('(');
+                out.push_str(inner.trim());
+                out.push(')');
+            } else {
+                out.push_str(inner.trim());
+            }
+        } else {
+            problems.push(format!("no saved filter `{}`", reference(&label)));
+            out.push_str(nothing);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn saved(label: &str) -> Option<String> {
+        match label {
+            "stale" => Some("materialized:>20h".to_owned()),
+            "silver" => Some(r#"key:"silver/*""#.to_owned()),
+            "stale silver" => Some("@stale @silver".to_owned()),
+            "loop" => Some("@loop group:x".to_owned()),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn references_expand_in_groups_and_nest() {
+        let (out, problems) = expand_references("@stale kind:dbt", &saved, true);
+        assert_eq!(out, "(materialized:>20h) kind:dbt");
+        assert_eq!(problems, Vec::<String>::new());
+        let (out, _) = expand_references(r#"+@"stale silver"+ or not @silver"#, &saved, true);
+        assert_eq!(
+            out,
+            r#"+((materialized:>20h) (key:"silver/*"))+ or not (key:"silver/*")"#
+        );
+    }
+
+    #[test]
+    fn runs_filters_splice() {
+        let (out, _) = expand_references("failure @stale", &saved, false);
+        assert_eq!(out, "failure materialized:>20h");
+    }
+
+    #[test]
+    fn unknown_and_cyclic_references_are_reported() {
+        let (out, problems) = expand_references("@nope group:a", &saved, true);
+        assert_eq!(out, "() group:a");
+        assert_eq!(problems, ["no saved filter `@nope`"]);
+        let (_, problems) = expand_references("@loop", &saved, true);
+        assert_eq!(problems, ["`@loop` refers to itself"]);
+    }
+
+    #[test]
+    fn at_signs_elsewhere_stay() {
+        let (out, problems) =
+            expand_references(r#"owner:me@example.com key:"a@b" @"#, &saved, true);
+        assert_eq!(out, r#"owner:me@example.com key:"a@b" @"#);
+        assert_eq!(problems, Vec::<String>::new());
+    }
+
+    #[test]
+    fn labels_and_references() {
+        assert!(check_label("stale silver").is_ok());
+        assert!(check_label(" x").is_err());
+        assert!(check_label("a\"b").is_err());
+        assert!(check_label("").is_err());
+        assert_eq!(reference("stale-silver"), "@stale-silver");
+        assert_eq!(reference("stale silver"), "@\"stale silver\"");
+    }
+}

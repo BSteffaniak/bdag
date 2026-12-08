@@ -17,6 +17,11 @@
 //!    ignored with a warning, so a checked-out repo can't redirect bdag.
 //! 5. Explicit files (`--config`, repeatable), in order.
 //!
+//! `filters.toml` next to the user file declares saved filters
+//! (`[assets.<label>]`, `[runs.<label>]`); it is read as the `[filters]`
+//! table of a layer right after `config.d/`. Filters may also be declared
+//! under `[filters]` in any config file, the project file included.
+//!
 //! Tables merge recursively and scalars and arrays replace, so
 //! `[env.local] read_only = true` in any later layer keeps the built-in local
 //! URL.
@@ -42,7 +47,10 @@ pub const FRAGMENTS_DIR: &str = "config.d";
 pub const PROJECT_FILE: &str = "bdag.toml";
 
 /// Top-level keys a project file may set.
-pub const PROJECT_KEYS: [&str; 4] = ["default_env", "theme", "ui", "source"];
+pub const PROJECT_KEYS: [&str; 5] = ["default_env", "theme", "ui", "source", "filters"];
+
+/// Declared saved filters, next to the user config file.
+pub const FILTERS_FILE: &str = "filters.toml";
 
 /// Errors loading configuration.
 #[derive(Debug, thiserror::Error)]
@@ -188,6 +196,8 @@ pub struct LoadOptions {
     pub user: Option<PathBuf>,
     /// The fragments directory (`None` skips it).
     pub fragments: Option<PathBuf>,
+    /// Declared saved filters (`None` skips it).
+    pub filters: Option<PathBuf>,
     /// The project file (`None` skips it).
     pub project: Option<PathBuf>,
     /// Explicit files, applied last in order; each must exist.
@@ -204,9 +214,11 @@ impl LoadOptions {
     pub fn standard(explicit: Vec<PathBuf>) -> Result<Self, ConfigError> {
         let user = user_config_path()?;
         let fragments = user.parent().map(|dir| dir.join(FRAGMENTS_DIR));
+        let filters = user.parent().map(|dir| dir.join(FILTERS_FILE));
         Ok(Self {
             user: Some(user),
             fragments,
+            filters,
             project: std::env::current_dir().ok().map(|d| d.join(PROJECT_FILE)),
             explicit,
         })
@@ -232,6 +244,7 @@ pub fn load_from(user: Option<&Path>, project: Option<&Path>) -> Result<Loaded, 
     load_with(&LoadOptions {
         user: user.map(Path::to_owned),
         fragments: None,
+        filters: None,
         project: project.map(Path::to_owned),
         explicit: Vec::new(),
     })
@@ -243,6 +256,7 @@ pub fn load_from(user: Option<&Path>, project: Option<&Path>) -> Result<Loaded, 
 ///
 /// * [`ConfigError`] if a file cannot be read or parsed, an explicit file
 ///   is missing, or the merged result is invalid
+#[allow(clippy::too_many_lines)] // every layer, in order, in one place
 pub fn load_with(options: &LoadOptions) -> Result<Loaded, ConfigError> {
     let defaults =
         toml::to_string(&Config::default()).map_err(|e| ConfigError::Invalid(e.to_string()))?;
@@ -272,6 +286,13 @@ pub fn load_with(options: &LoadOptions) -> Result<Loaded, ConfigError> {
                 requirement: Requirement::Optional,
             },
         );
+    }
+    let mut extra_sources = Vec::new();
+    if let Some(path) = &options.filters
+        && let Some(text) = filters_layer(path)?
+    {
+        builder = builder.layer(path.display().to_string(), Layer::Text(text));
+        extra_sources.push(path.clone());
     }
     if let Some(project) = &options.project
         && let Some(text) = restricted_project(project, options.user.as_deref(), &mut warnings)?
@@ -336,11 +357,25 @@ pub fn load_with(options: &LoadOptions) -> Result<Loaded, ConfigError> {
             detail: describe(&failure.detail),
         })?;
     validate(&config)?;
+    let mut sources: Vec<PathBuf> = sources.iter().filter_map(|s| s.path.clone()).collect();
+    sources.extend(extra_sources);
     Ok(Loaded {
         config,
-        sources: sources.iter().filter_map(|s| s.path.clone()).collect(),
+        sources,
         warnings,
     })
+}
+
+/// `filters.toml` as a layer: its tables become the `[filters]` table.
+fn filters_layer(path: &Path) -> Result<Option<String>, ConfigError> {
+    let Some(table) = read_table(path)? else {
+        return Ok(None);
+    };
+    let mut wrapped = Table::new();
+    wrapped.insert("filters".to_owned(), toml::Value::Table(table));
+    toml::to_string(&wrapped)
+        .map(Some)
+        .map_err(|e| ConfigError::Invalid(e.to_string()))
 }
 
 /// The project file's text with keys outside [`PROJECT_KEYS`] removed.
@@ -440,6 +475,9 @@ fn validate(config: &Config) -> Result<(), ConfigError> {
                 "env.{name}.url must start with http:// or https:// (got `{url}`)"
             )));
         }
+    }
+    if let Some(problem) = config.filters.invalid_labels().first() {
+        return Err(ConfigError::Invalid(format!("saved filter {problem}")));
     }
     if let Some(default) = &config.default_env
         && !config.env.contains_key(default)
@@ -595,6 +633,7 @@ mod tests {
         let loaded = load_with(&LoadOptions {
             user: Some(user),
             fragments: Some(fragments),
+            filters: None,
             project: None,
             explicit: vec![explicit],
         })
@@ -627,6 +666,49 @@ mod tests {
         })
         .unwrap_err();
         assert!(matches!(err, ConfigError::Read { .. }));
+    }
+
+    #[test]
+    fn filters_come_from_filters_toml_and_any_layer() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("config.toml");
+        std::fs::write(&user, "[filters.runs.mine]\nfilter = \"failure\"\n").unwrap();
+        let filters = dir.path().join("filters.toml");
+        std::fs::write(
+            &filters,
+            "[assets.stale]\nfilter = \"materialized:>20h\"\ndescription = \"behind\"\n",
+        )
+        .unwrap();
+        let project = dir.path().join("bdag.toml");
+        std::fs::write(
+            &project,
+            "[filters.assets.team]\nfilter = \"owner:team\"\nenvs = [\"prod\"]\n",
+        )
+        .unwrap();
+        let loaded = load_with(&LoadOptions {
+            user: Some(user),
+            fragments: None,
+            filters: Some(filters.clone()),
+            project: Some(project),
+            explicit: Vec::new(),
+        })
+        .unwrap();
+        let f = &loaded.config.filters;
+        assert_eq!(f.assets["stale"].filter, "materialized:>20h");
+        assert_eq!(f.assets["stale"].description.as_deref(), Some("behind"));
+        assert!(!f.assets["team"].applies_to("dev"));
+        assert_eq!(f.runs["mine"].filter, "failure");
+        assert!(loaded.sources.contains(&filters), "watched");
+        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    }
+
+    #[test]
+    fn bad_filter_labels_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("config.toml");
+        std::fs::write(&user, "[filters.assets.\" x\"]\nfilter = \"a\"\n").unwrap();
+        let err = load_from(Some(&user), None).unwrap_err().to_string();
+        assert!(err.contains("saved filter"), "{err}");
     }
 
     #[test]

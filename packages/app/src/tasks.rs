@@ -167,6 +167,7 @@ fn config_fingerprint(
     let mut out: Vec<_> = options
         .user
         .iter()
+        .chain(options.filters.iter())
         .chain(options.project.iter())
         .chain(options.explicit.iter())
         .map(|p| stamp(p))

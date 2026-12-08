@@ -7,6 +7,9 @@
 //! A config names one or more Dagster environments ([`EnvProfile`]) plus
 //! settings for the theme, the Dagster project source, and the assistant.
 
+pub mod filters;
+
+pub use filters::{DeclaredFilters, FilterScreen, SavedFilter};
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -32,6 +35,9 @@ pub struct Config {
     /// key bound here replaces that action's default keys. `bdag config
     /// keys` lists every scope, action and default.
     pub keys: BTreeMap<String, BTreeMap<String, String>>,
+    /// Saved filters declared here (`[filters.assets.<label>]`); bdag also
+    /// reads them from `filters.toml` next to the config file.
+    pub filters: DeclaredFilters,
 }
 
 impl Default for Config {
@@ -44,6 +50,7 @@ impl Default for Config {
             assistant: AssistantConfig::default(),
             ui: UiConfig::default(),
             keys: BTreeMap::new(),
+            filters: DeclaredFilters::default(),
         }
     }
 }
