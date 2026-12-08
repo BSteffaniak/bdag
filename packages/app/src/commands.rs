@@ -164,7 +164,31 @@ commands! {
     CancelBackfill => "backfills.cancel", Backfills, "X", "Cancel the backfill", "stop";
 
     LocationAssets => "locations.assets", Locations, "enter", "Assets of the location (or its error)", "open";
+
+    PaneMaximize => "pane.maximize", Global, "^W o", "Maximize or restore the focused pane", "zoom fullscreen window panel";
+    PaneMinimize => "pane.minimize", Global, "^W z", "Minimize or restore the focused pane", "collapse window panel";
+    PaneClose => "pane.close", Global, "^W c", "Close the focused pane", "hide window panel";
+    PaneLayout => "pane.layout", Global, "^W r", "Layout: show or hide panes", "reopen closed windows panels";
+    PaneReset => "pane.reset", Global, "^W =", "Reset the pane layout", "default sizes windows";
+    PaneWider => "pane.wider", Global, "^W >", "Widen the focused pane", "resize grow";
+    PaneNarrower => "pane.narrower", Global, "^W <", "Narrow the focused pane", "resize shrink";
+    PaneTaller => "pane.taller", Global, "^W +", "Make the focused pane taller", "resize grow";
+    PaneShorter => "pane.shorter", Global, "^W -", "Make the focused pane shorter", "resize shrink";
+    PaneLeft => "pane.left", Global, "^W h", "Focus the pane to the left", "window move";
+    PaneRight => "pane.right", Global, "^W l", "Focus the pane to the right", "window move";
     ReloadLocation => "locations.reload", Locations, "L", "Reload the code location", "redeploy refresh";
+}
+
+/// Parse a displayed key or chord (`m`, `^W o`) into the strokes key
+/// handling expects, in order.
+#[must_use]
+pub fn parse_keys(text: &str) -> Option<Vec<KeyStroke>> {
+    match text.split_once(' ') {
+        Some((first, second)) if first.starts_with('^') && !second.is_empty() => {
+            Some(vec![parse_key(first)?, parse_key(second)?])
+        }
+        _ => parse_key(text).map(|stroke| vec![stroke]),
+    }
 }
 
 /// Parse a displayed key (`m`, `V`, `^K`, `enter`, `alt+n`) into the stroke
@@ -219,7 +243,9 @@ impl Command {
             | Self::Refresh
             | Self::OpenWeb
             | Self::NextPane
-            | Self::Quit => true,
+            | Self::Quit
+            | Self::PaneLayout
+            | Self::PaneReset => true,
             Self::Assistant => !matches!(app.assistant.status, crate::assistant::Status::Off(_)),
             Self::Env => app.config.env.len() > 1,
             Self::Back => !app.back.is_empty(),
@@ -282,6 +308,24 @@ impl Command {
             Self::LocationAssets | Self::ReloadLocation => {
                 app.tab == Screen::Locations && app.selected_location().is_some()
             }
+            Self::PaneMaximize
+            | Self::PaneMinimize
+            | Self::PaneWider
+            | Self::PaneNarrower
+            | Self::PaneLeft
+            | Self::PaneRight => {
+                app.panes.frames.iter().filter(|f| f.rect.width > 0).count() > 1
+                    || app
+                        .panes
+                        .frames
+                        .iter()
+                        .any(|f| f.shape != bmux_tui_components::panel_window::PanelShape::Normal)
+            }
+            Self::PaneClose => app
+                .focused_pane()
+                .is_some_and(crate::panes::PaneId::closable),
+            // Every arrangement is side by side.
+            Self::PaneTaller | Self::PaneShorter => false,
         }
     }
 
@@ -303,7 +347,7 @@ impl Command {
 impl App {
     /// Run a command as if its key were pressed where it applies.
     pub fn run_command(&mut self, command: Command) -> Update<Msg> {
-        let Some(stroke) = parse_key(command.key()) else {
+        let Some(strokes) = parse_keys(command.key()) else {
             return Update::none();
         };
         // Screen commands act on the main panes, not a text box or sidebar.
@@ -319,7 +363,11 @@ impl App {
         if command.scope() == Scope::Graph && self.assets.view == AssetView::Graph {
             self.focus = Focus::List;
         }
-        self.dispatch_key(stroke)
+        let mut update = Update::none();
+        for stroke in strokes {
+            update = update.merge(self.dispatch_key(stroke));
+        }
+        update
     }
 }
 
@@ -332,7 +380,7 @@ mod tests {
         let mut ids = std::collections::BTreeSet::new();
         for command in Command::ALL {
             assert!(
-                parse_key(command.key()).is_some(),
+                parse_keys(command.key()).is_some(),
                 "{} has key {:?}",
                 command.id(),
                 command.key()

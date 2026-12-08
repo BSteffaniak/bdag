@@ -11,7 +11,7 @@ use bmux_tui::text::{Line, Span};
 use bmux_tui_components::uniform_list::UniformList;
 
 use super::{asset_dot, panel_bg, partition_tone, placeholder, row_bg, strong};
-use crate::state::{App, AssetTab, AssetView, Focus, LineageRow, ListKind, Scope};
+use crate::state::{App, AssetTab, Focus, LineageRow, ListKind, Scope};
 use crate::ui;
 
 /// One sidebar entry.
@@ -126,53 +126,7 @@ fn push_children(
     }
 }
 
-/// Render the assets tab.
-pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
-    if app.assets.view == AssetView::Graph {
-        app.sidebar_rows = 0;
-        if app.focus == Focus::Sidebar {
-            app.focus = Focus::List;
-        }
-        let open = app.assets.graph.detail_open;
-        let detail_w = (body.width * 2 / 5).clamp(44, 72);
-        if open && body.width >= detail_w + 40 {
-            let graph_area = Rect::new(body.x, body.y, body.width - detail_w, body.height);
-            super::graph::render(app, cx, graph_area);
-            detail(
-                app,
-                cx,
-                Rect::new(graph_area.right(), body.y, detail_w, body.height),
-            );
-        } else if open && app.focus == Focus::Detail {
-            detail(app, cx, body);
-        } else {
-            super::graph::render(app, cx, body);
-        }
-        return;
-    }
-    let rest = if body.width >= 130 {
-        let w = 30;
-        sidebar(app, cx, Rect::new(body.x, body.y, w, body.height));
-        Rect::new(body.x + w, body.y, body.width - w, body.height)
-    } else {
-        app.sidebar_rows = 0;
-        if app.focus == Focus::Sidebar {
-            app.focus = Focus::List;
-        }
-        body
-    };
-    let (list_area, detail_area) = super::dock(rest, 50);
-    match detail_area {
-        Some(detail_area) => {
-            list(app, cx, list_area);
-            detail(app, cx, detail_area);
-        }
-        None if app.focus == Focus::Detail => detail(app, cx, rest),
-        None => list(app, cx, rest),
-    }
-}
-
-fn sidebar(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+pub(super) fn sidebar(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     super::pane_region(app, Focus::Sidebar, area);
     let theme = app.theme;
     let bg = panel_bg(&theme);
@@ -230,7 +184,7 @@ fn sidebar(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     super::list_region(app, ListKind::Sidebar, inner, rows.offset(), entries.len());
 }
 
-fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+pub(super) fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     super::pane_region(app, Focus::List, area);
     let theme = app.theme;
     let bg = panel_bg(&theme);
@@ -328,7 +282,7 @@ fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     super::list_region(app, ListKind::Assets, inner, rows.offset(), visible.len());
 }
 
-fn detail(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+pub(super) fn detail(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     super::pane_region(app, Focus::Detail, area);
     let theme = app.theme;
     let bg = panel_bg(&theme);

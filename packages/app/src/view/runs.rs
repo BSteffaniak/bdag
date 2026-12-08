@@ -14,20 +14,7 @@ use super::{panel_bg, placeholder, row_bg, run_glyph, run_tone, strong};
 use crate::state::{App, Focus, ListKind, RunPage, RunPane, Stream};
 use crate::ui;
 
-/// Render the runs tab.
-pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
-    if app.runs.page.is_some() {
-        page(app, cx, body);
-        return;
-    }
-    let (list_area, detail_area) = super::dock(body, 58);
-    list(app, cx, list_area);
-    if let Some(area) = detail_area {
-        preview(app, cx, area);
-    }
-}
-
-fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+pub(super) fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     super::pane_region(app, Focus::List, area);
     let theme = app.theme;
     let bg = panel_bg(&theme);
@@ -167,7 +154,7 @@ fn summary_lines(theme: &Theme, detail: &RunDetail, width: u16) -> Vec<Line> {
     lines
 }
 
-fn preview(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+pub(super) fn preview(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     let theme = app.theme;
     let bg = panel_bg(&theme);
     let inner = ui::panel(cx, area, &theme, None, false, bg);
@@ -344,7 +331,7 @@ const fn level_style(theme: &Theme, level: LogLevel, failure: bool) -> Style {
 }
 
 #[allow(clippy::too_many_lines)] // header, timeline, and log in one layout
-fn page(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
+pub(super) fn page(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
     super::pane_region(app, Focus::Detail, body);
     let theme = app.theme;
     let bg = panel_bg(&theme);

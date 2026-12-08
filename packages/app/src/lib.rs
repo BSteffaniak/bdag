@@ -28,6 +28,7 @@ pub mod graph_view;
 mod mouse;
 pub mod msg;
 mod nav;
+pub mod panes;
 mod program;
 pub mod state;
 mod tasks;

@@ -69,6 +69,7 @@ fn launch(env: &str) -> Launch {
         bcode: None,
         warnings: Vec::new(),
         appearance: None,
+        panes: None,
     }
 }
 
@@ -85,6 +86,7 @@ fn live_launch(env: Option<&str>) -> Launch {
         bcode: None,
         warnings: Vec::new(),
         appearance: None,
+        panes: None,
     }
 }
 
@@ -1127,4 +1129,204 @@ fn live_appearance_loads() {
     });
     println!("rows: {}", picker.rows().len());
     println!("mode: {}", picker.mode_label());
+}
+
+fn ctrl_key(c: char) -> Event {
+    Event::Key(KeyStroke {
+        key: KeyCode::Char(c),
+        modifiers: Modifiers {
+            ctrl: true,
+            ..Modifiers::NONE
+        },
+    })
+}
+
+fn chord(app: &mut App, c: char) {
+    let _ = app.on_event(&ctrl_key('w'));
+    let _ = app.on_event(&ch(c));
+    let _ = screen(app, 160, 44);
+}
+
+fn pane_width(app: &App, pane: crate::panes::PaneId) -> u16 {
+    app.panes.frame(pane).map_or(0, |f| f.rect.width)
+}
+
+#[test]
+fn assets_screen_has_three_panes_with_controls_on_the_focused_one() {
+    use crate::panes::PaneId;
+    let mut app = app_with_data("staging");
+    let text = screen(&mut app, 160, 44);
+    for pane in [PaneId::Sidebar, PaneId::Assets, PaneId::AssetDetail] {
+        assert!(pane_width(&app, pane) > 0, "{pane:?}\n{text}");
+    }
+    assert!(
+        text.contains("┤ ▾ ⤢ ├"),
+        "the list has no close control\n{text}"
+    );
+    let controls = app.regions.borrow().window_controls.clone();
+    assert!(controls.iter().all(|(pane, _, _)| *pane == PaneId::Assets));
+}
+
+#[test]
+fn maximize_by_chord_and_by_double_clicking_a_title() {
+    use crate::panes::PaneId;
+    let mut app = app_with_data("staging");
+    let _ = screen(&mut app, 160, 44);
+    chord(&mut app, 'o');
+    assert_eq!(pane_width(&app, PaneId::Assets), 160);
+    assert_eq!(pane_width(&app, PaneId::AssetDetail), 0);
+    chord(&mut app, 'o');
+    assert!(pane_width(&app, PaneId::AssetDetail) > 0);
+
+    let title = app
+        .regions
+        .borrow()
+        .titles
+        .iter()
+        .find(|(p, _)| *p == PaneId::AssetDetail)
+        .map(|(_, r)| *r)
+        .unwrap();
+    click(&mut app, title);
+    assert_eq!(
+        app.focus,
+        Focus::Detail,
+        "a click on a title focuses the pane"
+    );
+    click(&mut app, title);
+    assert_eq!(
+        pane_width(&app, PaneId::AssetDetail),
+        160,
+        "a double click maximizes"
+    );
+}
+
+#[test]
+fn minimize_to_a_strip_and_restore_by_clicking_it() {
+    use crate::panes::PaneId;
+    let mut app = app_with_data("staging");
+    let _ = screen(&mut app, 160, 44);
+    let detail = app.panes.frame(PaneId::AssetDetail).unwrap().rect;
+    click(
+        &mut app,
+        bmux_tui::geometry::Rect::new(detail.x + 3, detail.y + 3, 1, 1),
+    );
+    chord(&mut app, 'z');
+    let strip = app.panes.frame(PaneId::AssetDetail).unwrap();
+    assert!(strip.shape.minimized(), "{strip:?}");
+    assert!(strip.rect.width < 8);
+    assert_eq!(app.focus, Focus::List, "focus leaves a minimized pane");
+    forget_click(&mut app);
+    click(&mut app, strip.rect);
+    assert!(
+        !app.panes
+            .frame(PaneId::AssetDetail)
+            .unwrap()
+            .shape
+            .minimized()
+    );
+}
+
+#[test]
+fn close_and_reopen_through_the_layout_menu() {
+    use crate::panes::PaneId;
+    let mut app = app_with_data("staging");
+    let _ = screen(&mut app, 160, 44);
+    chord(&mut app, 'c');
+    assert!(
+        app.toasts
+            .iter()
+            .any(|t| t.text.contains("can't be closed"))
+    );
+    assert!(pane_width(&app, PaneId::Assets) > 0);
+
+    let detail = app.panes.frame(PaneId::AssetDetail).unwrap().rect;
+    click(
+        &mut app,
+        bmux_tui::geometry::Rect::new(detail.x + 3, detail.y + 3, 1, 1),
+    );
+    chord(&mut app, 'c');
+    assert_eq!(pane_width(&app, PaneId::AssetDetail), 0);
+    assert!(app.panes.closed.contains(&PaneId::AssetDetail));
+
+    chord(&mut app, 'r');
+    let text = screen(&mut app, 160, 44);
+    assert!(
+        text.contains("Asset detail") && text.contains("closed"),
+        "{text}"
+    );
+    let _ = app.on_event(&key(KeyCode::Down));
+    let _ = app.on_event(&key(KeyCode::Enter));
+    let _ = app.on_event(&key(KeyCode::Escape));
+    let _ = screen(&mut app, 160, 44);
+    assert!(pane_width(&app, PaneId::AssetDetail) > 0);
+}
+
+#[test]
+fn enter_opens_a_closed_detail() {
+    use crate::panes::PaneId;
+    let mut app = app_with_data("staging");
+    app.panes.closed.insert(PaneId::AssetDetail);
+    let _ = screen(&mut app, 160, 44);
+    assert_eq!(pane_width(&app, PaneId::AssetDetail), 0);
+    let _ = app.on_event(&key(KeyCode::Enter));
+    let _ = screen(&mut app, 160, 44);
+    assert!(pane_width(&app, PaneId::AssetDetail) > 0);
+}
+
+#[test]
+fn dragging_a_divider_resizes_and_is_saved() {
+    use crate::panes::PaneId;
+    use bmux_tui::event::{MouseButton, MouseEventKind};
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state.toml");
+    let mut app = app_with_data("staging");
+    app.panes = crate::panes::Panes::new(crate::panes::SavedPanes::default(), Some(state.clone()));
+    let _ = screen(&mut app, 160, 44);
+    let before = pane_width(&app, PaneId::Assets);
+    let divider = app
+        .panes
+        .dividers
+        .iter()
+        .find(|d| d.index == 1)
+        .unwrap()
+        .rect;
+    let at = |kind, x| {
+        Event::Mouse(bmux_tui::event::MouseEvent::new(
+            kind,
+            bmux_tui::geometry::Point::new(x, divider.y + 5),
+        ))
+    };
+    let _ = app.on_event(&at(MouseEventKind::Down(MouseButton::Left), divider.x));
+    let _ = app.on_event(&at(MouseEventKind::Drag(MouseButton::Left), divider.x - 10));
+    let _ = app.on_event(&at(MouseEventKind::Up(MouseButton::Left), divider.x - 10));
+    let _ = screen(&mut app, 160, 44);
+    assert_eq!(pane_width(&app, PaneId::Assets), before - 10);
+
+    // Saved, and restored by a new session.
+    let text = std::fs::read_to_string(&state).unwrap();
+    assert!(text.contains("sidebar|assets|asset_detail"), "{text}");
+    let saved: toml::Table = toml::from_str(&text).unwrap();
+    assert!(saved.contains_key("panes"));
+    let mut again = app_with_data("staging");
+    again.panes = crate::panes::Panes::new(
+        toml::from_str::<toml::Table>(&text).unwrap()["panes"]
+            .clone()
+            .try_into()
+            .unwrap(),
+        None,
+    );
+    let _ = screen(&mut again, 160, 44);
+    assert_eq!(pane_width(&again, PaneId::Assets), before - 10);
+}
+
+#[test]
+fn narrow_terminals_show_the_focused_pane() {
+    use crate::panes::PaneId;
+    let mut app = app_with_data("staging");
+    let _ = screen(&mut app, 80, 30);
+    assert_eq!(pane_width(&app, PaneId::Assets), 80);
+    assert_eq!(pane_width(&app, PaneId::AssetDetail), 0);
+    let _ = app.on_event(&key(KeyCode::Enter));
+    let _ = screen(&mut app, 80, 30);
+    assert_eq!(pane_width(&app, PaneId::AssetDetail), 80);
 }

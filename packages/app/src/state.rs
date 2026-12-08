@@ -562,6 +562,11 @@ pub enum Modal {
     Confirm(Confirm),
     /// The appearance picker.
     Appearance(Box<crate::appearance::Picker>),
+    /// Panes of this screen: reopen closed ones, reset the layout.
+    Layout {
+        /// Selection.
+        rows: UniformListState,
+    },
     /// A scrollable text (stack traces, run config, tick errors).
     Text {
         /// Title.
@@ -608,6 +613,8 @@ pub enum ListKind {
     Appearance,
     /// Appearance picker contrast rows (item = index in `ContrastRow::ALL`).
     Contrast,
+    /// The layout menu.
+    Layout,
 }
 
 /// Rows of a list as drawn: row `i` of `rect` is item `first + i`.
@@ -642,6 +649,16 @@ pub struct Regions {
     pub run_panes: Vec<(RunPane, Rect)>,
     /// The open modal's frame (a press outside closes it).
     pub modal: Option<Rect>,
+    /// Window controls on title rows.
+    pub window_controls: Vec<(
+        crate::panes::PaneId,
+        bmux_tui_components::panel_window::WindowControl,
+        Rect,
+    )>,
+    /// Pane title rows (double-click maximizes).
+    pub titles: Vec<(crate::panes::PaneId, Rect)>,
+    /// Minimized panes (a click restores).
+    pub strips: Vec<(crate::panes::PaneId, Rect)>,
 }
 
 /// A transient message.
@@ -674,6 +691,8 @@ pub struct Launch {
     pub warnings: Vec<String>,
     /// bcode's appearance for bdag (`None`: bdag's default theme).
     pub appearance: Option<crate::appearance::Appearance>,
+    /// Saved window state (`None`: defaults, not saved).
+    pub panes: Option<crate::panes::Panes>,
 }
 
 /// The whole application.
@@ -749,6 +768,8 @@ pub struct App {
     pub last_click: Option<(Instant, u16, u16)>,
     /// bcode's appearance for bdag.
     pub appearance: Option<crate::appearance::Appearance>,
+    /// Pane layout and window state.
+    pub panes: crate::panes::Panes,
 }
 
 impl App {
@@ -805,6 +826,7 @@ impl App {
             regions: std::cell::RefCell::new(Regions::default()),
             last_click: None,
             appearance: None,
+            panes: launch.panes.unwrap_or_default(),
         };
         if let Some((screen, filter)) = launch.filter {
             app.tab = screen;

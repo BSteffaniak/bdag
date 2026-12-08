@@ -12,15 +12,6 @@ use super::{backfill_tone, panel_bg, placeholder, row_bg, strong};
 use crate::state::{App, Focus, ListKind};
 use crate::ui;
 
-/// Render the backfills tab.
-pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
-    let (list_area, detail_area) = super::dock(body, 55);
-    list(app, cx, list_area);
-    if let Some(area) = detail_area {
-        detail(app, cx, area);
-    }
-}
-
 /// A compact `▰▰▰▱▱` bar: done, failed, running, rest.
 fn bar(done: u64, failed: u64, running: u64, total: u64, width: usize) -> [(String, Tone); 4] {
     let total = total.max(1);
@@ -36,7 +27,7 @@ fn bar(done: u64, failed: u64, running: u64, total: u64, width: usize) -> [(Stri
     ]
 }
 
-fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+pub(super) fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     super::pane_region(app, Focus::List, area);
     let theme = app.theme;
     let bg = panel_bg(&theme);
@@ -109,7 +100,7 @@ fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
 
 #[allow(clippy::too_many_lines)] // a linear stack of fields
 #[allow(clippy::many_single_char_names)] // (d, f, r, t) mirror done/failed/running/total
-fn detail(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+pub(super) fn detail(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     let theme = app.theme;
     let bg = panel_bg(&theme);
     let Some(b) = app.selected_backfill() else {

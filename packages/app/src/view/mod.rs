@@ -10,10 +10,10 @@ mod chrome;
 mod graph;
 mod locations;
 pub mod modals;
+mod panes;
 pub mod pointer;
 mod runs;
 
-use bdag_assistant_models::Screen;
 use bdag_client::models::{AssetStatus, BackfillStatus, PartitionState, RunStatus, TickStatus};
 use bdag_theme::{Theme, Tone, color};
 use bmux_tui::geometry::Rect;
@@ -22,9 +22,6 @@ use bmux_tui::style::{Color, Modifier, Style};
 
 use crate::state::{App, Focus, ListKind, ListRegion};
 use crate::ui;
-
-/// Minimum width at which a detail pane docks beside a list.
-pub const DOCK_WIDTH: u16 = 96;
 
 /// Render the whole UI.
 pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>) {
@@ -44,34 +41,14 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>) {
         return;
     }
     chrome::header(app, cx, Rect::new(full.x, full.y, full.width, 3));
-    let mut body = Rect::new(
+    let body = Rect::new(
         full.x,
         full.y + 3,
         full.width,
         full.height.saturating_sub(5),
     );
 
-    if app.assistant.open {
-        let max = body.width.saturating_mul(55) / 100;
-        let width = app
-            .assistant
-            .width
-            .clamp(36, max.max(36))
-            .min(body.width.saturating_sub(40));
-        if width >= 30 {
-            let panel = Rect::new(body.right() - width, body.y, width, body.height);
-            body.width -= width;
-            assistant::render(app, cx, panel);
-        }
-    }
-
-    match app.tab {
-        Screen::Assets => assets::render(app, cx, body),
-        Screen::Runs => runs::render(app, cx, body),
-        Screen::Automation => automation::render(app, cx, body),
-        Screen::Backfills => backfills::render(app, cx, body),
-        Screen::Locations => locations::render(app, cx, body),
-    }
+    panes::render(app, cx, body);
     chrome::status(app, cx, ui::row(full, full.height - 2));
     chrome::hints(app, cx, ui::row(full, full.height - 1));
     if app.modal.is_some() {
@@ -239,22 +216,4 @@ pub fn placeholder(
         }
         ui::put_str(cx, area.x + (area.width - w) / 2, y, w, text, *style);
     }
-}
-
-/// Split `area` into list and detail when wide enough.
-#[must_use]
-pub const fn dock(area: Rect, list_percent: u16) -> (Rect, Option<Rect>) {
-    if area.width < DOCK_WIDTH {
-        return (area, None);
-    }
-    let list_w = area.width * list_percent / 100;
-    (
-        Rect::new(area.x, area.y, list_w, area.height),
-        Some(Rect::new(
-            area.x + list_w,
-            area.y,
-            area.width - list_w,
-            area.height,
-        )),
-    )
 }

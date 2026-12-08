@@ -89,6 +89,7 @@ async fn tui(cli: &Cli, ctx: commands::Ctx, link: Option<String>) -> Result<()> 
         bcode: cli.bcode.clone(),
         warnings: ctx.loaded.warnings,
         appearance,
+        panes: Some(bdag_app::panes::Panes::load()),
     };
     let app = bdag_app::App::new(launch);
     let result = Box::pin(bdag_app::run(app)).await;

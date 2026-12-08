@@ -13,19 +13,6 @@ use super::{panel_bg, placeholder, row_bg, strong, tick_tone};
 use crate::state::{App, Focus, ListKind};
 use crate::ui;
 
-/// Render the automation tab.
-pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
-    let (list_area, detail_area) = super::dock(body, 55);
-    match detail_area {
-        Some(detail_area) => {
-            list(app, cx, list_area);
-            detail(app, cx, detail_area);
-        }
-        None if app.focus == Focus::Detail => detail(app, cx, body),
-        None => list(app, cx, body),
-    }
-}
-
 const fn kind_label(kind: InstigationType) -> &'static str {
     match kind {
         InstigationType::Schedule => "schedule",
@@ -35,7 +22,7 @@ const fn kind_label(kind: InstigationType) -> &'static str {
 }
 
 #[allow(clippy::too_many_lines)] // one list painter, rows inline
-fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+pub(super) fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     super::pane_region(app, Focus::List, area);
     let theme = app.theme;
     let bg = panel_bg(&theme);
@@ -141,7 +128,7 @@ fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
 }
 
 #[allow(clippy::too_many_lines)] // definition facts then the tick list
-fn detail(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+pub(super) fn detail(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     super::pane_region(app, Focus::Detail, area);
     let theme = app.theme;
     let bg = panel_bg(&theme);

@@ -326,10 +326,14 @@ impl App {
         match event {
             Event::Key(key) => self.on_key(*key),
             Event::Paste(text) => Some(self.on_paste(text)),
-            Event::Mouse(mouse) => Some(
-                self.on_graph_mouse(mouse)
-                    .unwrap_or_else(|| self.on_mouse(mouse)),
-            ),
+            Event::Mouse(mouse) => {
+                let (consumed, hover) = self.on_pane_mouse(mouse);
+                Some(consumed.unwrap_or_else(|| {
+                    self.on_graph_mouse(mouse)
+                        .unwrap_or_else(|| self.on_mouse(mouse))
+                        .merge(hover)
+                }))
+            }
             Event::Resize(_) => Some(Update::redraw()),
             _ => Some(Update::none()),
         }
@@ -453,6 +457,14 @@ impl App {
         }
         if let Some(update) = self.on_editing_key(key) {
             return Some(update);
+        }
+        // `ctrl+w` chords: window commands on the focused pane.
+        if self.panes.chord {
+            return Some(self.window_chord(key));
+        }
+        if ctrl(key, 'w') {
+            self.panes.chord = true;
+            return Some(Update::redraw());
         }
 
         // Global keys.
@@ -1446,11 +1458,33 @@ impl App {
 
     #[allow(clippy::too_many_lines)] // one table for every modal
     fn on_modal_key(&mut self, key: KeyStroke) -> Update<Msg> {
+        let layout_items = if matches!(self.modal, Some(Modal::Layout { .. })) {
+            self.layout_rows()
+        } else {
+            Vec::new()
+        };
         let Some(modal) = self.modal.as_mut() else {
             return Update::none();
         };
         match modal {
             Modal::Appearance(_) => self.appearance_key(key),
+            Modal::Layout { rows } => {
+                let items = layout_items;
+                if let Some(delta) = movement(key, 10) {
+                    rows.move_by(delta, items.len(), 10);
+                    return Update::redraw();
+                }
+                match key.key {
+                    KeyCode::Enter | KeyCode::Char(' ') => {
+                        let row = items.get(rows.selected).copied();
+                        row.map_or_else(Update::none, |row| self.layout_row(row))
+                    }
+                    _ => {
+                        self.modal = None;
+                        Update::redraw()
+                    }
+                }
+            }
             Modal::Help { scroll } => {
                 if let Some(delta) = movement(key, 20) {
                     step_cursor(scroll, delta, view::modals::help_lines().len());

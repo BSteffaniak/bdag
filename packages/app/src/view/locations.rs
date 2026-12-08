@@ -12,16 +12,7 @@ use super::{panel_bg, placeholder, row_bg, strong};
 use crate::state::{App, Focus, ListKind};
 use crate::ui;
 
-/// Render the locations tab.
-pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
-    let (list_area, detail_area) = super::dock(body, 50);
-    list(app, cx, list_area);
-    if let Some(area) = detail_area {
-        detail(app, cx, area);
-    }
-}
-
-fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+pub(super) fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     super::pane_region(app, Focus::List, area);
     let theme = app.theme;
     let bg = panel_bg(&theme);
@@ -90,7 +81,7 @@ fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     super::list_region(app, ListKind::Locations, inner, rows.offset(), all.len());
 }
 
-fn detail(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+pub(super) fn detail(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     let theme = app.theme;
     let bg = panel_bg(&theme);
     let inner = ui::panel(cx, area, &theme, None, false, bg);

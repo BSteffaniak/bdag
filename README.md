@@ -78,6 +78,15 @@ restores, `tab` reaches bcode's contrast and color controls. Until you
 choose, bdag follows bcode's choice; `theme = "…"` in bdag's config pins a
 palette.
 
+**Panes.** Every panel is a window: drag the border between two to resize,
+use the title-row controls (`┤ ▾ ⤢ × ├`: minimize to a strip, maximize,
+close), or double-click a title to maximize. The keys are bcode's:
+`ctrl+w o` maximize, `z` minimize, `c` close, `<`/`>` resize, `h`/`l` move
+focus, `=` reset, `r` opens the layout menu to bring closed panes back. The
+lists can only be minimized or maximized; the sidebar, details, run preview
+and assistant can close. Sizes and window state are saved in
+`~/.local/state/bdag/state.toml`.
+
 The mouse works everywhere: click tabs, rows (double-click opens), detail
 tabs, partition cells, run steps and log lines, palette entries, confirm
 buttons, the env badge, and any key hint at the bottom; the wheel scrolls

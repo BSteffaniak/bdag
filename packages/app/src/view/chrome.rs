@@ -297,7 +297,20 @@ fn press(app: &App, cx: &mut PaintCx<'_, '_>, key: &str, rect: Rect) {
 pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     let theme = app.theme;
     let bg = color(theme.bg);
-    let hints: Vec<(&str, &str)> = if app.modal.is_some() {
+    let hints: Vec<(&str, &str)> = if app.panes.chord {
+        vec![
+            ("o", "maximize"),
+            ("z", "minimize"),
+            ("c", "close"),
+            ("r", "layout"),
+            ("=", "reset"),
+            ("<", "narrower"),
+            (">", "wider"),
+            ("h", "focus left"),
+            ("l", "focus right"),
+            ("esc", "cancel"),
+        ]
+    } else if app.modal.is_some() {
         vec![("esc", "close")]
     } else if app.focus == Focus::Assistant && app.assistant.open {
         if app.assistant.pending_permission().is_some() {

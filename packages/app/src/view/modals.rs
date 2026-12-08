@@ -33,6 +33,11 @@ const NOTES: &[(Scope, &str, &str)] = &[
         "this palette: commands, assets, runs, sensors, links",
     ),
     (
+        Scope::Global,
+        "panes",
+        "drag a divider to resize · ┤ ▾ ⤢ × ├ on a title · double-click a title",
+    ),
+    (
         Scope::Assets,
         "filter",
         "key:\"*orders*\" group:x location:y kind:z +key:a key:b+2 status:failed not x",
@@ -102,6 +107,10 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         super::appearance::render(app, cx, stage);
         return;
     }
+    if matches!(app.modal, Some(Modal::Layout { .. })) {
+        layout(app, cx, stage);
+        return;
+    }
     let theme = app.theme;
     let overlay = color(theme.overlay);
     let env_name = app.env_name.clone();
@@ -116,7 +125,7 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
     };
     pointer::backdrop(cx, stage);
     match modal {
-        Modal::Appearance(_) => {}
+        Modal::Appearance(_) | Modal::Layout { .. } => {}
         Modal::Help { scroll } => {
             let lines = help_lines();
             let h = u16::try_from(lines.len() + 3)
@@ -410,6 +419,75 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
             );
         }
     }
+}
+
+/// The layout menu: show or hide this screen's panes, or reset the layout.
+fn layout(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
+    let theme = app.theme;
+    let overlay = color(theme.overlay);
+    let rows = app.layout_rows();
+    let open: Vec<bool> = rows
+        .iter()
+        .map(|row| match row {
+            crate::panes::LayoutRow::Pane(pane) => app.pane_open(*pane),
+            crate::panes::LayoutRow::Reset => false,
+        })
+        .collect();
+    let h = u16::try_from(rows.len() + 4)
+        .unwrap_or(10)
+        .min(stage.height);
+    let area = ui::center(stage, 52.min(stage.width), h);
+    pointer::backdrop(cx, stage);
+    app.regions.borrow_mut().modal = Some(area);
+    ui::shadow(cx, area, &theme);
+    let inner = frame(cx, area, &theme, " Layout ");
+    let Some(Modal::Layout { rows: list }) = app.modal.as_mut() else {
+        return;
+    };
+    let list_area = Rect::new(
+        inner.x,
+        inner.y,
+        inner.width,
+        inner.height.saturating_sub(1),
+    );
+    UniformList::new("layout", rows.len()).paint(list_area, list, cx, |i, r, selected, cx| {
+        let bg = if selected {
+            color(theme.selection)
+        } else {
+            overlay
+        };
+        ui::fill(cx, r, Style::new().bg(bg));
+        let line = match rows[i] {
+            crate::panes::LayoutRow::Pane(pane) => Line::from_spans(vec![
+                Span::styled(if open[i] { " ● " } else { " ○ " }, theme.accent().bg(bg)),
+                Span::styled(pane.name().to_owned(), theme.text().bg(bg)),
+                Span::styled(
+                    if open[i] { "  shown" } else { "  closed" },
+                    theme.muted().bg(bg),
+                ),
+            ]),
+            crate::panes::LayoutRow::Reset => Line::from_spans(vec![
+                Span::styled(" ↺ ", theme.accent().bg(bg)),
+                Span::styled("Reset the layout", theme.text().bg(bg)),
+            ]),
+        };
+        ui::put(cx, r.x, r.y, r.width, &line);
+    });
+    let first = list.offset();
+    app.regions.borrow_mut().lists.push(ListRegion {
+        kind: ListKind::Layout,
+        rect: list_area,
+        first,
+        len: rows.len(),
+    });
+    ui::put_str(
+        cx,
+        inner.x,
+        inner.bottom().saturating_sub(1),
+        inner.width,
+        "enter show / hide · esc close",
+        theme.muted().bg(overlay).add_modifier(Modifier::ITALIC),
+    );
 }
 
 /// A modal frame with a title; returns the inner area.

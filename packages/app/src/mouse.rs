@@ -35,6 +35,84 @@ const fn key(code: KeyCode) -> KeyStroke {
 }
 
 impl App {
+    /// Pane chrome: window controls, title rows (double-click maximizes),
+    /// minimized strips, and divider drags. Returns the update when the event
+    /// was consumed, and a redraw to merge when only the hover changed.
+    pub fn on_pane_mouse(&mut self, mouse: &MouseEvent) -> (Option<Update<Msg>>, Update<Msg>) {
+        let (x, y) = (mouse.position.x, mouse.position.y);
+        if self.modal.is_some() {
+            return (None, Update::none());
+        }
+        match mouse.kind {
+            MouseEventKind::Drag(MouseButton::Left) if self.panes.drag.is_some() => {
+                return (Some(self.drag_divider(x)), Update::none());
+            }
+            MouseEventKind::Up(_) if self.panes.drag.is_some() => {
+                return (Some(self.end_divider_drag()), Update::none());
+            }
+            MouseEventKind::Down(MouseButton::Left) => {}
+            MouseEventKind::Move => {
+                let regions = self.regions.borrow().clone();
+                let control = regions
+                    .window_controls
+                    .iter()
+                    .find(|(_, _, r)| contains(*r, x, y))
+                    .map(|(pane, control, _)| (*pane, *control));
+                let hover = control.map_or_else(
+                    || self.panes.pane_at(x, y).map(|f| (f.id, None)),
+                    |(pane, control)| Some((pane, Some(control))),
+                );
+                if hover == self.panes.hover {
+                    return (None, Update::none());
+                }
+                self.panes.hover = hover;
+                return (None, Update::redraw());
+            }
+            _ => return (None, Update::none()),
+        }
+        let regions = self.regions.borrow().clone();
+        if let Some(divider) = self.panes.dividers.iter().find(|d| contains(d.rect, x, y)) {
+            let index = divider.index;
+            self.start_divider_drag(index, x);
+            return (Some(Update::redraw()), Update::none());
+        }
+        if let Some((pane, control, _)) = regions
+            .window_controls
+            .iter()
+            .find(|(_, _, r)| contains(*r, x, y))
+        {
+            return (
+                Some(self.window_command(*pane, control.command())),
+                Update::none(),
+            );
+        }
+        if let Some((pane, _)) = regions.strips.iter().find(|(_, r)| contains(*r, x, y)) {
+            let pane = *pane;
+            return (
+                Some(self.window_command(
+                    pane,
+                    bmux_tui_components::panel_window::WindowCommand::Minimize,
+                )),
+                Update::none(),
+            );
+        }
+        if let Some((pane, _)) = regions.titles.iter().find(|(_, r)| contains(*r, x, y)) {
+            let pane = *pane;
+            self.focus = pane.focus();
+            if self.panes.title_clicks.press(pane) {
+                return (
+                    Some(self.window_command(
+                        pane,
+                        bmux_tui_components::panel_window::WindowCommand::Maximize,
+                    )),
+                    Update::none(),
+                );
+            }
+            return (Some(Update::redraw()), Update::none());
+        }
+        (None, Update::none())
+    }
+
     /// Handle a mouse event outside the graph canvas.
     pub fn on_mouse(&mut self, mouse: &MouseEvent) -> Update<Msg> {
         let (x, y) = (mouse.position.x, mouse.position.y);
@@ -131,7 +209,7 @@ impl App {
         }
         if let Some(modal) = self.modal.as_ref() {
             return match modal {
-                Modal::Palette { .. } | Modal::Env { .. } => {
+                Modal::Palette { .. } | Modal::Env { .. } | Modal::Layout { .. } => {
                     let list = self.regions.borrow().lists.iter().rev().copied().next();
                     list.map_or_else(Update::none, |l| {
                         let index = shift(self.cursor(l.kind), delta, l.len);
@@ -184,6 +262,10 @@ impl App {
                 _ => 0,
             },
             ListKind::Contrast => 0,
+            ListKind::Layout => match &self.modal {
+                Some(Modal::Layout { rows }) => rows.selected,
+                _ => 0,
+            },
         }
     }
 
@@ -198,8 +280,10 @@ impl App {
                     .copied();
                 return row.map_or_else(Update::none, |row| self.appearance_contrast(row, None));
             }
-            ListKind::Palette | ListKind::Envs => {
-                if let Some(Modal::Palette { rows, .. } | Modal::Env { rows }) = self.modal.as_mut()
+            ListKind::Palette | ListKind::Envs | ListKind::Layout => {
+                if let Some(
+                    Modal::Palette { rows, .. } | Modal::Env { rows } | Modal::Layout { rows },
+                ) = self.modal.as_mut()
                 {
                     rows.selected = index;
                 }
@@ -271,7 +355,8 @@ const fn focus_of(kind: ListKind) -> Focus {
         | ListKind::Palette
         | ListKind::Envs
         | ListKind::Appearance
-        | ListKind::Contrast => Focus::List,
+        | ListKind::Contrast
+        | ListKind::Layout => Focus::List,
         ListKind::Lineage
         | ListKind::Events
         | ListKind::Partitions

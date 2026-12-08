@@ -11,24 +11,28 @@ repository.workspace = true
 version.workspace    = true
 
 [dependencies]
-bcode_config_layers   = { workspace = true }
-bcode_tui_theme       = { workspace = true, features = ["components"] }
-bdag_assistant        = { workspace = true, optional = true }
+bcode_config_layers = { workspace = true }
+bcode_tui_theme = { workspace = true, features = ["components"] }
+bdag_assistant = { workspace = true, optional = true }
 bdag_assistant_models = { workspace = true }
-bdag_client           = { workspace = true }
-bdag_config           = { workspace = true }
-bdag_graph            = { workspace = true }
-bdag_theme            = { workspace = true }
-bmux_clipboard        = { workspace = true }
-bmux_keyboard         = { workspace = true }
-bmux_tui              = { workspace = true, features = ["terminal-io"] }
-bmux_tui_components   = { workspace = true, features = ["uniform-list"] }
-bmux_tui_runtime      = { workspace = true, features = ["terminal-io"] }
-log                   = { workspace = true }
-serde_json            = { workspace = true }
-thiserror             = { workspace = true }
-tokio                 = { workspace = true, features = ["rt", "sync", "time"] }
-toml                  = { workspace = true }
+bdag_client = { workspace = true }
+bdag_config = { workspace = true }
+bdag_graph = { workspace = true }
+bdag_theme = { workspace = true }
+bmux_clipboard = { workspace = true }
+bmux_keyboard = { workspace = true }
+bmux_tui = { workspace = true, features = ["terminal-io"] }
+bmux_tui_components = { workspace = true, features = [
+    "panel-window",
+    "uniform-list",
+] }
+bmux_tui_runtime = { workspace = true, features = ["terminal-io"] }
+log = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+toml = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
