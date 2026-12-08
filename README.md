@@ -179,6 +179,29 @@ Writes (materialize, backfill, re-execute, terminate, start/stop, reload)
 always show what will happen and ask first. `--read-only` or
 `env.<name>.read_only = true` refuses them.
 
+## The assistant
+
+`ctrl+k` opens a bcode assistant docked beside the screen. It sees what you are
+looking at and can read the whole deployment:
+
+- **Bulk questions in one call:** assets matching a selection with the columns
+  it needs (last materialized, last run status, partition counts…), runs by any
+  filter including time windows (grouped by job, status, asset, partition, day
+  or tag), and materialization and failure history with metadata.
+- **Anything else Dagster exposes:** read-only GraphQL, checked against the
+  schema bdag pins, plus a lookup of that schema.
+- **Your databases:** read-only SQL on the env's Postgres and any named
+  databases, with a lookup of their tables and columns.
+- **The cluster and the code:** pods, logs and events in the Dagster
+  namespace, and the project's source checkout.
+
+So "find the payment assets feeding silver that haven't materialized in 20
+hours and run them" is one query (`*key:"silver/*/payments/*"
+materialized:>20h`), shown on your screen, then one confirmation that
+launches a run per code location. Every write goes through bdag's
+confirmation (partitioned launches through the launch dialog, pre-filled);
+`alt+m` picks the model, `alt+h` past conversations.
+
 ## Scriptable commands
 
 `bdag assets <selection>`, `bdag runs -s failure`, `bdag logs <run> --errors

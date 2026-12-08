@@ -947,4 +947,176 @@ mod tests {
         );
         assert!(vars["after"].is_string());
     }
+
+    /// The stale-assets example: find what feeds the silver payments assets and
+    /// has not materialized in 20 hours, show it, and launch it, as the
+    /// model's tool calls would go.
+    #[tokio::test]
+    async fn stale_sources_are_found_shown_and_launched() {
+        use super::super::tests::node;
+        use bdag_assistant_models::{AssistantEvent, HostQuery, Screen, Target};
+        let now_ms = bdag_client::models::format::now() * 1000.0;
+        let ago = |hours: f64| json!({"timestamp": format!("{:.0}", hours.mul_add(-3_600_000.0, now_ms)), "runId": "r"});
+        let latest = |key: &str, at: serde_json::Value| {
+            json!({
+                "assetKey": {"path": key.split('/').collect::<Vec<_>>()},
+                "latestMaterialization": at,
+                "unstartedRunIds": [], "inProgressRunIds": [], "latestRun": null
+            })
+        };
+        let canned = bdag_client::testing::Canned::new()
+            .with(
+                "AssetGraph",
+                json!({"assetNodes": [
+                    node("source/eu/payments/raw", "analytics", &[], false),
+                    node("silver/eu/payments/snapshot", "analytics", &["source/eu/payments/raw"], false),
+                    node("source/us/payments/raw", "ingest_us", &[], false),
+                    node("silver/us/payments/snapshot", "ingest_us", &["source/us/payments/raw"], false),
+                    node("source/apac/payments/raw", "analytics", &[], false),
+                    node("silver/apac/payments/snapshot", "analytics", &["source/apac/payments/raw"], false),
+                    node("source/apac/refunds/raw", "analytics", &[], false),
+                ]}),
+            )
+            .with(
+                "AssetsLatest",
+                json!({
+                    "assetsLatestInfo": [
+                        latest("source/eu/payments/raw", ago(30.0)),
+                        latest("silver/eu/payments/snapshot", ago(25.0)),
+                        latest("source/us/payments/raw", serde_json::Value::Null),
+                        latest("silver/us/payments/snapshot", ago(1.0)),
+                        latest("source/apac/payments/raw", ago(2.0)),
+                        latest("silver/apac/payments/snapshot", ago(3.0)),
+                        latest("source/apac/refunds/raw", ago(90.0)),
+                    ],
+                    "assetsOrError": {"__typename": "AssetConnection", "nodes": []}
+                }),
+            );
+        let (env, mut rx) = env_with(&canned, None);
+        // The app: navigation succeeds, the launch is confirmed.
+        let host = tokio::spawn(async move {
+            let mut seen = Vec::new();
+            while let Some(AssistantEvent::Host(request)) = rx.recv().await {
+                let answer = match &request.query {
+                    HostQuery::Open(_) => json!({"opened": "Assets tab"}),
+                    HostQuery::Launch(_) => json!({"ok": true, "result": "runs a1, b2"}),
+                    _ => json!(null),
+                };
+                seen.push(request.query);
+                let _ = request.reply.send(Ok(answer));
+            }
+            seen
+        });
+        // 1. Find and show them.
+        let selection = r#"*key:\"silver/*/payments/*\" materialized:>20h"#;
+        let found = completed(
+            invoke(
+                &env,
+                "bdag.asset_query",
+                &format!(
+                    r#"{{"selection": "{selection}", "columns": ["key", "location", "hours_since_materialized"],
+                        "sort": "key", "show": true}}"#
+                ),
+            )
+            .await,
+        );
+        let keys: Vec<String> = found["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r[0].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                "silver/eu/payments/snapshot",
+                "source/eu/payments/raw",
+                "source/us/payments/raw"
+            ],
+            "{found}"
+        );
+        assert_eq!(found["rows"][2][1], "ingest_us");
+        assert_eq!(found["rows"][2][2], json!(null), "never materialized");
+        // 2. Launch them (two code locations: the app makes one run each).
+        let launched = completed(
+            invoke(
+                &env,
+                "bdag.materialize",
+                &json!({ "assets": keys }).to_string(),
+            )
+            .await,
+        );
+        assert_eq!(launched["result"]["result"], "runs a1, b2");
+        drop(env);
+        let seen = host.await.unwrap();
+        let [
+            HostQuery::Open(Target::Screen { screen, filter }),
+            HostQuery::Launch(request),
+        ] = seen.as_slice()
+        else {
+            panic!("expected show then launch, got {seen:?}");
+        };
+        assert_eq!(*screen, Screen::Assets);
+        assert_eq!(
+            filter.as_deref(),
+            Some(r#"*key:"silver/*/payments/*" materialized:>20h"#)
+        );
+        assert_eq!(request.assets.len(), 3);
+    }
+
+    /// The stale-assets example's queries against a real env:
+    /// `BDAG_PREVIEW_ENV=<env> cargo test -p bdag_assistant live_stale_asset_queries -- --ignored --nocapture`
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs network access to a Dagster env"]
+    async fn live_stale_asset_queries() {
+        let loaded = bdag_config::load().expect("config");
+        let name = std::env::var("BDAG_PREVIEW_ENV").ok();
+        let (env_name, profile) = loaded.env(name.as_deref()).expect("env");
+        let client = bdag_client::Client::for_env(&profile).expect("client");
+        let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let env = super::super::ToolEnv::new(
+            crate::EnvContext {
+                name: env_name,
+                profile,
+                client,
+                source: bdag_config::source_path(&loaded.config),
+            },
+            events,
+        );
+        let found = completed(
+            invoke(
+                &env,
+                "bdag.asset_query",
+                r#"{"selection": "*key:\"silver/*/payments/*\" materialized:>20h",
+                    "columns": ["key", "location", "hours_since_materialized", "last_run_status"],
+                    "sort": "hours_since_materialized", "descending": true, "limit": 8}"#,
+            )
+            .await,
+        );
+        println!(
+            "stale assets: {} (of the selection)",
+            found["total"]
+        );
+        for row in found["rows"].as_array().unwrap() {
+            println!("  {row}");
+        }
+        let runs = completed(
+            invoke(
+                &env,
+                "bdag.run_query",
+                r#"{"created_after": "20h", "group_by": "status"}"#,
+            )
+            .await,
+        );
+        println!("runs in 20h by status: {}", runs["rows"]);
+        let schema = completed(
+            invoke(
+                &env,
+                "bdag.graphql_schema",
+                r#"{"query": "freshness", "limit": 5}"#,
+            )
+            .await,
+        );
+        println!("schema lines about freshness: {}", schema["schema"]);
+    }
 }
