@@ -19,7 +19,7 @@ const NOTES: &[(Scope, &str, &str)] = &[
     (
         Scope::Global,
         "click",
-        "select · double-click opens · wheel scrolls the pane under it",
+        "select · double-click opens · right-click for actions · wheel scrolls the pane under it",
     ),
     (
         Scope::Global,
@@ -120,6 +120,10 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         prompt(app, cx, stage);
         return;
     }
+    if matches!(app.modal, Some(Modal::Context(_))) {
+        context(app, cx, stage);
+        return;
+    }
     let theme = app.theme;
     let overlay = color(theme.overlay);
     let env_name = app.env_name.clone();
@@ -136,7 +140,7 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
     };
     pointer::backdrop(cx, stage);
     match modal {
-        Modal::Appearance(_) | Modal::Layout { .. } | Modal::Prompt { .. } => {}
+        Modal::Appearance(_) | Modal::Layout { .. } | Modal::Prompt { .. } | Modal::Context(_) => {}
         Modal::Help { scroll } => {
             let lines = &help;
             let h = u16::try_from(lines.len() + 3)
@@ -522,6 +526,101 @@ fn layout(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         ],
         overlay,
     );
+}
+
+/// A context menu, at the pointer where it fits (flipped left or up
+/// where it does not).
+fn context(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
+    let theme = app.theme;
+    let overlay = color(theme.overlay);
+    let Some(Modal::Context(menu)) = app.modal.as_ref() else {
+        return;
+    };
+    let keys: Vec<String> = menu
+        .items
+        .iter()
+        .map(|item| match item.run {
+            crate::context::ContextRun::Action(action) => {
+                app.keymap.key(action).unwrap_or_default()
+            }
+            crate::context::ContextRun::LaunchJob { .. } => String::new(),
+        })
+        .collect();
+    let label_w = menu
+        .items
+        .iter()
+        .map(|i| ui::width_of(&i.label))
+        .max()
+        .unwrap_or(0);
+    let key_w = keys.iter().map(|k| ui::width_of(k)).max().unwrap_or(0);
+    let title = format!(" {} ", menu.title);
+    // Borders, a cell of padding each side, and a gap before the keys.
+    let w = (label_w + key_w + if key_w > 0 { 3 } else { 0 } + 4)
+        .max(ui::width_of(&title) + 4)
+        .min(stage.width.saturating_sub(2).max(20))
+        .min(stage.width);
+    let h = u16::try_from(menu.items.len() + 2)
+        .unwrap_or(u16::MAX)
+        .min(stage.height);
+    let (px, py) = menu.at;
+    let x = if px + w <= stage.right() {
+        px
+    } else {
+        px.saturating_sub(w).max(stage.x)
+    };
+    let y = if py + h <= stage.bottom() {
+        py
+    } else {
+        py.saturating_sub(h.saturating_sub(1))
+            .max(stage.y)
+            .min(stage.bottom().saturating_sub(h))
+    };
+    let area = Rect::new(x, y, w, h);
+    pointer::backdrop(cx, stage);
+    app.regions.borrow_mut().modal = Some(area);
+    ui::shadow(cx, area, &theme);
+    let title = ui::ellipsize(&title, usize::from(w.saturating_sub(4)));
+    let inner = frame(cx, area, &theme, &title);
+    let Some(Modal::Context(menu)) = app.modal.as_mut() else {
+        return;
+    };
+    let labels: Vec<String> = menu.items.iter().map(|i| i.label.clone()).collect();
+    UniformList::new("context", labels.len()).paint(
+        inner,
+        &mut menu.rows,
+        cx,
+        |i, r, selected, cx| {
+            let bg = if selected {
+                color(theme.selection)
+            } else {
+                overlay
+            };
+            ui::fill(cx, r, Style::new().bg(bg));
+            let key = &keys[i];
+            let kw = ui::width_of(key);
+            let room = usize::from(r.width.saturating_sub(kw + 3));
+            ui::put_str(
+                cx,
+                r.x + 1,
+                r.y,
+                r.width.saturating_sub(1),
+                &ui::ellipsize(&labels[i], room),
+                theme.text().bg(bg),
+            );
+            if kw > 0 && r.width > kw + 1 {
+                ui::put_str(cx, r.right() - kw - 1, r.y, kw, key, theme.muted().bg(bg));
+            }
+            pointer::action(cx, r);
+        },
+    );
+    let first = menu.rows.offset();
+    let len = menu.items.len();
+    app.regions.borrow_mut().lists.push(ListRegion {
+        kind: ListKind::Context,
+        rect: inner,
+        first,
+        len,
+    });
 }
 
 /// The partition prompt for materializing a selection with partitioned assets.

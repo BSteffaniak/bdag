@@ -140,6 +140,16 @@ impl App {
                 });
                 self.toggle_rows(start, end)
             }
+            MouseEventKind::Move if matches!(self.modal, Some(Modal::Context(_))) => {
+                let row = self
+                    .regions
+                    .borrow()
+                    .lists
+                    .iter()
+                    .find(|l| l.kind == ListKind::Context && contains(l.rect, x, y))
+                    .and_then(|l| row_at(l, y));
+                row.map_or_else(Update::none, |i| self.highlight_context_item(i))
+            }
             MouseEventKind::ScrollUp => self.wheel(x, y, -WHEEL_ROWS),
             MouseEventKind::ScrollDown => self.wheel(x, y, WHEEL_ROWS),
             _ => Update::none(),
@@ -240,7 +250,10 @@ impl App {
         }
         if let Some(modal) = self.modal.as_ref() {
             return match modal {
-                Modal::Palette { .. } | Modal::Env { .. } | Modal::Layout { .. } => {
+                Modal::Palette { .. }
+                | Modal::Env { .. }
+                | Modal::Layout { .. }
+                | Modal::Context(_) => {
                     let list = self.regions.borrow().lists.iter().rev().copied().next();
                     list.map_or_else(Update::none, |l| {
                         let index = shift(self.cursor(l.kind), delta, l.len);
@@ -273,7 +286,7 @@ impl App {
     }
 
     /// The cursor of a list.
-    fn cursor(&self, kind: ListKind) -> usize {
+    pub(crate) fn cursor(&self, kind: ListKind) -> usize {
         let page = self.runs.page.as_ref();
         match kind {
             ListKind::Sidebar => self.assets.sidebar.selected,
@@ -302,13 +315,22 @@ impl App {
                 Some(Modal::Layout { rows }) => rows.selected,
                 _ => 0,
             },
+            ListKind::Context => match &self.modal {
+                Some(Modal::Context(menu)) => menu.rows.selected,
+                _ => 0,
+            },
         }
     }
 
     /// Move a list's cursor to `index` (as the arrow keys would), then press
     /// enter on a double click.
-    fn pick(&mut self, kind: ListKind, index: usize, activate: bool) -> Update<Msg> {
+    pub(crate) fn pick(&mut self, kind: ListKind, index: usize, activate: bool) -> Update<Msg> {
         let mut update = match kind {
+            // Context menus run an entry on a single click.
+            ListKind::Context => {
+                let _ = self.highlight_context_item(index);
+                return self.run_context_item();
+            }
             ListKind::Appearance => return self.appearance_pick(index, activate),
             ListKind::Contrast => {
                 let row = bcode_tui_theme::picker::contrast::ContrastRow::ALL
@@ -380,7 +402,7 @@ fn shift(cursor: usize, delta: isize, len: usize) -> usize {
 }
 
 /// The pane that owns a list.
-const fn focus_of(kind: ListKind) -> Focus {
+pub const fn focus_of(kind: ListKind) -> Focus {
     match kind {
         ListKind::Sidebar => Focus::Sidebar,
         ListKind::Assets
@@ -393,7 +415,8 @@ const fn focus_of(kind: ListKind) -> Focus {
         | ListKind::Envs
         | ListKind::Appearance
         | ListKind::Contrast
-        | ListKind::Layout => Focus::List,
+        | ListKind::Layout
+        | ListKind::Context => Focus::List,
         ListKind::Lineage
         | ListKind::Events
         | ListKind::Evaluations

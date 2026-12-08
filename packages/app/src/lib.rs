@@ -22,6 +22,7 @@ mod assistant;
 mod assistant_backend;
 pub mod commands;
 mod compare;
+pub mod context;
 pub mod deeplink;
 mod dispatch;
 mod field;

@@ -186,3 +186,22 @@ fn snapshot_ascii() {
     app.output.ascii = true;
     check("assets_ascii", &mut app);
 }
+
+#[test]
+fn snapshot_context_menu() {
+    let mut app = app_with_data("staging");
+    let _ = screen(&mut app, W, H);
+    let list = app
+        .regions
+        .borrow()
+        .lists
+        .iter()
+        .find(|l| l.kind == crate::state::ListKind::Assets)
+        .unwrap()
+        .rect;
+    let _ = app.on_event(&Event::Mouse(bmux_tui::event::MouseEvent::new(
+        bmux_tui::event::MouseEventKind::Down(bmux_tui::event::MouseButton::Right),
+        bmux_tui::geometry::Point::new(list.x + 6, list.y + 1),
+    )));
+    check("context_menu", &mut app);
+}

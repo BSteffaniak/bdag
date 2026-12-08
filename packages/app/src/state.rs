@@ -711,6 +711,8 @@ pub enum Modal {
         /// Selection.
         rows: UniformListState,
     },
+    /// What can be done with the thing under the pointer (right click).
+    Context(crate::context::ContextMenu),
     /// A scrollable text (stack traces, run config, tick errors).
     Text {
         /// Title.
@@ -761,6 +763,8 @@ pub enum ListKind {
     Contrast,
     /// The layout menu.
     Layout,
+    /// A context menu.
+    Context,
 }
 
 /// Rows of a list as drawn: row `i` of `rect` is item `first + i`.
@@ -803,6 +807,23 @@ pub struct Regions {
     pub titles: Vec<(crate::panes::PaneId, Rect)>,
     /// Minimized panes (a click restores).
     pub strips: Vec<(crate::panes::PaneId, Rect)>,
+    /// Jobs listed in a location's detail (a click launches one).
+    pub jobs: Vec<(String, String, Rect)>,
+    /// The text box with the keyboard (a click moves its cursor).
+    pub field: Option<FieldRegion>,
+}
+
+/// Where a text box's text was drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FieldRegion {
+    /// The first cell of the text.
+    pub x: u16,
+    /// Its row.
+    pub y: u16,
+    /// Cells it may take.
+    pub width: u16,
+    /// Cells of text before the cursor bar (`None`: no bar drawn).
+    pub bar: Option<u16>,
 }
 
 /// A transient message.

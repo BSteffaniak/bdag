@@ -25,7 +25,7 @@ use crate::state::{App, AssetTab, Modal};
 
 impl App {
     /// The graph index of the cursor's asset.
-    fn cursor_index(&self) -> Option<usize> {
+    pub(crate) fn cursor_index(&self) -> Option<usize> {
         self.assets.visible.get(self.assets.rows.selected).copied()
     }
 

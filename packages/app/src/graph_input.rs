@@ -600,6 +600,74 @@ impl App {
         })
     }
 
+    /// For a right click on the canvas: select the node under the pointer
+    /// (keeping the selection if it is in it). `None` off the canvas.
+    pub(crate) fn graph_select_at(
+        &mut self,
+        x: u16,
+        y: u16,
+    ) -> Option<(crate::context::Place, Update<Msg>)> {
+        use crate::context::Place;
+        if !self.graph_active() {
+            return None;
+        }
+        let view = &self.assets.graph;
+        let v = view.viewport;
+        let inside = x >= v.x && x < v.right() && y >= v.y && y < v.bottom();
+        let on_minimap = view
+            .minimap
+            .is_some_and(|r| x >= r.x && x < r.right() && y >= r.y && y < r.bottom());
+        if !inside || on_minimap {
+            return None;
+        }
+        self.focus = Focus::List;
+        let Some(node) = self.assets.graph.node_at(x, y) else {
+            return Some((Place::GraphCanvas, Update::redraw()));
+        };
+        let index = self
+            .assets
+            .graph
+            .layout
+            .as_ref()
+            .and_then(|l| l.nodes.get(node))
+            .map(|n| n.index);
+        if index.is_some_and(|i| !self.assets.marked.contains(&i)) {
+            self.assets.marked.clear();
+            self.assets.anchor = index;
+        }
+        let update = if self.graph_selected() == Some(node) {
+            Update::redraw()
+        } else {
+            self.graph_select(node)
+        };
+        Some((Place::GraphNode, update))
+    }
+
+    /// The screen cell at the middle of the selected node, if on screen.
+    pub(crate) fn graph_selection_point(&self) -> Option<(u16, u16)> {
+        let node = self.graph_selected()?;
+        let view = &self.assets.graph;
+        let layout = view.layout.as_ref()?;
+        let options = layout.options;
+        let node = layout.nodes.get(node)?;
+        let (sx, sy) = view.to_screen(
+            node.x + options.node_width / 2.0,
+            node.y + options.node_height / 2.0,
+        );
+        let v = view.viewport;
+        let (x, y) = (sx.floor(), sy.floor());
+        (x >= f64::from(v.x)
+            && x < f64::from(v.right())
+            && y >= f64::from(v.y)
+            && y < f64::from(v.bottom()))
+        .then(|| {
+            // In range, checked above.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let point = (x as u16, y as u16);
+            point
+        })
+    }
+
     /// Center the camera on the world point under a minimap cell.
     fn minimap_jump(&mut self, px: u16, py: u16) {
         let view = &mut self.assets.graph;

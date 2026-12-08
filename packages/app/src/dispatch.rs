@@ -48,7 +48,7 @@ impl App {
             }
             Some(Modal::Confirm(_)) => scopes.push(Scope::Confirm),
             Some(Modal::Palette { .. }) => scopes.extend([Scope::Menu, Scope::Input]),
-            Some(Modal::Env { .. } | Modal::Layout { .. }) => {
+            Some(Modal::Env { .. } | Modal::Layout { .. } | Modal::Context(_)) => {
                 scopes.extend([Scope::ListMenu, Scope::Menu]);
             }
             Some(Modal::Appearance(_)) => {
@@ -274,6 +274,7 @@ impl App {
             Action::PaneClose => self.on_focused_pane(WindowCommand::Close),
             Action::PaneWider => self.on_focused_pane(WindowCommand::Grow),
             Action::PaneNarrower => self.on_focused_pane(WindowCommand::Shrink),
+            Action::ContextMenu => self.open_context_menu_here(),
             Action::PaneLayout => {
                 self.modal = Some(Modal::Layout {
                     rows: UniformListState::default(),
@@ -994,6 +995,20 @@ impl App {
                             }
                         })
                     }
+                    Action::MenuClose => {
+                        self.modal = None;
+                        Update::redraw()
+                    }
+                    _ => Update::none(),
+                }
+            }
+            Some(Modal::Context(menu)) => {
+                if let Some(delta) = step {
+                    menu.rows.move_by(delta, menu.items.len(), 10);
+                    return Update::redraw();
+                }
+                match action {
+                    Action::MenuConfirm | Action::ListMenuToggle => self.run_context_item(),
                     Action::MenuClose => {
                         self.modal = None;
                         Update::redraw()

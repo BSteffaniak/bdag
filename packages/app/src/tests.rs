@@ -2719,3 +2719,140 @@ fn multi_partitions_show_as_a_matrix() {
     let _ = app.on_event(&key(KeyCode::Down));
     assert_eq!(app.assets.partition_cursor, 2);
 }
+
+fn right_click_at(x: u16, y: u16) -> Event {
+    Event::Mouse(bmux_tui::event::MouseEvent::new(
+        bmux_tui::event::MouseEventKind::Down(bmux_tui::event::MouseButton::Right),
+        bmux_tui::geometry::Point::new(x, y),
+    ))
+}
+
+fn context_labels(app: &App) -> Vec<String> {
+    match &app.modal {
+        Some(Modal::Context(menu)) => menu.items.iter().map(|i| i.label.clone()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn list_rect(app: &App, kind: crate::state::ListKind) -> bmux_tui::geometry::Rect {
+    app.regions
+        .borrow()
+        .lists
+        .iter()
+        .rev()
+        .find(|l| l.kind == kind)
+        .unwrap()
+        .rect
+}
+
+#[test]
+fn right_clicking_a_row_selects_it_and_offers_its_actions() {
+    let mut app = app_with_data("staging");
+    let _ = screen(&mut app, 160, 44);
+    let list = list_rect(&app, crate::state::ListKind::Assets);
+    let _ = app.on_event(&right_click_at(list.x + 2, list.y + 2));
+    assert_eq!(app.assets.rows.selected, 2, "the row under the pointer");
+    let labels = context_labels(&app);
+    assert!(labels.contains(&"Open the detail".to_owned()), "{labels:?}");
+    assert!(labels.contains(&"Materialize".to_owned()), "{labels:?}");
+    // Drawn, with the bound keys beside the entries.
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("Open the detail"), "{frame}");
+    let menu = list_rect(&app, crate::state::ListKind::Context);
+    assert!(menu.x >= list.x + 2 && menu.y >= list.y + 2);
+    // Hovering highlights, a click runs the entry.
+    let open = labels.iter().position(|l| l == "Open the detail").unwrap();
+    let y = menu.y + u16::try_from(open).unwrap();
+    let _ = app.on_event(&Event::Mouse(bmux_tui::event::MouseEvent::new(
+        bmux_tui::event::MouseEventKind::Move,
+        bmux_tui::geometry::Point::new(menu.x + 2, y),
+    )));
+    match &app.modal {
+        Some(Modal::Context(menu)) => assert_eq!(menu.rows.selected, open),
+        other => panic!("{other:?}"),
+    }
+    let _ = app.on_event(&click_at(menu.x + 2, y));
+    assert!(app.modal.is_none());
+    assert_eq!(app.focus, Focus::Detail);
+}
+
+#[test]
+fn context_menus_follow_the_screen_and_close_like_menus() {
+    let mut app = app_with_data("staging");
+    let _ = app.on_event(&ch('2'));
+    let _ = screen(&mut app, 160, 44);
+    let list = list_rect(&app, crate::state::ListKind::Runs);
+    let _ = app.on_event(&right_click_at(list.x + 2, list.y));
+    let labels = context_labels(&app);
+    assert!(labels.contains(&"Open the run".to_owned()), "{labels:?}");
+    assert!(
+        labels.iter().any(|l| l.starts_with("Re-execute")),
+        "{labels:?}"
+    );
+    let _ = app.on_event(&key(KeyCode::Escape));
+    assert!(app.modal.is_none());
+    // Opened at the bottom-right corner, it still fits on screen.
+    let _ = app.on_event(&right_click_at(159, 43));
+    let _ = screen(&mut app, 160, 44);
+    if let Some(r) = app.regions.borrow().modal {
+        assert!(r.right() <= 160 && r.bottom() <= 44, "{r:?}");
+    }
+    // A click outside closes it.
+    let _ = app.on_event(&click_at(0, 20));
+    assert!(app.modal.is_none());
+}
+
+#[test]
+fn context_menu_key_and_arrows_reach_every_entry() {
+    let mut app = app_with_data("staging");
+    let _ = screen(&mut app, 160, 44);
+    let _ = app.on_event(&Event::Key(bmux_keyboard::KeyStroke {
+        key: KeyCode::F(10),
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::NONE
+        },
+    }));
+    let labels = context_labels(&app);
+    assert!(labels.contains(&"Open the detail".to_owned()), "{labels:?}");
+    let _ = app.on_event(&key(KeyCode::Down));
+    let _ = app.on_event(&key(KeyCode::Enter));
+    assert!(app.modal.is_none() || !matches!(app.modal, Some(Modal::Context(_))));
+}
+
+#[test]
+fn right_clicking_the_graph_offers_node_and_canvas_actions() {
+    let mut app = app_with_big_graph();
+    let _ = app.on_event(&ch('V'));
+    let _ = app.go(Target::Asset {
+        key: "silver/us/payments".to_owned(),
+    });
+    let _ = screen(&mut app, 160, 44);
+    let (x, y) = app
+        .graph_selection_point()
+        .expect("selected node on screen");
+    let _ = app.on_event(&right_click_at(x, y));
+    let labels = context_labels(&app);
+    assert!(labels.contains(&"Fold the group".to_owned()), "{labels:?}");
+    assert!(labels.contains(&"Open the detail".to_owned()), "{labels:?}");
+    let _ = app.on_event(&key(KeyCode::Escape));
+    // Empty canvas: the view's own actions.
+    let v = app.assets.graph.viewport;
+    let empty = (v.x..v.right())
+        .flat_map(|x| (v.y..v.bottom()).map(move |y| (x, y)))
+        .find(|&(x, y)| {
+            app.assets.graph.node_at(x, y).is_none()
+                && !app
+                    .assets
+                    .graph
+                    .minimap
+                    .is_some_and(|r| x >= r.x && x < r.right() && y >= r.y && y < r.bottom())
+        })
+        .unwrap();
+    let _ = app.on_event(&right_click_at(empty.0, empty.1));
+    let labels = context_labels(&app);
+    assert!(
+        labels.contains(&"Fit the whole graph".to_owned()),
+        "{labels:?}"
+    );
+}

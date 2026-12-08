@@ -4,7 +4,7 @@ use bdag_assistant_models::{AppAction, Screen, Target};
 use bdag_client::models::{PartitionState, RunStatus};
 use bdag_graph::{AssetGraph, fuzzy_score};
 use bdag_theme::{Theme, Tone};
-use bmux_tui::event::Event;
+use bmux_tui::event::{Event, MouseButton, MouseEventKind};
 use bmux_tui_runtime::Update;
 
 use crate::keymap::Action;
@@ -595,6 +595,13 @@ impl App {
         match event {
             Event::Key(key) => self.on_key(*key),
             Event::Paste(text) => Some(self.on_paste(text)),
+            // A right click opens a context menu (again, at a new spot).
+            Event::Mouse(mouse)
+                if mouse.kind == MouseEventKind::Down(MouseButton::Right)
+                    && matches!(self.modal, None | Some(Modal::Context(_))) =>
+            {
+                Some(self.open_context_menu(mouse.position.x, mouse.position.y))
+            }
             Event::Mouse(mouse) => {
                 let (consumed, hover) = self.on_pane_mouse(mouse);
                 Some(consumed.unwrap_or_else(|| {

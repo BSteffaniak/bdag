@@ -259,6 +259,7 @@ actions! {
     OpenWeb => Global, "open-web", "web", "Open in the Dagster web UI", "browser link", true, ["o"];
     Copy => Global, "copy", "copy", "Copy the key or id (or the selection's keys)", "yank clipboard", true, ["y"];
     Instance => Global, "instance", "instance", "Instance: daemons, run queue, concurrency pools", "daemon health queue limits pools", true, ["shift+i"];
+    ContextMenu => Global, "context-menu", "menu", "What can be done with the selection (right click)", "actions context right click", false, ["shift+f10"];
     NextPane => Global, "next-pane", "focus", "Focus the next pane", "switch panel", true, ["tab"];
     PreviousPane => Global, "previous-pane", "focus back", "Focus the previous pane", "switch panel", true, ["shift+tab"];
     Filter => Global, "filter", "filter", "Filter the list (search the log on a run)", "search find", true, ["/"];

@@ -1,0 +1,36 @@
+ ◆ bdag   STAGING                                                                   ⠋ ● 1 active  dagster.staging.example.com  ☰ commands
+ 1 ◇ Assets 4   2 ▶ Runs 1   3 ⟳ Automation 0   4 ▤ Backfills   5 ⌂ Locations
+─━━━━━━━━━━━━━──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ Locations ─────────────────╮╭ ◇ Assets  4/4 ───────────────────────────────┤ ▾ ⤢ ├╮╭ gold/sales/revenue ─────────────────────────────────╮
+│ ▸ All assets            4  ││  · bronze/eu/orders/orders_raw         ▦            ││  Info   Lineage   Parts   Events   Auto             │
+│   analytics             1  ││ ▌· gol╭  asset gold/sales/revenue  ────╮            ││                                                     │
+│     sales               1  ││  · sil│  Open the detail        enter  │▐           ││ status      · Unknown                               │
+│   ingest_eu             3  ││  · sil│  Materialize                m  │▐           ││                                                     │
+│     billing             1  ││       │  Lineage                    L  │▐           ││ group       sales                                   │
+│     sales               2  ││       │  Partitions                 P  │▐           ││ location    analytics                               │
+│                            ││       │  Events                     v  │▐           ││ lineage     1 upstream · 0 downstream               │
+│                            ││       │  Automation evaluations     a  │▐           ││                                                     │
+│                            ││       │  Runs                       n  │▐           ││                                                     │
+│                            ││       │  List upstream              u  │▐           ││                                                     │
+│                            ││       │  List downstream            D  │▐           ││                                                     │
+│                            ││       │  Add to the selection   space  │▐           ││                                                     │
+│                            ││       │  Select with upstream       {  │▐           ││                                                     │
+│                            ││       │  Select with downstream     }  │▐           ││                                                     │
+│                            ││       │  Copy the key               y  │▐           ││                                                     │
+│                            ││       │  Open in the web UI         o  │▐           ││                                                     │
+│                            ││       ╰────────────────────────────────╯▐           ││                                                     │
+│                            ││        ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀           ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││ ⠋ loading…                                          │
+╰────────────────────────────╯╰─────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────╯
+ asset gold/sales/revenue                                                                                                       theme vault
+
