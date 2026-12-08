@@ -127,7 +127,7 @@ pub(super) fn detail(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             theme.muted().bg(bg),
         );
     }
-    // Jobs defined here (launch one from the command palette).
+    // Jobs defined here: a click (or the palette) launches one.
     let jobs: Vec<&bdag_client::models::JobInfo> = app
         .jobs
         .data
@@ -149,6 +149,14 @@ pub(super) fn detail(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                 .as_deref()
                 .and_then(|d| d.lines().next())
                 .map_or_default(|d| format!("  {d}"));
+            if y < bottom {
+                job_button(
+                    app,
+                    cx,
+                    job,
+                    Rect::new(inner.x + 2, y, w.saturating_sub(2), 1),
+                );
+            }
             put(
                 cx,
                 &mut y,
@@ -171,4 +179,19 @@ pub(super) fn detail(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             );
         }
     }
+}
+
+/// Register a job's name in `row` as a button that launches it.
+fn job_button(app: &App, cx: &mut PaintCx<'_, '_>, job: &bdag_client::models::JobInfo, row: Rect) {
+    let rect = Rect::new(
+        row.x,
+        row.y,
+        ui::width_of(&job.name).saturating_add(2).min(row.width),
+        1,
+    );
+    app.regions
+        .borrow_mut()
+        .jobs
+        .push((job.name.clone(), job.address.location.clone(), rect));
+    crate::view::pointer::action(cx, rect);
 }

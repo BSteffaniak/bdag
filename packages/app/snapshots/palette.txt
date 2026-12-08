@@ -1,7 +1,7 @@
  ◆ bdag   STAGING                                                                   ⠋ ● 1 active  dagster.staging.example.com  ☰ commands
  1 ◇ Assets 4   2 ▶ Runs 1   3 ⟳ Automation 0   4 ▤ Backfills   5 ⌂ Locations
 ─━━━━━━━━━━━━━──────╭  Commands  ──────────────────────────────────────────────────────────────────────────────────────╮────────────────────
-╭ Locations ────────│ › run a command, or jump to an asset, run, sensor, backfill…▏                                    │───────────────────╮
+╭ Locations ────────│ › ▏run a command, or jump to an asset, run, sensor, backfill…                                    │───────────────────╮
 │ ▸ All assets      │                                                                                                  │  Auto             │
 │   analytics       │ › Switch between the list and the lineage graph                                      assets  V █ │                   │
 │     sales         │ › Materialize the asset, or the selection                                            assets  m █ │                   │

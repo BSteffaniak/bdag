@@ -33,4 +33,4 @@
 │ ▌· ▣ clean · 5 assets  ↑2 ↓2   enter  unfold                                                                     − ━━━━━━━━━━●─── +  58% │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  asset silver/us/payments                                                                                                       theme vault
-  0  fit   .  focus   F  lineage   t  trace   enter  detail   m  materialize   V  list   :  commands
+  0  fit   .  focus   F  lineage   t  trace   enter  detail   z  fold   ^F  find   m  materialize   V  list   :  commands

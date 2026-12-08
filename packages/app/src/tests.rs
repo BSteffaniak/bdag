@@ -2505,6 +2505,22 @@ fn the_run_queue_and_daemons_are_visible() {
     let text = screen(&mut app, 160, 40);
     assert!(text.contains("2 running/10  3 queued"), "{text}");
     assert!(text.contains("⚠ 1 daemon down"), "{text}");
+    // The warning is a button that opens the instance view.
+    let warning = app
+        .regions
+        .borrow()
+        .keys
+        .iter()
+        .find(|(a, _)| *a == crate::keymap::Action::Instance)
+        .map(|(_, r)| *r)
+        .expect("the daemon warning is clickable");
+    let _ = app.on_event(&click_at(warning.x, warning.y));
+    assert!(
+        matches!(app.modal, Some(Modal::Text { .. })),
+        "{:?}",
+        app.modal
+    );
+    app.modal = None;
     let _ = app.on_event(&ch('I'));
     match &app.modal {
         Some(Modal::Text { lines, .. }) => {
@@ -2855,4 +2871,93 @@ fn right_clicking_the_graph_offers_node_and_canvas_actions() {
         labels.contains(&"Fit the whole graph".to_owned()),
         "{labels:?}"
     );
+}
+
+#[test]
+fn jobs_launch_from_a_click_or_the_locations_context_menu() {
+    use bdag_client::models::JobInfo;
+    let mut app = app_with_data("staging");
+    let _ = app.on_message(Msg::Jobs(Ok(vec![JobInfo {
+        name: "nightly_export".to_owned(),
+        description: None,
+        address: RepoAddress {
+            location: "analytics".to_owned(),
+            repository: "__repository__".to_owned(),
+        },
+        is_asset_job: false,
+        presets: Vec::new(),
+    }])));
+    let _ = app.on_message(Msg::Locations(Ok(vec![
+        bdag_client::models::LocationStatus {
+            name: "analytics".to_owned(),
+            loading: false,
+            error: None,
+            updated: 1.0e9,
+            version_key: "v1".to_owned(),
+            repositories: vec!["__repository__".to_owned()],
+            libraries: Vec::new(),
+        },
+    ])));
+    let _ = app.on_event(&ch('5'));
+    let _ = screen(&mut app, 160, 44);
+    let analytics = app
+        .locations
+        .data
+        .iter()
+        .flatten()
+        .position(|l| l.name == "analytics")
+        .unwrap();
+    let list = list_rect(&app, crate::state::ListKind::Locations);
+    let row = list.y + u16::try_from(analytics).unwrap();
+    let _ = app.on_event(&right_click_at(list.x + 2, row));
+    let labels = context_labels(&app);
+    assert!(
+        labels.contains(&"Launch nightly_export…".to_owned()),
+        "{labels:?}"
+    );
+    let _ = app.on_event(&key(KeyCode::Escape));
+    let _ = screen(&mut app, 160, 44);
+    let (_, _, rect) = app.regions.borrow().jobs[0].clone();
+    let _ = app.on_event(&click_at(rect.x + 1, rect.y));
+    assert!(
+        matches!(&app.modal, Some(Modal::Prompt { purpose: crate::state::PromptFor::LaunchJob { job, .. }, .. }) if job == "nightly_export"),
+        "{:?}",
+        app.modal
+    );
+}
+
+#[test]
+fn clicking_in_a_text_box_moves_its_cursor() {
+    let mut app = app_with_data("staging");
+    let _ = app.on_event(&ch(':'));
+    for c in "abcd".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    let _ = screen(&mut app, 160, 44);
+    let field = app.regions.borrow().field.expect("the palette's query");
+    // The cursor bar sits after "abcd"; click on "b".
+    let _ = app.on_event(&click_at(field.x + 1, field.y));
+    let _ = app.on_event(&ch('X'));
+    match &app.modal {
+        Some(Modal::Palette { query, .. }) => assert_eq!(query.value(), "aXbcd"),
+        other => panic!("{other:?}"),
+    }
+    let frame = screen(&mut app, 160, 44);
+    assert!(
+        frame.contains("› aX▏bcd"),
+        "the cursor is drawn where it is"
+    );
+    let _ = app.on_event(&key(KeyCode::Escape));
+    // A kept filter starts editing where it is clicked.
+    let _ = app.on_event(&ch('/'));
+    for c in "gold".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    let _ = app.on_event(&key(KeyCode::Enter));
+    assert!(!app.editing());
+    let _ = screen(&mut app, 160, 44);
+    let field = app.regions.borrow().field.expect("the kept filter");
+    let _ = app.on_event(&click_at(field.x, field.y));
+    assert!(app.editing());
+    assert_eq!(app.assets.filter.cursor(), 0);
 }

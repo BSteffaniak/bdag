@@ -186,11 +186,17 @@ impl App {
 
     fn click(&mut self, x: u16, y: u16, double: bool) -> Update<Msg> {
         let regions = self.regions.borrow().clone();
+        if let Some(update) = self.field_click(regions.field, x, y) {
+            return update;
+        }
         if let Some((screen, _)) = regions.tabs.iter().find(|(_, r)| contains(*r, x, y)) {
             return self.switch_tab(*screen);
         }
         if let Some((action, _)) = regions.keys.iter().find(|(_, r)| contains(*r, x, y)) {
             return self.dispatch_action(*action);
+        }
+        if let Some((job, location, _)) = regions.jobs.iter().find(|(_, _, r)| contains(*r, x, y)) {
+            return self.prompt_launch_job(job.clone(), location.clone());
         }
         if let Some((tab, _)) = regions.asset_tabs.iter().find(|(_, r)| contains(*r, x, y)) {
             self.focus = Focus::Detail;
@@ -219,6 +225,9 @@ impl App {
         if !regions.modal.is_some_and(|r| contains(r, x, y)) {
             return self.close_modal();
         }
+        if let Some(update) = self.field_click(regions.field, x, y) {
+            return update;
+        }
         if let Some((action, _)) = regions.keys.iter().find(|(_, r)| contains(*r, x, y)) {
             return self.dispatch_action(*action);
         }
@@ -228,6 +237,28 @@ impl App {
             return self.pick(list.kind, index, double);
         }
         Update::none()
+    }
+
+    /// A click in a text box moves its cursor there (a filter that is not
+    /// being edited starts editing first).
+    fn field_click(
+        &mut self,
+        field: Option<crate::state::FieldRegion>,
+        x: u16,
+        y: u16,
+    ) -> Option<Update<Msg>> {
+        let field = field.filter(|f| y == f.y && x >= f.x && x < f.x + f.width)?;
+        let mut column = x - field.x;
+        if field.bar.is_some_and(|bar| column > bar) {
+            column -= 1;
+        }
+        let mut update = Update::redraw();
+        if self.modal.is_none() && !self.editing() {
+            update = update.merge(self.run_action(Action::Filter));
+        }
+        let text = self.active_field()?;
+        text.place_cursor(column);
+        Some(update)
     }
 
     fn wheel(&mut self, x: u16, y: u16, delta: isize) -> Update<Msg> {

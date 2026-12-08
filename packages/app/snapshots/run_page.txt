@@ -33,4 +33,4 @@
 │                                                        ││                                                                                │
 ╰────────────────────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────╯
  run aaaaaaaa-1111                                                                                                              theme vault
-  /  search   ]  next error   e  errors   -  level   F  follow   enter  detail   c  compute   R  re-exec   esc  back
+  /  search   ]  next error   e  errors   -  level   F  follow   enter  detail   c  compute   R  re-exec   esc  back   [  previous error

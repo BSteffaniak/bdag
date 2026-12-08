@@ -279,21 +279,20 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
                 if *find { " Find asset " } else { " Commands " },
             );
             app.regions.borrow_mut().modal = Some(area);
-            let shown = if query.is_empty() {
-                Span::styled(query.placeholder.clone(), theme.muted().bg(overlay))
-            } else {
-                Span::styled(query.value().to_owned(), theme.text().bg(overlay))
-            };
-            ui::put(
-                cx,
-                inner.x,
+            let (mut spans, bar) = ui::field_or_placeholder(
+                query,
+                theme.text().bg(overlay),
+                theme.muted().bg(overlay),
+                theme.accent().bg(overlay),
+            );
+            spans.insert(0, Span::styled("› ", theme.accent().bg(overlay)));
+            ui::put(cx, inner.x, inner.y, inner.width, &Line::from_spans(spans));
+            ui::field_region(
+                &app.regions,
+                inner.x + 2,
                 inner.y,
-                inner.width,
-                &Line::from_spans(vec![
-                    Span::styled("› ", theme.accent().bg(overlay)),
-                    shown,
-                    Span::styled("▏", theme.accent().bg(overlay)),
-                ]),
+                inner.width.saturating_sub(2),
+                bar,
             );
             let list_area = Rect::new(
                 inner.x,
@@ -393,16 +392,19 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
                     theme.tone_text(Tone::Warning).bg(overlay),
                 );
                 y += 1;
-                ui::put(
-                    cx,
-                    inner.x,
+                let (mut spans, bar) = ui::field_spans(
+                    typed,
+                    strong(&theme).bg(overlay),
+                    Some(theme.accent().bg(overlay)),
+                );
+                spans.insert(0, Span::styled("› ", theme.accent().bg(overlay)));
+                ui::put(cx, inner.x, y, inner.width, &Line::from_spans(spans));
+                ui::field_region(
+                    &app.regions,
+                    inner.x + 2,
                     y,
-                    inner.width,
-                    &Line::from_spans(vec![
-                        Span::styled("› ", theme.accent().bg(overlay)),
-                        Span::styled(typed.value().to_owned(), strong(&theme).bg(overlay)),
-                        Span::styled("▏", theme.accent().bg(overlay)),
-                    ]),
+                    inner.width.saturating_sub(2),
+                    bar,
                 );
                 y += 2;
             }
@@ -681,21 +683,28 @@ fn prompt(app: &App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         &note,
         theme.muted().bg(overlay),
     );
-    let shown = if field.is_empty() {
-        Span::styled(field.placeholder.clone(), theme.muted().bg(overlay))
-    } else {
-        Span::styled(field.value().to_owned(), strong(&theme).bg(overlay))
-    };
+    let prefix = format!("{label} › ");
+    let (mut spans, bar) = ui::field_or_placeholder(
+        field,
+        strong(&theme).bg(overlay),
+        theme.muted().bg(overlay),
+        theme.accent().bg(overlay),
+    );
+    spans.insert(0, Span::styled(prefix.clone(), theme.accent().bg(overlay)));
     ui::put(
         cx,
         inner.x,
         inner.y + 2,
         inner.width,
-        &Line::from_spans(vec![
-            Span::styled(format!("{label} › "), theme.accent().bg(overlay)),
-            shown,
-            Span::styled("▏", theme.accent().bg(overlay)),
-        ]),
+        &Line::from_spans(spans),
+    );
+    let pw = ui::width_of(&prefix);
+    ui::field_region(
+        &app.regions,
+        inner.x + pw,
+        inner.y + 2,
+        inner.width.saturating_sub(pw),
+        bar,
     );
     super::chrome::action_hints(
         app,

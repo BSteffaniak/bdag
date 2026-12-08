@@ -75,6 +75,34 @@ impl TextField {
         self.cursor
     }
 
+    /// Move the cursor to the character at display column `column` (a
+    /// click), or to the end past the text.
+    pub fn place_cursor(&mut self, column: u16) {
+        let mut x = 0u16;
+        let mut cursor = 0;
+        for c in self.display().chars() {
+            let w = crate::ui::width_of(c.encode_utf8(&mut [0; 4]));
+            // Past the middle of a character puts the cursor after it.
+            if x + w.div_ceil(2) > column {
+                break;
+            }
+            x += w;
+            cursor += 1;
+        }
+        self.cursor = cursor;
+    }
+
+    /// The displayed text split at the cursor.
+    #[must_use]
+    pub fn split_at_cursor(&self) -> (String, String) {
+        let shown = self.display();
+        let at = shown
+            .char_indices()
+            .nth(self.cursor)
+            .map_or(shown.len(), |(i, _)| i);
+        (shown[..at].to_owned(), shown[at..].to_owned())
+    }
+
     /// Replace the text (cursor to end).
     pub fn set(&mut self, value: &str) {
         value.clone_into(&mut self.text);

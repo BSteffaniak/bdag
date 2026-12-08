@@ -42,6 +42,61 @@ pub fn put_str(cx: &mut PaintCx<'_, '_>, x: u16, y: u16, width: u16, text: &str,
     );
 }
 
+/// A text field's spans: its text with the cursor bar where the cursor is
+/// (`bar: None` hides the bar), and where the text was drawn, for clicks.
+#[must_use]
+pub fn field_spans(
+    field: &crate::field::TextField,
+    style: Style,
+    bar: Option<Style>,
+) -> (Vec<Span>, Option<u16>) {
+    let Some(bar) = bar else {
+        return (vec![Span::styled(field.display(), style)], None);
+    };
+    let (before, after) = field.split_at_cursor();
+    let at = width_of(&before);
+    (
+        vec![
+            Span::styled(before, style),
+            Span::styled("▏", bar),
+            Span::styled(after, style),
+        ],
+        Some(at),
+    )
+}
+
+/// Record where a text box's text starts, so a click can move its cursor.
+pub fn field_region(
+    regions: &std::cell::RefCell<crate::state::Regions>,
+    x: u16,
+    y: u16,
+    width: u16,
+    bar: Option<u16>,
+) {
+    regions.borrow_mut().field = Some(crate::state::FieldRegion { x, y, width, bar });
+}
+
+/// A field's spans, or its placeholder after the bar when empty.
+#[must_use]
+pub fn field_or_placeholder(
+    field: &crate::field::TextField,
+    style: Style,
+    placeholder: Style,
+    bar: Style,
+) -> (Vec<Span>, Option<u16>) {
+    if field.is_empty() {
+        (
+            vec![
+                Span::styled("▏", bar),
+                Span::styled(field.placeholder.clone(), placeholder),
+            ],
+            Some(0),
+        )
+    } else {
+        field_spans(field, style, Some(bar))
+    }
+}
+
 /// Display width as `u16`.
 #[must_use]
 pub fn width_of(text: &str) -> u16 {

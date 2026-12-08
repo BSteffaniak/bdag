@@ -58,6 +58,8 @@ pub fn header(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             theme.accent().bg(raised),
         ));
     }
+    // The daemon warning opens the instance view.
+    let mut daemons: Option<usize> = None;
     if let Some(down) = app
         .instance
         .data
@@ -65,6 +67,7 @@ pub fn header(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         .map(bdag_client::models::InstanceInfo::unhealthy_daemons)
         .filter(|d| !d.is_empty())
     {
+        daemons = Some(right.len());
         right.push(Span::styled(
             format!(
                 "⚠ {} down  ",
@@ -124,10 +127,23 @@ pub fn header(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         buttons.push((crate::keymap::Action::Assistant, format!(" ✦ ask {key}")));
     }
     let buttons_w: u16 = buttons.iter().map(|(_, t)| ui::width_of(t) + 1).sum();
+    let daemons_at: Option<(u16, u16)> = daemons.map(|i| {
+        let before: u16 = right[..i].iter().map(|s| ui::width_of(&s.content)).sum();
+        (before, ui::width_of(right[i].content.trim_end()))
+    });
     let right = Line::from_spans(right);
     let rw = ui::line_width(&right);
     if rw + buttons_w + x < top.right() {
-        ui::put(cx, top.right() - rw - buttons_w, top.y, rw, &right);
+        let rx = top.right() - rw - buttons_w;
+        ui::put(cx, rx, top.y, rw, &right);
+        if let Some((before, w)) = daemons_at {
+            press(
+                app,
+                cx,
+                crate::keymap::Action::Instance,
+                Rect::new(rx + before, top.y, w, 1),
+            );
+        }
     }
     if buttons_w + x < top.right() {
         let mut bx = top.right() - buttons_w;
@@ -267,27 +283,7 @@ pub fn status(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         _ => (None, false),
     };
     let left = match field {
-        Some(field) if editing || !field.is_empty() => {
-            let value = field.value();
-            let shown = if value.is_empty() && editing {
-                Span::styled(format!(" {}", field.placeholder), theme.muted().bg(raised))
-            } else {
-                Span::styled(format!(" {value}"), theme.text().bg(raised))
-            };
-            Line::from_spans(vec![
-                Span::styled(
-                    app.keymap
-                        .key(crate::keymap::Action::Filter)
-                        .map_or_default(|k| format!(" {k} ")),
-                    theme.key(),
-                ),
-                shown,
-                Span::styled(
-                    if editing { "▏" } else { "" }.to_owned(),
-                    theme.accent().bg(raised),
-                ),
-            ])
-        }
+        Some(field) if editing || !field.is_empty() => filter_line(app, area, field, editing),
         _ => Line::from_spans(vec![Span::styled(
             app.current_target()
                 .map_or_default(|t| format!(" {}", crate::assistant::describe(&t))),
@@ -331,6 +327,42 @@ pub fn status(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     }
 }
 
+/// The filter being edited (or kept) in the status row; a click edits
+/// it with the cursor where clicked.
+fn filter_line(app: &App, area: Rect, field: &crate::field::TextField, editing: bool) -> Line {
+    let theme = app.theme;
+    let raised = color(theme.raised);
+    let key = app
+        .keymap
+        .key(crate::keymap::Action::Filter)
+        .map_or_default(|k| format!(" {k} "));
+    let (spans, bar) = if editing {
+        ui::field_or_placeholder(
+            field,
+            theme.text().bg(raised),
+            theme.muted().bg(raised),
+            theme.accent().bg(raised),
+        )
+    } else {
+        ui::field_spans(field, theme.text().bg(raised), None)
+    };
+    // A click on the filter edits it, with the cursor where clicked.
+    let at = area.x + ui::width_of(&key) + 1;
+    ui::field_region(
+        &app.regions,
+        at,
+        area.y,
+        area.right().saturating_sub(at).min(60),
+        bar,
+    );
+    let mut all = vec![
+        Span::styled(key, theme.key()),
+        Span::styled(" ", theme.text().bg(raised)),
+    ];
+    all.extend(spans);
+    Line::from_spans(all)
+}
+
 /// The action that switches to a tab.
 const fn tab_action(screen: Screen) -> crate::keymap::Action {
     use crate::keymap::Action;
@@ -364,7 +396,7 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         ui::key_hints(cx, area, &hints, &theme, bg);
         return;
     }
-    let actions: Vec<(A, &str)> = if app.modal.is_some() {
+    let mut actions: Vec<(A, &str)> = if app.modal.is_some() {
         Vec::new()
     } else if app.focus == Focus::Assistant && app.assistant.open {
         if app.assistant.pending_permission().is_some() {
@@ -415,6 +447,7 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                     ],
                     AssetTab::Partitions => vec![
                         (A::Materialize, "materialize"),
+                        (A::BackfillRange, "backfill range"),
                         (A::BackfillFailed, "backfill failed"),
                         (A::BackfillMissing, "backfill missing"),
                         (A::AssetRuns, "runs"),
@@ -448,6 +481,8 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                     (A::GraphLineage, "lineage"),
                     (A::GraphTrace, "trace"),
                     (A::GraphDetails, "detail"),
+                    (A::GraphFold, "fold"),
+                    (A::FindAsset, "find"),
                     (A::Materialize, "materialize"),
                     (A::ToggleGraph, "list"),
                     (A::Palette, "commands"),
@@ -470,6 +505,7 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                     (A::Compute, "stdout/err"),
                     (A::Reexecute, "re-execute"),
                     (A::Terminate, "terminate"),
+                    (A::CompareRuns, "compare"),
                     (A::Escape, "back"),
                 ],
                 Some(_) => vec![
@@ -482,6 +518,9 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                     (A::Compute, "compute"),
                     (A::Reexecute, "re-exec"),
                     (A::Escape, "back"),
+                    // Last, so a narrow row drops these before "back".
+                    (A::PreviousError, "previous error"),
+                    (A::CompareRuns, "compare"),
                 ],
                 None => vec![
                     (A::Filter, "filter"),
@@ -498,6 +537,7 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                 (A::ToggleInstigator, "start/stop"),
                 (A::Open, "ticks"),
                 (A::InstigatorRuns, "runs"),
+                (A::SensorCursor, "cursor"),
                 (A::Help, "help"),
             ],
             Screen::Backfills => vec![
@@ -513,6 +553,10 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             ],
         }
     };
+    // Buttons that only sometimes apply are left out when they do not.
+    actions.retain(|(action, _)| {
+        !matches!(action, A::SensorCursor | A::FindAsset) || action.available(app)
+    });
     action_hints(app, cx, area, &actions, bg);
 }
 
