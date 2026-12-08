@@ -191,14 +191,15 @@ impl App {
 
     fn click(&mut self, x: u16, y: u16, double: bool) -> Update<Msg> {
         let regions = self.regions.borrow().clone();
+        // Buttons first: some sit inside the filter's clickable stretch (☆).
+        if let Some((action, _)) = regions.keys.iter().find(|(_, r)| contains(*r, x, y)) {
+            return self.dispatch_action(*action);
+        }
         if let Some(update) = self.field_click(regions.field, x, y) {
             return update;
         }
         if let Some((screen, _)) = regions.tabs.iter().find(|(_, r)| contains(*r, x, y)) {
             return self.switch_tab(*screen);
-        }
-        if let Some((action, _)) = regions.keys.iter().find(|(_, r)| contains(*r, x, y)) {
-            return self.dispatch_action(*action);
         }
         if let Some((item, _)) = regions.reasoning.iter().find(|(_, r)| contains(*r, x, y)) {
             let item = *item;

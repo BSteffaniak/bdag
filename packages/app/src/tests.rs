@@ -4547,3 +4547,41 @@ fn key_with(code: KeyCode, modifiers: Modifiers) -> Event {
         modifiers,
     })
 }
+
+#[test]
+fn clicking_the_star_saves_or_lists() {
+    let mut app = app_with_data("staging");
+    app.assets.filter.set("group:sales");
+    let _ = app.recompute_assets();
+    let frame = screen(&mut app, 160, 44);
+    let (row, line) = frame
+        .lines()
+        .enumerate()
+        .find(|(_, l)| l.contains("☆ save"))
+        .expect("the star");
+    let col = line.chars().take_while(|c| *c != '☆').count();
+    let _ = app.on_event(&click_at(
+        u16::try_from(col).unwrap(),
+        u16::try_from(row).unwrap(),
+    ));
+    assert!(
+        matches!(app.modal, Some(Modal::Prompt { .. })),
+        "the save dialog: {:?}, editing {}",
+        app.modal,
+        app.assets.filter_editing
+    );
+    // Saved, the same spot lists the saved filters.
+    type_text(&mut app, "sales");
+    let _ = app.on_event(&key(KeyCode::Enter));
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("★ sales"), "{frame}");
+    let _ = app.on_event(&click_at(
+        u16::try_from(col).unwrap(),
+        u16::try_from(row).unwrap(),
+    ));
+    assert!(
+        matches!(app.modal, Some(Modal::Context(_))),
+        "{:?}",
+        app.modal
+    );
+}
