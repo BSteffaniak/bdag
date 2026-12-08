@@ -126,6 +126,9 @@ pub struct GraphView {
     pub anchor_after: Option<(usize, (f64, f64))>,
     /// The layout being computed in the background.
     pub pending: Option<LayoutKey>,
+    /// When the list replaced the graph: the selected node then, so coming
+    /// back keeps the camera where it was (moving only to a new selection).
+    pub left_with: Option<Option<usize>>,
 }
 
 /// What a layout is built from: the assets shown and the folded clusters.

@@ -48,15 +48,29 @@ impl App {
             AssetView::Graph => AssetView::List,
         };
         self.focus = Focus::List;
-        if self.assets.view == AssetView::Graph {
-            self.assets.graph.detail_open = false;
-            self.assets.graph.needs_framing = true;
-            return self
-                .sync_graph()
-                .merge(self.request_latest_window())
-                .merge(Update::redraw());
+        if self.assets.view == AssetView::List {
+            self.assets.graph.left_with = Some(self.graph_selected());
+            return Update::redraw();
         }
-        Update::redraw()
+        self.assets.graph.detail_open = false;
+        let left_with = self.assets.graph.left_with.take();
+        let same_layout = !self.assets.graph.stale(&self.assets.visible);
+        match left_with {
+            // Back to the same graph: the camera stays where it was, and
+            // moves only to show an asset picked in the list meanwhile.
+            Some(before) if same_layout => {
+                let now = self.graph_selected();
+                if now != before
+                    && let Some(node) = now
+                {
+                    self.assets.graph.reveal(node);
+                }
+            }
+            _ => self.assets.graph.needs_framing = true,
+        }
+        self.sync_graph()
+            .merge(self.request_latest_window())
+            .merge(Update::redraw())
     }
 
     /// Rebuild the layout when the visible assets changed: inline for small

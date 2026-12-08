@@ -2961,3 +2961,41 @@ fn clicking_in_a_text_box_moves_its_cursor() {
     assert!(app.editing());
     assert_eq!(app.assets.filter.cursor(), 0);
 }
+
+#[test]
+fn going_back_to_the_graph_keeps_the_camera_where_it_was() {
+    let mut app = app_with_big_graph();
+    let _ = app.on_event(&ch('V'));
+    let _ = screen(&mut app, 160, 44);
+    app.assets.graph.settle();
+    let _ = screen(&mut app, 160, 44);
+    // Look somewhere else without changing the selection.
+    for _ in 0..6 {
+        let _ = app.on_event(&ch('L'));
+    }
+    app.assets.graph.settle();
+    let _ = screen(&mut app, 160, 44);
+    let looked_at = app.assets.graph.camera;
+    let selected = app.assets.rows.selected;
+    // To the list and back.
+    let _ = app.on_event(&ch('V'));
+    let _ = screen(&mut app, 160, 44);
+    let _ = app.on_event(&ch('V'));
+    let _ = screen(&mut app, 160, 44);
+    app.assets.graph.settle();
+    assert_eq!(app.assets.rows.selected, selected);
+    assert_eq!(app.assets.graph.camera, looked_at, "the camera stayed put");
+    // An asset picked in the list meanwhile is brought into view.
+    let _ = app.on_event(&ch('V'));
+    let _ = app.go(Target::Asset {
+        key: "silver/us/payments".to_owned(),
+    });
+    let _ = app.on_event(&ch('V'));
+    let _ = screen(&mut app, 160, 44);
+    app.assets.graph.settle();
+    let _ = screen(&mut app, 160, 44);
+    assert!(
+        app.graph_selection_point().is_some(),
+        "the new pick is on screen"
+    );
+}

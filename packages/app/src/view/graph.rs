@@ -393,10 +393,16 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
 
     // Layout write-back: the canvas size, and the first framing.
     let resized = app.assets.graph.viewport != canvas;
+    // A resize keeps the selection in view only if it was in view: after
+    // panning away from it, the camera stays where it was put.
+    let selection_shown = selected.is_some_and(|s| app.assets.graph.visible_nodes().contains(&s));
     app.assets.graph.viewport = canvas;
     if app.assets.graph.needs_framing {
         frame_initial(&mut app.assets.graph, &layout, selected);
-    } else if resized && let Some(s) = selected {
+    } else if resized
+        && selection_shown
+        && let Some(s) = selected
+    {
         app.assets.graph.reveal(s);
         app.assets.graph.settle();
     }
