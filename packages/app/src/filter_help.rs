@@ -99,26 +99,22 @@ impl App {
         suggest::runs(self.runs.filter.value(), self.runs.filter.cursor(), &src)
     }
 
-    /// Move the highlighted suggestion.
+    /// Move the highlight over the rows: the filter as typed (0), then
+    /// each suggestion.
     pub fn move_suggestion(&mut self, delta: isize) -> Update<Msg> {
-        let n = self.filter_help.items.len();
-        if n == 0 {
+        let last = isize::try_from(self.filter_help.items.len()).unwrap_or(0);
+        let at = isize::try_from(self.filter_pick).unwrap_or(0);
+        let next = usize::try_from((at + delta).clamp(0, last)).unwrap_or(0);
+        if next == self.filter_pick {
             return Update::none();
         }
-        let n = isize::try_from(n).unwrap_or(1);
-        let at = isize::try_from(self.filter_pick).unwrap_or(0);
-        self.filter_pick = usize::try_from((at + delta).rem_euclid(n)).unwrap_or(0);
+        self.filter_pick = next;
         Update::redraw()
     }
 
-    /// Apply a suggestion (the highlighted one by default) and keep typing.
+    /// Apply suggestion `index` and keep typing.
     pub fn accept_suggestion(&mut self, index: Option<usize>) -> Update<Msg> {
-        let Some(item) = self
-            .filter_help
-            .items
-            .get(index.unwrap_or(self.filter_pick))
-            .cloned()
-        else {
+        let Some(item) = index.and_then(|i| self.filter_help.items.get(i)).cloned() else {
             return Update::none();
         };
         let Some(field) = self.active_field() else {
@@ -199,6 +195,7 @@ impl App {
         if !regions.filter_help.is_some_and(inside) {
             return None;
         }
+        // Row 0 is the filter as typed; suggestion i is row i + 1.
         let pick = regions
             .suggestions
             .iter()
@@ -212,7 +209,8 @@ impl App {
         drop(regions);
         Some(match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => match (pick, key) {
-                (Some(i), _) => self.accept_suggestion(Some(i)),
+                (Some(0), _) => self.submit_field(crate::keymap::Action::InputSubmit),
+                (Some(row), _) => self.accept_suggestion(Some(row - 1)),
                 (None, Some(action)) => self.dispatch_action(action),
                 _ => Update::none(),
             },

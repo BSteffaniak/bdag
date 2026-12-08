@@ -445,10 +445,9 @@ actions! {
     InputDeleteWord => Input, "delete-word", "delete word", "Delete the word before the cursor", "", false, ["ctrl+w", "alt+backspace"];
     InputDeleteToStart => Input, "delete-to-start", "delete to start", "Delete to the start", "", false, ["ctrl+u"];
     InputDeleteToEnd => Input, "delete-to-end", "delete to end", "Delete to the end", "", false, ["ctrl+k"];
-    FilterDone => Filter, "done", "done", "Leave the filter, keeping it", "", false, ["down"];
-    FilterComplete => Filter, "complete", "complete", "Use the highlighted suggestion", "", false, ["tab"];
-    FilterNextSuggestion => Filter, "next-suggestion", "next", "Highlight the next suggestion", "", false, ["ctrl+n"];
-    FilterPreviousSuggestion => Filter, "previous-suggestion", "previous", "Highlight the previous suggestion", "", false, ["ctrl+p", "shift+tab"];
+    FilterComplete => Filter, "complete", "complete", "Complete with the highlighted suggestion (or the first)", "", false, ["tab"];
+    FilterNextSuggestion => Filter, "next-suggestion", "choose", "Highlight the next suggestion (without any, leave the filter)", "", false, ["down", "ctrl+n"];
+    FilterPreviousSuggestion => Filter, "previous-suggestion", "choose", "Highlight the previous suggestion", "", false, ["up", "ctrl+p", "shift+tab"];
 
     // Assistant
     AssistantSend => Assistant, "send", "send", "Send the message", "", false, ["enter"];
@@ -646,6 +645,17 @@ impl Keymap {
     #[must_use]
     pub fn key(&self, action: Action) -> Option<String> {
         self.keys(action).first().map(|k| display_key(k))
+    }
+
+    /// The action's key, preferring one without modifiers (an arrow over
+    /// `ctrl+n`), for hints.
+    #[must_use]
+    pub fn plain_key(&self, action: Action) -> Option<String> {
+        let keys = self.keys(action);
+        keys.iter()
+            .find(|k| !k.contains('+'))
+            .or_else(|| keys.first())
+            .map(|k| display_key(k))
     }
 
     /// Whether configuration claims a stroke in a scope (so it must not be

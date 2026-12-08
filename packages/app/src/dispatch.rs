@@ -477,8 +477,21 @@ impl App {
             | Action::ContrastReset => self.appearance_action(action),
 
             // Text boxes
-            Action::InputSubmit | Action::FilterDone => self.submit_field(action),
-            Action::FilterComplete => self.accept_suggestion(None),
+            // Enter on a highlighted suggestion uses it; on the filter as
+            // typed, it is done.
+            Action::InputSubmit if self.filter_help_open() && self.filter_pick > 0 => {
+                self.accept_suggestion(Some(self.filter_pick - 1))
+            }
+            Action::InputSubmit => self.submit_field(action),
+            Action::FilterComplete => {
+                let index = self.filter_pick.saturating_sub(1);
+                self.accept_suggestion(Some(index))
+            }
+            Action::FilterNextSuggestion
+                if !self.filter_help_open() || self.filter_help.items.is_empty() =>
+            {
+                self.submit_field(Action::InputSubmit)
+            }
             Action::FilterNextSuggestion => self.move_suggestion(1),
             Action::FilterPreviousSuggestion => self.move_suggestion(-1),
             Action::InputCancel => self.cancel_field(),
@@ -558,7 +571,7 @@ impl App {
     }
 
     /// Leave a text box: submit a prompt, or keep a filter.
-    fn submit_field(&mut self, action: Action) -> Update<Msg> {
+    pub(crate) fn submit_field(&mut self, action: Action) -> Update<Msg> {
         match &self.modal {
             Some(Modal::Prompt { .. }) if action == Action::InputSubmit => self.submit_prompt(),
             Some(Modal::Launch(_)) if action == Action::InputSubmit => self.launch_submit_field(),

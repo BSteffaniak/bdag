@@ -4331,7 +4331,8 @@ fn the_filter_helper_suggests_completes_and_remembers() {
     let _ = app.on_event(&key(KeyCode::Backspace));
     type_text(&mut app, "stat");
     let _ = screen(&mut app, 160, 44);
-    let (_, rect) = app.regions.borrow().suggestions[0];
+    // Row 0 is the filter as typed; the first suggestion is row 1.
+    let (_, rect) = app.regions.borrow().suggestions[1];
     let _ = app.on_event(&click_at(rect.x + 3, rect.y));
     assert!(app.assets.filter_editing, "still typing");
     assert_eq!(app.assets.filter.value(), "group:sales status:");
@@ -4380,4 +4381,51 @@ fn clicking_the_graph_leaves_the_filter() {
     let _ = app.on_event(&ch('l'));
     let _ = app.on_event(&ch('0'));
     assert_eq!(app.assets.filter.value(), "group:sales");
+}
+
+#[test]
+fn arrows_choose_and_enter_uses_the_highlighted_row() {
+    let mut app = app_with_data("staging");
+    let _ = app.on_event(&ch('/'));
+    type_text(&mut app, "group:");
+    let frame = screen(&mut app, 160, 44);
+    assert!(
+        frame.contains("▸ group:"),
+        "the filter as typed comes first: {frame}"
+    );
+    assert_eq!(app.filter_pick, 0);
+    // Down to a suggestion; Enter uses it and keeps the filter open.
+    let _ = app.on_event(&key(KeyCode::Down));
+    assert_eq!(app.filter_pick, 1);
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("enter  use"), "{frame}");
+    let chosen = app.filter_help.items[0].text.clone();
+    let _ = app.on_event(&key(KeyCode::Enter));
+    assert_eq!(app.assets.filter.value(), chosen);
+    assert!(app.assets.filter_editing);
+    assert_eq!(app.filter_pick, 0, "back on the filter as typed");
+    // Up stops at the first row; Enter there finishes.
+    let _ = app.on_event(&key(KeyCode::Down));
+    let _ = app.on_event(&key(KeyCode::Up));
+    let _ = app.on_event(&key(KeyCode::Up));
+    assert_eq!(app.filter_pick, 0);
+    let _ = app.on_event(&key(KeyCode::Enter));
+    assert!(!app.assets.filter_editing);
+    assert_eq!(app.assets.filter.value(), chosen);
+}
+
+#[test]
+fn hovering_a_suggestion_highlights_it_for_enter() {
+    let mut app = app_with_data("staging");
+    let _ = app.on_event(&ch('/'));
+    type_text(&mut app, "kin");
+    let _ = screen(&mut app, 160, 44);
+    let (_, rect) = app.regions.borrow().suggestions[1];
+    let _ = app.on_event(&Event::Mouse(bmux_tui::event::MouseEvent::new(
+        bmux_tui::event::MouseEventKind::Move,
+        bmux_tui::geometry::Point::new(rect.x + 3, rect.y),
+    )));
+    assert_eq!(app.filter_pick, 1);
+    let _ = app.on_event(&key(KeyCode::Enter));
+    assert_eq!(app.assets.filter.value(), "kind:");
 }

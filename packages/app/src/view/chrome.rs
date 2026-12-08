@@ -402,7 +402,8 @@ pub fn filter_help(app: &App, cx: &mut PaintCx<'_, '_>, full: Rect) {
         _ => bdag_client::models::format::plural(app.visible_runs().len(), "run", "runs"),
     };
     let shown_problems = problems.len().min(2);
-    let rows = 1 + shown_problems + usize::from(!help.items.is_empty()) + help.items.len() + 1;
+    // Problems, the filter as typed, a title, the suggestions, the hints.
+    let rows = shown_problems + 1 + usize::from(!help.items.is_empty()) + help.items.len() + 1;
     let height = u16::try_from(rows + 2).unwrap_or(u16::MAX);
     let bottom = full.y + full.height.saturating_sub(2);
     let top_limit = full.y + 3;
@@ -416,36 +417,94 @@ pub fn filter_help(app: &App, cx: &mut PaintCx<'_, '_>, full: Rect) {
     ui::fill(cx, area, theme.base());
     let title = Line::from_spans(vec![Span::styled(" Filter help ", theme.title().bg(bg))]);
     let inner = ui::panel(cx, area, &theme, Some(&title), true, bg);
-    if inner.height == 0 {
+    if inner.height < 2 {
         return;
     }
+    let w = inner.width.saturating_sub(2);
     let mut y = inner.y;
-    let last = inner.y + inner.height;
-    ui::put_str(
-        cx,
-        inner.x + 1,
-        y,
-        inner.width.saturating_sub(2),
-        &summary,
-        theme.text().bg(bg),
-    );
-    y += 1;
+    let last = inner.y + inner.height - 1;
     for problem in problems.iter().take(shown_problems) {
         if y >= last {
             return;
         }
-        let text = ui::ellipsize(
-            &format!("⚠ {problem}"),
-            usize::from(inner.width.saturating_sub(2)),
-        );
+        let text = ui::ellipsize(&format!("⚠ {problem}"), usize::from(w));
         ui::put_str(
             cx,
             inner.x + 1,
             y,
-            inner.width.saturating_sub(2),
+            w,
             &text,
             theme.tone_text(Tone::Warning).bg(bg),
         );
+        y += 1;
+    }
+    let typed = match app.tab {
+        Screen::Assets => app.assets.filter.value(),
+        _ => app.runs.filter.value(),
+    };
+    let typed = if typed.trim().is_empty() {
+        "everything (no filter)".to_owned()
+    } else {
+        typed.trim().to_owned()
+    };
+    let label_w = help
+        .items
+        .iter()
+        .map(|s| ui::width_of(&s.label))
+        .chain([ui::width_of(&typed)])
+        .max()
+        .unwrap_or(0)
+        .min(inner.width.saturating_sub(5) * 3 / 5);
+    let row = |cx: &mut PaintCx<'_, '_>, y: u16, index: usize, label: &str, detail: &str| {
+        let rect = Rect::new(inner.x, y, inner.width, 1);
+        let picked = index == app.filter_pick;
+        let plain = theme.text().bg(bg);
+        ui::fill(cx, rect, if picked { theme.selected() } else { plain });
+        let marker = if picked { "▸" } else { " " };
+        ui::put_str(
+            cx,
+            inner.x,
+            y,
+            1,
+            marker,
+            if picked {
+                theme.selected()
+            } else {
+                theme.accent().bg(bg)
+            },
+        );
+        let label_style = match (picked, index) {
+            (true, _) => theme.selected(),
+            (false, 0) => plain,
+            _ => theme.accent().bg(bg),
+        };
+        ui::put_str(
+            cx,
+            inner.x + 2,
+            y,
+            label_w,
+            &ui::ellipsize(label, usize::from(label_w)),
+            label_style,
+        );
+        let dx = inner.x + 2 + label_w + 2;
+        let room = inner.right().saturating_sub(dx + 1);
+        ui::put_str(
+            cx,
+            dx,
+            y,
+            room,
+            &ui::ellipsize(detail, usize::from(room)),
+            if picked {
+                theme.selected()
+            } else {
+                theme.muted().bg(bg)
+            },
+        );
+        app.regions.borrow_mut().suggestions.push((index, rect));
+        super::pointer::action(cx, rect);
+    };
+    if y < last {
+        row(cx, y, 0, &typed, &format!("as typed · {summary}"));
         y += 1;
     }
     if !help.items.is_empty() && y < last {
@@ -453,76 +512,39 @@ pub fn filter_help(app: &App, cx: &mut PaintCx<'_, '_>, full: Rect) {
             cx,
             inner.x + 1,
             y,
-            inner.width.saturating_sub(2),
+            w,
             &help.title,
             theme.muted().bg(bg).add_modifier(Modifier::BOLD),
         );
         y += 1;
     }
-    let label_w = help
-        .items
-        .iter()
-        .map(|s| ui::width_of(&s.label))
-        .max()
-        .unwrap_or(0)
-        .min(inner.width.saturating_sub(4) * 3 / 5);
     for (i, item) in help.items.iter().enumerate() {
-        if y + 1 >= last {
+        if y >= last {
             break;
         }
-        let row = Rect::new(inner.x, y, inner.width, 1);
-        let picked = i == app.filter_pick;
-        let row_bg = if picked {
-            theme.selected()
-        } else {
-            theme.text().bg(bg)
-        };
-        ui::fill(cx, row, row_bg);
-        let label = ui::ellipsize(&item.label, usize::from(label_w));
-        ui::put_str(
-            cx,
-            inner.x + 1,
-            y,
-            label_w,
-            &label,
-            if picked {
-                theme.selected()
-            } else {
-                theme.accent().bg(bg)
-            },
-        );
-        let dx = inner.x + 1 + label_w + 2;
-        let room = inner.right().saturating_sub(dx + 1);
-        ui::put_str(
-            cx,
-            dx,
-            y,
-            room,
-            &ui::ellipsize(&item.detail, usize::from(room)),
-            if picked {
-                theme.selected()
-            } else {
-                theme.muted().bg(bg)
-            },
-        );
-        app.regions.borrow_mut().suggestions.push((i, row));
-        super::pointer::action(cx, row);
+        row(cx, y, i + 1, &item.label, &item.detail);
         y += 1;
     }
-    let hints_row = Rect::new(inner.x + 1, last - 1, inner.width.saturating_sub(2), 1);
-    let mut hints = vec![
-        (Action::InputSubmit, "done"),
-        (Action::InputCancel, "clear"),
-    ];
+    let mut hints_row = Rect::new(inner.x + 1, last, w, 1);
+    let enter = if app.filter_pick > 0 { "use" } else { "done" };
+    let mut hints = vec![(Action::InputSubmit, enter), (Action::InputCancel, "clear")];
     if !help.items.is_empty() {
-        hints.splice(
-            0..0,
-            [
-                (Action::FilterComplete, "complete"),
-                (Action::FilterNextSuggestion, "next"),
-                (Action::FilterPreviousSuggestion, "previous"),
-            ],
-        );
+        // Both directions as one hint: `↓↑ choose`.
+        let keys: String = [
+            Action::FilterNextSuggestion,
+            Action::FilterPreviousSuggestion,
+        ]
+        .iter()
+        .filter_map(|a| app.keymap.plain_key(*a))
+        .collect();
+        if !keys.is_empty() {
+            let rects = ui::key_hints(cx, hints_row, &[(keys.as_str(), "choose")], &theme, bg);
+            if let Some(rect) = rects.first() {
+                let used = rect.right().saturating_sub(hints_row.x) + 1;
+                hints_row = Rect::new(hints_row.x + used, last, w.saturating_sub(used), 1);
+            }
+        }
+        hints.insert(0, (Action::FilterComplete, "complete"));
     }
     action_hints(app, cx, hints_row, &hints, bg);
 }

@@ -96,8 +96,10 @@ While you type a filter (`/`), a helper above it shows how many items match,
 anything it can't use, and suggestions for the word at the cursor: fields,
 then values from your deployment with their counts (your groups, kinds,
 tags, owners, jobs, sensors, users), and with an empty box your recent
-filters and examples built from your own names. `tab` completes, `ctrl+n` /
-`ctrl+p` choose, a click uses one. Clicking anywhere else leaves the filter
+filters and examples built from your own names. The first row is the filter
+as typed; `↓`/`↑` move through the rows (so does the pointer), `enter` uses
+the highlighted suggestion (on the first row it finishes), `tab` completes
+with the highlighted or first suggestion, and a click uses one. Clicking anywhere else leaves the filter
 (keeping it), so keys act on what you clicked. Every term must match (`and`
 is optional); a term bdag doesn't understand is flagged with ⚠ instead of
 being ignored.
