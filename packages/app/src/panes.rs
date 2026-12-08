@@ -51,7 +51,9 @@ pub enum PaneId {
     Runs,
     /// The selected run's preview.
     RunPreview,
-    /// An open run.
+    /// An open run's summary and steps.
+    RunSteps,
+    /// An open run's event log.
     RunPage,
     /// Sensors and schedules.
     Automation,
@@ -79,7 +81,8 @@ impl PaneId {
             Self::AssetDetail => "Asset detail",
             Self::Runs => "Runs",
             Self::RunPreview => "Run preview",
-            Self::RunPage => "Run",
+            Self::RunSteps => "Run steps",
+            Self::RunPage => "Run log",
             Self::Automation => "Automation",
             Self::AutomationDetail => "Ticks",
             Self::Backfills => "Backfills",
@@ -95,9 +98,12 @@ impl PaneId {
     pub const fn focus(self) -> Focus {
         match self {
             Self::Sidebar => Focus::Sidebar,
-            Self::Assets | Self::Runs | Self::Automation | Self::Backfills | Self::Locations => {
-                Focus::List
-            }
+            Self::Assets
+            | Self::Runs
+            | Self::RunSteps
+            | Self::Automation
+            | Self::Backfills
+            | Self::Locations => Focus::List,
             Self::AssetDetail
             | Self::RunPreview
             | Self::RunPage
@@ -132,10 +138,11 @@ impl PaneId {
     }
 
     /// Every closable pane.
-    pub const CLOSABLE: [Self; 7] = [
+    pub const CLOSABLE: [Self; 8] = [
         Self::Sidebar,
         Self::AssetDetail,
         Self::RunPreview,
+        Self::RunSteps,
         Self::AutomationDetail,
         Self::BackfillDetail,
         Self::LocationDetail,
@@ -371,6 +378,9 @@ impl App {
                 PaneId::Assets
             }
             Screen::Runs if self.runs.page.is_some() => {
+                if open(PaneId::RunSteps) {
+                    panes.push(PaneId::RunSteps);
+                }
                 panes.push(PaneId::RunPage);
                 PaneId::RunPage
             }

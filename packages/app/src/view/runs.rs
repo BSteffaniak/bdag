@@ -11,7 +11,7 @@ use bmux_tui::text::{Line, Span};
 use bmux_tui_components::uniform_list::UniformList;
 
 use super::{panel_bg, placeholder, row_bg, run_glyph, run_tone, strong};
-use crate::state::{App, Focus, ListKind, RunPage, RunPane, Stream};
+use crate::state::{App, Focus, ListKind, RunPage, Stream};
 use crate::ui;
 
 pub(super) fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
@@ -211,6 +211,29 @@ pub(super) fn preview(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
 
 /// Step rows with Gantt bars.
 #[allow(clippy::many_single_char_names)] // bar math reads clearest with short names
+/// `0s`, the midpoint and the span, spread over `width` cells.
+fn time_axis(width: usize, span: Option<f64>) -> String {
+    let mut axis = vec![' '; width];
+    let mut put = |at: usize, text: &str| {
+        for (i, c) in text.chars().enumerate() {
+            if let Some(slot) = axis.get_mut(at + i) {
+                *slot = c;
+            }
+        }
+    };
+    put(0, "0s");
+    if let Some(span) = span {
+        if width > 20 {
+            let mid = duration(span / 2.0);
+            put((width / 2).saturating_sub(mid.chars().count() / 2), &mid);
+        }
+        let end = duration(span);
+        put(width.saturating_sub(end.chars().count()), &end);
+    }
+    axis.into_iter().collect()
+}
+
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)] // axis row, then one row per step
 fn timeline(
     cx: &mut PaintCx<'_, '_>,
     area: Rect,
@@ -249,13 +272,20 @@ fn timeline(
         let r = Rect::new(area.x, y, area.width, 1);
         ui::fill(cx, r, Style::new().bg(bg));
         if offset == 1 && row == 0 {
-            ui::put_str(
+            // "all steps", with the time axis over the bars.
+            let axis = time_axis(bar_w, start.is_finite().then_some(span));
+            ui::put(
                 cx,
                 r.x,
                 y,
                 r.width,
-                "  all steps",
-                theme.accent().bg(bg).add_modifier(Modifier::BOLD),
+                &Line::from_spans(vec![
+                    Span::styled(
+                        ui::pad("  all steps", name_w + 2),
+                        theme.accent().bg(bg).add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(axis, theme.muted().bg(bg)),
+                ]),
             );
             continue;
         }
@@ -330,26 +360,14 @@ const fn level_style(theme: &Theme, level: LogLevel, failure: bool) -> Style {
     }
 }
 
-#[allow(clippy::too_many_lines)] // header, timeline, and log in one layout
-pub(super) fn page(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
-    super::pane_region(app, Focus::Detail, body);
+/// The run's summary and its steps as a timeline (row 0 is "all steps").
+pub(super) fn steps(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+    super::pane_region(app, Focus::List, area);
     let theme = app.theme;
     let bg = panel_bg(&theme);
     let tick = app.tick;
-    let focused = app.focus == Focus::Detail || app.focus == Focus::List;
-    let compute_help = {
-        use crate::keymap::Action;
-        let key = |a| app.keymap.key(a);
-        [
-            key(Action::Stream).map(|k| format!("{k} switches stream")),
-            key(Action::Escape).map(|k| format!("{k} closes")),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ")
-    };
-    let Some(page) = app.runs.page.as_mut() else {
+    let focused = app.focus == Focus::List;
+    let Some(page) = app.runs.page.as_ref() else {
         return;
     };
     let title = Line::from_spans(vec![
@@ -365,7 +383,7 @@ pub(super) fn page(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
             theme.muted().bg(bg),
         ),
     ]);
-    let inner = ui::panel(cx, body, &theme, Some(&title), focused, bg);
+    let inner = ui::panel(cx, area, &theme, Some(&title), focused, bg);
     let Some(detail) = page.detail.data.clone() else {
         placeholder(
             cx,
@@ -378,92 +396,104 @@ pub(super) fn page(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
         );
         return;
     };
-    // Top: summary (left) and steps timeline (right) — or stacked when narrow.
-    let steps_h = u16::try_from(detail.step_stats.len() + 1)
+    let step_cursor = page.step_cursor;
+    // Summary on top (at most half the pane), then the steps.
+    let summary = summary_lines(&theme, &detail, inner.width);
+    let summary_h = u16::try_from(summary.len())
         .unwrap_or(u16::MAX)
-        .min(inner.height / 3)
-        .max(3);
-    let top_h = steps_h.max(8).min(inner.height / 2);
-    let wide = inner.width >= 110;
-    let summary_w = if wide { 60 } else { inner.width };
-    let summary = summary_lines(&theme, &detail, summary_w);
-    for (i, line) in summary
-        .iter()
-        .take(usize::from(if wide { top_h } else { 2 }))
-        .enumerate()
-    {
+        .min(inner.height / 2);
+    for (i, line) in summary.iter().take(usize::from(summary_h)).enumerate() {
         ui::put(
             cx,
             inner.x,
             inner.y + u16::try_from(i).unwrap_or(0),
-            summary_w,
+            inner.width,
             line,
         );
     }
-    let (steps_area, log_top) = if wide {
-        (
-            Rect::new(
-                inner.x + summary_w + 2,
-                inner.y,
-                inner.width - summary_w - 2,
-                top_h,
-            ),
-            inner.y + top_h + 1,
-        )
-    } else {
-        (
-            Rect::new(inner.x, inner.y + 2, inner.width, steps_h),
-            inner.y + 2 + steps_h + 1,
-        )
-    };
-    timeline(
-        cx,
-        steps_area,
-        &theme,
-        &detail,
-        Some(page.step_cursor),
-        focused && page.pane == RunPane::Steps,
+    let top = inner.y + summary_h + 1;
+    let steps_area = Rect::new(
+        inner.x,
+        top,
+        inner.width,
+        inner.bottom().saturating_sub(top),
     );
-    {
-        // Mirrors `timeline`'s scrolling: row 0 is "all steps".
-        let height = usize::from(steps_area.height);
-        let first = page.step_cursor.saturating_sub(height.saturating_sub(1));
-        let mut regions = app.regions.borrow_mut();
-        regions.run_panes.push((RunPane::Steps, steps_area));
-        regions.lists.push(crate::state::ListRegion {
+    if steps_area.height == 0 {
+        return;
+    }
+    timeline(cx, steps_area, &theme, &detail, Some(step_cursor), focused);
+    // Mirrors `timeline`'s scrolling: row 0 is "all steps".
+    let height = usize::from(steps_area.height);
+    let first = step_cursor.saturating_sub(height.saturating_sub(1));
+    app.regions
+        .borrow_mut()
+        .lists
+        .push(crate::state::ListRegion {
             kind: ListKind::RunSteps,
             rect: steps_area,
             first,
             len: detail.step_stats.len() + 1,
         });
-    }
+}
 
-    // Log header.
-    let log_area = Rect::new(
-        inner.x,
-        log_top,
-        inner.width,
-        inner.bottom().saturating_sub(log_top),
+/// The run's event log (or a step's captured output).
+#[allow(clippy::too_many_lines)] // header, then the rows
+pub(super) fn log(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+    super::pane_region(app, Focus::Detail, area);
+    let theme = app.theme;
+    let bg = panel_bg(&theme);
+    let tick = app.tick;
+    let focused = app.focus == Focus::Detail;
+    let steps_shown = app
+        .panes
+        .frames
+        .iter()
+        .any(|f| f.id == crate::panes::PaneId::RunSteps && f.rect.width > 0);
+    let compute_help = {
+        use crate::keymap::Action;
+        let key = |a| app.keymap.key(a);
+        [
+            key(Action::Stream).map(|k| format!("{k} switches stream")),
+            key(Action::Escape).map(|k| format!("{k} closes")),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
+    };
+    let Some(page) = app.runs.page.as_mut() else {
+        return;
+    };
+    // Without the steps pane beside it, the log names the run.
+    let mut title = vec![Span::styled("≡ Log", theme.title().bg(bg))];
+    if !steps_shown {
+        title.push(Span::styled(
+            format!("  run {}", &page.run_id[..8.min(page.run_id.len())]),
+            theme.muted().bg(bg),
+        ));
+        if let Some(status) = page.status() {
+            title.push(Span::styled(
+                format!("  {} {}", run_glyph(status), status.label()),
+                theme.tone_text(run_tone(status)).bg(bg),
+            ));
+        }
+    }
+    let log_area = ui::panel(
+        cx,
+        area,
+        &theme,
+        Some(&Line::from_spans(title)),
+        focused,
+        bg,
     );
-    if log_area.height < 3 {
+    if log_area.height < 2 {
         return;
     }
     let filtered = page.filtered();
     let mut header = vec![Span::styled(
-        format!(
-            "{} LOG ",
-            if page.pane == RunPane::Logs && focused {
-                "▸"
-            } else {
-                " "
-            }
-        ),
-        theme.accent().bg(bg).add_modifier(Modifier::BOLD),
-    )];
-    header.push(Span::styled(
         format!("{}/{}  ", filtered.len(), page.events.len()),
         theme.muted().bg(bg),
-    ));
+    )];
     if let Some(step) = &page.step {
         header.push(Span::styled(
             format!(" step:{step} "),
@@ -540,7 +570,6 @@ pub(super) fn page(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
     };
     {
         let mut regions = app.regions.borrow_mut();
-        regions.run_panes.push((RunPane::Logs, log_area));
         regions.lists.push(crate::state::ListRegion {
             kind: ListKind::RunLogs,
             rect: lines_area,
@@ -553,7 +582,7 @@ pub(super) fn page(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
         let event = &page.events[*index];
         let y = lines_area.y + u16::try_from(row - first).unwrap_or(0);
         let selected = row == page.log_cursor && !page.follow;
-        let rbg = row_bg(&theme, selected, focused && page.pane == RunPane::Logs);
+        let rbg = row_bg(&theme, selected, focused);
         let r = Rect::new(lines_area.x, y, lines_area.width, 1);
         ui::fill(cx, r, Style::new().bg(rbg));
         let when = event.epoch_secs().map_or_default(clock);
@@ -569,6 +598,23 @@ pub(super) fn page(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
                 "{message} — {}",
                 error.message.lines().next().unwrap_or_default()
             );
+        }
+        // A taste of the metadata (enter shows all of it).
+        if !event.metadata_entries.is_empty() {
+            let taste = event
+                .metadata_entries
+                .iter()
+                .take(3)
+                .map(|m| {
+                    format!(
+                        "{}={}",
+                        m.label,
+                        m.value().lines().next().unwrap_or_default()
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            message = format!("{message} · {taste}");
         }
         let mut spans = vec![
             Span::styled(format!("{when:<9}"), theme.muted().bg(rbg)),

@@ -19,7 +19,7 @@ use crate::field::FieldOutcome;
 use crate::graph_view::Heading;
 use crate::keymap::{Action, Resolved, Scope};
 use crate::msg::Msg;
-use crate::state::{App, AssetTab, AssetView, Focus, Modal, PaletteTarget, RunPane, Stream};
+use crate::state::{App, AssetTab, AssetView, Focus, Modal, PaletteTarget, Stream};
 
 /// Whether a stroke types a character (no ctrl or alt).
 const fn printable(stroke: KeyStroke) -> Option<char> {
@@ -361,6 +361,8 @@ impl App {
             | Action::Stream
             | Action::RunConfig
             | Action::ParentRun => self.run_page_action(action),
+            Action::NextError => self.jump_to_error(true),
+            Action::PreviousError => self.jump_to_error(false),
 
             // Automation, backfills, locations
             Action::ToggleInstigator => self.toggle_instigator(),
@@ -535,9 +537,12 @@ impl App {
                 Update::redraw()
             }
             (Screen::Runs, _) if self.runs.page.is_some() => {
-                if let Some(page) = self.runs.page.as_mut() {
-                    page.pane = if right { RunPane::Logs } else { RunPane::Steps };
-                }
+                self.focus = if right || self.panes.closed.contains(&crate::panes::PaneId::RunSteps)
+                {
+                    Focus::Detail
+                } else {
+                    Focus::List
+                };
                 Update::redraw()
             }
             (Screen::Runs, _) if right => self.open_focused(),
@@ -584,8 +589,8 @@ impl App {
                             self.open_target(Target::Run { run_id })
                         });
                 };
-                if page.pane == RunPane::Steps {
-                    page.pane = RunPane::Logs;
+                if self.focus == Focus::List {
+                    self.focus = Focus::Detail;
                     return Update::redraw();
                 }
                 let filtered = page.filtered();
@@ -594,6 +599,36 @@ impl App {
                 };
                 let event = page.events[index].clone();
                 let mut lines: Vec<String> = event.message.lines().map(str::to_owned).collect();
+                if let Some(asset) = &event.asset_key {
+                    lines.push(String::new());
+                    lines.push(format!("asset      {}", asset.to_slash()));
+                    if let Some(partition) = &event.partition {
+                        lines.push(format!("partition  {partition}"));
+                    }
+                }
+                if !event.metadata_entries.is_empty() {
+                    lines.push(String::new());
+                    lines.push("Metadata".to_owned());
+                    let width = event
+                        .metadata_entries
+                        .iter()
+                        .map(|m| m.label.chars().count())
+                        .max()
+                        .unwrap_or(0)
+                        .min(32);
+                    for m in &event.metadata_entries {
+                        let value = m.value();
+                        let mut value_lines = value.lines();
+                        lines.push(format!(
+                            "  {:<width$}  {}",
+                            m.label,
+                            value_lines.next().unwrap_or_default()
+                        ));
+                        for more in value_lines {
+                            lines.push(format!("  {:<width$}  {more}", ""));
+                        }
+                    }
+                }
                 if let Some(error) = &event.error {
                     lines.push(String::new());
                     lines.extend(error.message.lines().map(str::to_owned));
@@ -758,6 +793,29 @@ impl App {
         self.runs.filter.set(&next);
         self.runs.rows.selected = 0;
         self.reload_runs()
+    }
+
+    /// Move the log cursor to the next (or previous) error.
+    fn jump_to_error(&mut self, forward: bool) -> Update<Msg> {
+        let Some(page) = self.runs.page.as_mut() else {
+            return Update::none();
+        };
+        if let Some(row) = page.next_error(forward) {
+            page.follow = false;
+            page.log_cursor = row;
+            page.compute = None;
+            self.focus = Focus::Detail;
+        } else {
+            self.toast(
+                Tone::Info,
+                if forward {
+                    "No more errors below"
+                } else {
+                    "No more errors above"
+                },
+            );
+        }
+        Update::redraw()
     }
 
     fn run_page_action(&mut self, action: Action) -> Update<Msg> {

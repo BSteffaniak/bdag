@@ -16,7 +16,7 @@ use bmux_tui::geometry::Rect;
 use bmux_tui_runtime::Update;
 
 use crate::msg::Msg;
-use crate::state::{App, Focus, ListKind, ListRegion, Modal, RunPane};
+use crate::state::{App, Focus, ListKind, ListRegion, Modal};
 
 /// Two clicks on one cell within this make a double click.
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
@@ -197,13 +197,6 @@ impl App {
             self.focus = focus_of(list.kind);
             return Update::redraw();
         }
-        if let Some((pane, _)) = regions.run_panes.iter().find(|(_, r)| contains(*r, x, y))
-            && let Some(page) = self.runs.page.as_mut()
-        {
-            page.pane = *pane;
-            self.focus = Focus::Detail;
-            return Update::redraw();
-        }
         if let Some((focus, _)) = regions.panes.iter().rev().find(|(_, r)| contains(*r, x, y)) {
             self.focus = *focus;
             return Update::redraw();
@@ -338,15 +331,10 @@ impl App {
             }
             _ => {
                 self.focus = focus_of(kind);
-                if let Some(page) = self.runs.page.as_mut() {
-                    match kind {
-                        ListKind::RunSteps => page.pane = RunPane::Steps,
-                        ListKind::RunLogs => {
-                            page.pane = RunPane::Logs;
-                            page.follow = false;
-                        }
-                        _ => {}
-                    }
+                if kind == ListKind::RunLogs
+                    && let Some(page) = self.runs.page.as_mut()
+                {
+                    page.follow = false;
                 }
                 let current = isize::try_from(self.cursor(kind)).unwrap_or(0);
                 let target = isize::try_from(index).unwrap_or(0);
@@ -399,6 +387,7 @@ const fn focus_of(kind: ListKind) -> Focus {
         | ListKind::Instigators
         | ListKind::Backfills
         | ListKind::Locations
+        | ListKind::RunSteps
         | ListKind::Palette
         | ListKind::Envs
         | ListKind::Appearance
@@ -407,7 +396,6 @@ const fn focus_of(kind: ListKind) -> Focus {
         ListKind::Lineage
         | ListKind::Events
         | ListKind::Partitions
-        | ListKind::RunSteps
         | ListKind::RunLogs
         | ListKind::Ticks => Focus::Detail,
     }

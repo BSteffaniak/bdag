@@ -347,6 +347,8 @@ actions! {
     // Run page
     Follow => RunPage, "follow", "follow", "Follow the log", "tail live", true, ["shift+f"];
     ErrorsOnly => RunPage, "errors", "errors", "Show only errors", "failures", true, ["e"];
+    NextError => RunPage, "next-error", "next error", "Jump to the next error in the log", "failure jump", true, ["]"];
+    PreviousError => RunPage, "previous-error", "previous error", "Jump to the previous error in the log", "failure jump back", true, ["["];
     LogLevel => RunPage, "level", "level", "Cycle the minimum log level", "debug info warning", true, ["-"];
     Compute => RunPage, "compute", "stdout/err", "Show the step's stdout and stderr", "output compute logs", true, ["c"];
     Stream => RunPage, "stream", "stream", "Switch between stdout and stderr", "output", true, ["s"];

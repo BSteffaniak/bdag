@@ -1043,7 +1043,7 @@ impl LogLevel {
 }
 
 /// One run event.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunEvent {
     /// The event's GraphQL type (`ExecutionStepFailureEvent`, …).
@@ -1079,6 +1079,9 @@ pub struct RunEvent {
     /// Steps whose output the file captures, for `LogsCapturedEvent`.
     #[serde(default)]
     pub step_keys: Option<Vec<String>>,
+    /// Metadata, for materialization and observation events.
+    #[serde(default)]
+    pub metadata_entries: Vec<MetadataEntry>,
 }
 
 const fn default_level() -> LogLevel {
@@ -1108,7 +1111,7 @@ impl RunEvent {
 }
 
 /// A page of run events.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LogsPage {
     /// Events in order.

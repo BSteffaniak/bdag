@@ -331,14 +331,47 @@ pub struct RunPage {
     pub log_rows: usize,
     /// Events whose error stack is expanded (indices into `events`).
     pub expanded: BTreeSet<usize>,
-    /// Focused pane.
-    pub pane: RunPane,
     /// Captured stdout/stderr for the selected step.
     pub compute: Option<(String, Loadable<CapturedLogs>)>,
     /// Which stream the compute view shows.
     pub stream: Stream,
     /// Compute log scroll (lines from the bottom).
     pub compute_scroll: usize,
+    /// The filtered rows, extended as events arrive (big logs filter once).
+    filter_cache: std::cell::RefCell<FilterCache>,
+}
+
+/// What the log is filtered by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FilterKey {
+    level: LogLevel,
+    errors_only: bool,
+    step: Option<String>,
+    search: String,
+}
+
+/// Filtered rows for one [`FilterKey`], covering `events[..seen]`.
+#[derive(Debug, Default)]
+struct FilterCache {
+    key: Option<FilterKey>,
+    seen: usize,
+    rows: std::sync::Arc<Vec<usize>>,
+}
+
+impl FilterKey {
+    fn passes(&self, e: &RunEvent) -> bool {
+        (e.level >= self.level || e.is_failure())
+            && (!self.errors_only || e.is_failure())
+            && self
+                .step
+                .as_ref()
+                .is_none_or(|s| e.step_key.as_deref() == Some(s.as_str()))
+            && (self.search.is_empty()
+                || e.message.to_ascii_lowercase().contains(&self.search)
+                || e.step_key
+                    .as_deref()
+                    .is_some_and(|s| s.to_ascii_lowercase().contains(&self.search)))
+    }
 }
 
 impl RunPage {
@@ -364,36 +397,63 @@ impl RunPage {
             log_cursor: 0,
             log_rows: 20,
             expanded: BTreeSet::new(),
-            pane: RunPane::Logs,
             compute: None,
             stream: Stream::Stderr,
             compute_scroll: 0,
+            filter_cache: std::cell::RefCell::default(),
         }
     }
 
     /// Indices of events passing the filters.
     #[must_use]
-    pub fn filtered(&self) -> Vec<usize> {
-        let search = self.search.value().to_ascii_lowercase();
-        self.events
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| e.level >= self.level || e.is_failure())
-            .filter(|(_, e)| !self.errors_only || e.is_failure())
-            .filter(|(_, e)| {
-                self.step
-                    .as_ref()
-                    .is_none_or(|s| e.step_key.as_deref() == Some(s.as_str()))
-            })
-            .filter(|(_, e)| {
-                search.is_empty()
-                    || e.message.to_ascii_lowercase().contains(&search)
-                    || e.step_key
-                        .as_deref()
-                        .is_some_and(|s| s.to_ascii_lowercase().contains(&search))
-            })
-            .map(|(i, _)| i)
-            .collect()
+    ///
+    /// Cached: while the filters stay the same, only events that arrived
+    /// since the last call are checked.
+    pub fn filtered(&self) -> std::sync::Arc<Vec<usize>> {
+        let key = FilterKey {
+            level: self.level,
+            errors_only: self.errors_only,
+            step: self.step.clone(),
+            search: self.search.value().to_ascii_lowercase(),
+        };
+        let mut cache = self.filter_cache.borrow_mut();
+        if cache.key.as_ref() != Some(&key) || cache.seen > self.events.len() {
+            *cache = FilterCache {
+                key: Some(key.clone()),
+                seen: 0,
+                rows: std::sync::Arc::default(),
+            };
+        }
+        let start = cache.seen;
+        if start < self.events.len() {
+            let fresh: Vec<usize> = self.events[start..]
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| key.passes(e))
+                .map(|(i, _)| start + i)
+                .collect();
+            std::sync::Arc::make_mut(&mut cache.rows).extend(fresh);
+            cache.seen = self.events.len();
+        }
+        std::sync::Arc::clone(&cache.rows)
+    }
+
+    /// The next (or previous) error in the filtered log: a failure event
+    /// or an error-level message. From the cursor, or while following
+    /// (no cursor), from the top going forward and the end going back.
+    #[must_use]
+    pub fn next_error(&self, forward: bool) -> Option<usize> {
+        let rows = self.filtered();
+        let is_error = |row: &usize| {
+            let e = &self.events[rows[*row]];
+            e.is_failure() || e.level >= LogLevel::Error
+        };
+        match (forward, self.follow) {
+            (true, true) => (0..rows.len()).find(is_error),
+            (true, false) => (self.log_cursor + 1..rows.len()).find(is_error),
+            (false, true) => (0..rows.len()).rev().find(is_error),
+            (false, false) => (0..self.log_cursor.min(rows.len())).rev().find(is_error),
+        }
     }
 
     /// The run's status, when loaded.
@@ -669,8 +729,6 @@ pub struct Regions {
     pub cells: Vec<(ListKind, usize, Rect)>,
     /// The asset detail's tabs.
     pub asset_tabs: Vec<(AssetTab, Rect)>,
-    /// The run page's steps and log panes.
-    pub run_panes: Vec<(RunPane, Rect)>,
     /// The open modal's frame (a press outside closes it).
     pub modal: Option<Rect>,
     /// Window controls on title rows.
@@ -921,6 +979,17 @@ impl App {
     #[must_use]
     pub fn asset_health(&self, key: &AssetKey) -> Option<&bdag_client::models::AssetHealth> {
         self.latest.get(key).and_then(|l| l.health.as_ref())
+    }
+
+    /// Which part of the open run page has the keyboard: the steps pane
+    /// (list focus) or the log.
+    #[must_use]
+    pub fn run_pane(&self) -> RunPane {
+        if self.focus == Focus::List {
+            RunPane::Steps
+        } else {
+            RunPane::Logs
+        }
     }
 
     /// The selected asset key.

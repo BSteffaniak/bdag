@@ -450,7 +450,7 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                 ],
             },
             Screen::Runs => match &app.runs.page {
-                Some(page) if page.pane == RunPane::Steps => vec![
+                Some(_) if app.run_pane() == RunPane::Steps => vec![
                     (A::Open, "logs"),
                     (A::Compute, "stdout/err"),
                     (A::Reexecute, "re-execute"),
@@ -459,6 +459,7 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                 ],
                 Some(_) => vec![
                     (A::Filter, "search"),
+                    (A::NextError, "next error"),
                     (A::ErrorsOnly, "errors"),
                     (A::LogLevel, "level"),
                     (A::Follow, "follow"),

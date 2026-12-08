@@ -87,9 +87,13 @@ impl Action {
             Self::Reexecute | Self::ReexecuteAll | Self::Terminate => {
                 app.tab == Screen::Runs && run
             }
-            Self::Follow | Self::ErrorsOnly | Self::LogLevel | Self::Compute | Self::RunConfig => {
-                run_page
-            }
+            Self::Follow
+            | Self::ErrorsOnly
+            | Self::LogLevel
+            | Self::Compute
+            | Self::RunConfig
+            | Self::NextError
+            | Self::PreviousError => run_page,
             Self::Stream => run_page && page.is_some_and(|p| p.compute.is_some()),
             Self::ParentRun => page
                 .and_then(|p| p.detail.data.as_ref())

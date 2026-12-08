@@ -1992,3 +1992,102 @@ fn running_assets_pulse_only_while_the_terminal_has_focus() {
     app.terminal_focused = false;
     assert!(!app.graph_pulsing());
 }
+
+#[test]
+fn run_steps_and_log_are_panes_and_errors_are_one_key_away() {
+    let mut app = app_with_data("staging");
+    let _ = app.on_event(&ch('2'));
+    let _ = screen(&mut app, 160, 40);
+    let _ = app.on_event(&key(KeyCode::Enter));
+    let id = "aaaaaaaa-1111".to_owned();
+    let detail: bdag_client::models::RunDetail = serde_json::from_value(json!({
+        "runId": id, "status": "FAILURE", "jobName": "__ASSET_JOB",
+        "creationTime": 1.0e9, "startTime": 1.0e9, "endTime": 1.0e9 + 30.0, "tags": [],
+        "canTerminate": false, "runConfigYaml": "{}",
+        "stepStats": [
+            {"stepKey": "extract", "status": "SUCCESS", "startTime": 1.0e9, "endTime": 1.0e9 + 10.0, "attempts": [{}]},
+            {"stepKey": "load", "status": "FAILURE", "startTime": 1.0e9 + 10.0, "endTime": 1.0e9 + 20.0, "attempts": [{}]}
+        ]
+    }))
+    .unwrap();
+    let _ = app.on_message(Msg::RunDetail(id.clone(), Ok(detail)));
+    let mut events = Vec::new();
+    for i in 0..40 {
+        let failure = i == 12 || i == 30;
+        events.push(json!({
+            "__typename": if failure { "ExecutionStepFailureEvent" } else { "LogMessageEvent" },
+            "message": if failure { format!("boom {i}") } else { format!("line {i}") },
+            "timestamp": format!("{}", 1_000_000_000_000_u64 + i * 100),
+            "level": if failure { "ERROR" } else { "INFO" },
+            "stepKey": "load",
+        }));
+    }
+    events.push(json!({
+        "__typename": "MaterializationEvent", "message": "Materialized value",
+        "timestamp": "1000000005000", "level": "DEBUG", "stepKey": "load",
+        "assetKey": {"path": ["silver", "orders"]}, "partition": "2026-12-01",
+        "metadataEntries": [{"__typename": "IntMetadataEntry", "label": "rows", "intValue": 42}]
+    }));
+    let events: Vec<RunEvent> = serde_json::from_value(json!(events)).unwrap();
+    let _ = app.on_message(Msg::RunLogs(
+        id,
+        Ok(LogsPage {
+            events,
+            cursor: "c".to_owned(),
+            has_more: false,
+        }),
+    ));
+    let text = screen(&mut app, 160, 40);
+    assert!(text.contains("▶ Run aaaaaaaa"), "{text}");
+    assert!(text.contains("≡ Log"), "{text}");
+    assert!(text.contains("extract") && text.contains("load"), "{text}");
+    assert!(
+        text.contains("all steps") && text.contains("20s"),
+        "the time axis: {text}"
+    );
+
+    // A materialization shows a taste of its metadata, and enter all of it.
+    let row = app.runs.page.as_ref().unwrap().filtered().len() - 1;
+    app.runs.page.as_mut().unwrap().follow = false;
+    app.runs.page.as_mut().unwrap().log_cursor = row;
+    let text = screen(&mut app, 160, 40);
+    assert!(text.contains("Materialized value · rows=42"), "{text}");
+    let _ = app.on_event(&key(KeyCode::Enter));
+    match app.modal.take() {
+        Some(Modal::Text { lines, .. }) => {
+            assert!(
+                lines.iter().any(|l| l.contains("silver/orders")),
+                "{lines:?}"
+            );
+            assert!(lines.iter().any(|l| l.trim() == "rows  42"), "{lines:?}");
+        }
+        other => panic!("expected the event detail, got {other:?}"),
+    }
+
+    // ] and [ walk the errors; following starts from the top.
+    let _ = app.on_event(&ch('F'));
+    assert!(app.runs.page.as_ref().unwrap().follow);
+    let _ = app.on_event(&ch(']'));
+    assert_eq!(app.runs.page.as_ref().unwrap().log_cursor, 12);
+    let _ = app.on_event(&ch(']'));
+    assert_eq!(app.runs.page.as_ref().unwrap().log_cursor, 30);
+    let _ = app.on_event(&ch(']'));
+    assert_eq!(
+        app.runs.page.as_ref().unwrap().log_cursor,
+        30,
+        "no more below"
+    );
+    let _ = app.on_event(&ch('['));
+    assert_eq!(app.runs.page.as_ref().unwrap().log_cursor, 12);
+
+    // Tab focuses the steps pane; it closes like any pane, and the log
+    // then names the run.
+    let _ = app.on_event(&key(KeyCode::Tab));
+    assert_eq!(app.focus, Focus::List);
+    assert_eq!(app.run_pane(), crate::state::RunPane::Steps);
+    let _ = app.dispatch_action(crate::keymap::Action::PaneClose);
+    let text = screen(&mut app, 160, 40);
+    assert!(!text.contains("▶ Run aaaaaaaa"), "{text}");
+    assert!(text.contains("≡ Log  run aaaaaaaa"), "{text}");
+    assert_eq!(app.focus, Focus::Detail);
+}

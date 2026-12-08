@@ -208,6 +208,18 @@ fragment RunEventFields on DagsterRunEvent {
       path
     }
     partition
+    metadataEntries {
+      ...MetadataEntryFields
+    }
+  }
+  ... on ObservationEvent {
+    assetKey {
+      path
+    }
+    partition
+    metadataEntries {
+      ...MetadataEntryFields
+    }
   }
   ... on LogsCapturedEvent {
     fileKey

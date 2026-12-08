@@ -555,7 +555,10 @@ impl App {
         if self.tab == Screen::Assets && self.layout_has_sidebar() {
             order.push(Focus::Sidebar);
         }
-        if !(self.tab == Screen::Runs && self.runs.page.is_some()) {
+        if !(self.tab == Screen::Runs
+            && self.runs.page.is_some()
+            && self.panes.closed.contains(&crate::panes::PaneId::RunSteps))
+        {
             order.push(Focus::List);
         }
         order.push(Focus::Detail);
@@ -569,15 +572,6 @@ impl App {
             (i + order.len() - 1) % order.len()
         };
         self.focus = order[next];
-        if self.tab == Screen::Runs
-            && let Some(page) = self.runs.page.as_mut()
-            && self.focus == Focus::Detail
-        {
-            page.pane = match page.pane {
-                RunPane::Steps => RunPane::Logs,
-                RunPane::Logs => RunPane::Steps,
-            };
-        }
         Update::redraw()
     }
 
@@ -892,6 +886,7 @@ impl App {
     // -- Runs -------------------------------------------------------------
 
     pub(crate) fn move_run_page(&mut self, delta: isize) {
+        let focused = self.run_pane();
         let Some(page) = self.runs.page.as_mut() else {
             return;
         };
@@ -905,7 +900,7 @@ impl App {
             }
             return;
         }
-        match page.pane {
+        match focused {
             RunPane::Steps => {
                 let len = page.detail.data.as_ref().map_or(0, |d| d.step_stats.len()) + 1;
                 step_cursor(&mut page.step_cursor, delta, len);
