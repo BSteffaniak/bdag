@@ -347,7 +347,10 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             app.tick,
             false,
             None,
-            "No assets match — esc clears the filter",
+            &app.keymap.key(crate::keymap::Action::Escape).map_or_else(
+                || "No assets match".to_owned(),
+                |k| format!("No assets match — {k} clears the filter"),
+            ),
         );
         return;
     }

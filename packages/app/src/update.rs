@@ -912,9 +912,13 @@ impl App {
             .is_some_and(|n| n.is_partitioned);
         let partition = if partitioned {
             if self.assets.tab != AssetTab::Partitions || self.assets.partitions.data.is_none() {
+                let then = self
+                    .keymap
+                    .key(crate::keymap::Action::Materialize)
+                    .map_or_default(|k| format!(", then press {k}"));
                 self.toast(
                     Tone::Info,
-                    "Partitioned: pick a partition on the Partitions tab, then press m",
+                    format!("Partitioned: pick a partition on the Partitions tab{then}"),
                 );
                 self.focus = Focus::Detail;
                 return self.set_asset_tab(AssetTab::Partitions);

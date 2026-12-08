@@ -230,12 +230,22 @@ pub(super) fn preview(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     let area = Rect::new(inner.x, y, inner.width, inner.bottom().saturating_sub(y));
     timeline(cx, area, &theme, detail, None, false);
     if area.height > 0 {
+        use crate::keymap::Action;
+        let hint = [
+            (Action::Open, "opens logs"),
+            (Action::Reexecute, "re-execute"),
+            (Action::Terminate, "terminate"),
+        ]
+        .into_iter()
+        .filter_map(|(action, what)| app.keymap.key(action).map(|k| format!("{k} {what}")))
+        .collect::<Vec<_>>()
+        .join(" · ");
         ui::put_str(
             cx,
             inner.x,
             inner.bottom() - 1,
             inner.width,
-            "enter opens logs · R re-execute · X terminate",
+            &hint,
             theme.muted().bg(bg).add_modifier(Modifier::ITALIC),
         );
     }

@@ -238,7 +238,10 @@ pub(super) fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             app.tick,
             false,
             None,
-            "No assets match — esc clears the filter",
+            &app.keymap.key(crate::keymap::Action::Escape).map_or_else(
+                || "No assets match".to_owned(),
+                |k| format!("No assets match — {k} clears the filter"),
+            ),
         );
         return;
     }
@@ -804,7 +807,12 @@ fn partitions(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bool
             app.tick,
             false,
             None,
-            "Not partitioned — press m to materialize",
+            &app.keymap
+                .key(crate::keymap::Action::Materialize)
+                .map_or_else(
+                    || "Not partitioned".to_owned(),
+                    |k| format!("Not partitioned — press {k} to materialize"),
+                ),
         );
         return;
     }
