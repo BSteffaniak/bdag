@@ -883,6 +883,10 @@ fn partitions(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bool
         area.width,
         area.height.saturating_sub(3),
     );
+    if let Some(shape) = matrix_shape(parts) {
+        partition_matrix(app, cx, grid, &shape, cursor, focused);
+        return;
+    }
     let max_key = parts
         .iter()
         .map(|p| ui::width_of(&p.key))
@@ -938,6 +942,131 @@ fn partitions(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bool
     }
     // Remember the column count for up/down movement.
     app.assets.partition_cols = cols;
+}
+
+/// A two-dimensional partitioning as rows and columns: keys are
+/// `a|b`, ordered by the primary dimension, then the secondary.
+struct MatrixShape {
+    /// Primary keys (rows), in order.
+    rows: Vec<String>,
+    /// Secondary keys (columns), in order.
+    cols: Vec<String>,
+    /// Partition states, row-major.
+    states: Vec<PartitionState>,
+}
+
+fn matrix_shape(parts: &[bdag_client::models::PartitionStatus]) -> Option<MatrixShape> {
+    let split: Vec<(&str, &str)> = parts
+        .iter()
+        .map(|p| p.key.split_once('|'))
+        .collect::<Option<_>>()?;
+    let first = *split.first()?;
+    // The primary part is the one the leading run of keys shares.
+    let primary_left = split.get(1).is_none_or(|second| second.0 == first.0);
+    let pairs: Vec<(&str, &str)> = split
+        .iter()
+        .map(|&(a, b)| if primary_left { (a, b) } else { (b, a) })
+        .collect();
+    let n_cols = pairs.iter().take_while(|k| k.0 == pairs[0].0).count();
+    if n_cols == 0 || !pairs.len().is_multiple_of(n_cols) {
+        return None;
+    }
+    let cols: Vec<String> = pairs[..n_cols].iter().map(|k| k.1.to_owned()).collect();
+    let rows: Vec<String> = pairs
+        .chunks(n_cols)
+        .map(|chunk| chunk[0].0.to_owned())
+        .collect();
+    Some(MatrixShape {
+        rows,
+        cols,
+        states: parts.iter().map(|p| p.state).collect(),
+    })
+}
+
+/// Multi-partitions as a matrix: primary keys down, secondary keys across.
+fn partition_matrix(
+    app: &mut App,
+    cx: &mut PaintCx<'_, '_>,
+    grid: Rect,
+    shape: &MatrixShape,
+    cursor: usize,
+    focused: bool,
+) {
+    let theme = app.theme;
+    let bg = panel_bg(&theme);
+    let label_w = shape
+        .rows
+        .iter()
+        .map(|r| ui::width_of(r))
+        .max()
+        .unwrap_or(1)
+        .min(16);
+    let col_label = shape
+        .cols
+        .iter()
+        .map(|c| ui::width_of(c))
+        .max()
+        .unwrap_or(1);
+    // Labeled columns when they are short, else square cells.
+    let cell_w: u16 = if col_label <= 8 { col_label + 1 } else { 2 };
+    let n_cols = shape.cols.len();
+    let x0 = grid.x + label_w + 1;
+    // Header: the secondary keys.
+    if cell_w > 2 {
+        for (c, name) in shape.cols.iter().enumerate() {
+            let x = x0 + u16::try_from(c).unwrap_or(0) * cell_w;
+            if x + cell_w <= grid.right() {
+                ui::put_str(cx, x, grid.y, cell_w, name, theme.muted().bg(bg));
+            }
+        }
+    }
+    let body_y = grid.y + 1;
+    let rows_visible = usize::from(grid.height.saturating_sub(1).max(1));
+    let cursor_row = cursor / n_cols;
+    let first_row = cursor_row.saturating_sub(rows_visible.saturating_sub(1));
+    for (r, name) in shape
+        .rows
+        .iter()
+        .enumerate()
+        .skip(first_row)
+        .take(rows_visible)
+    {
+        let y = body_y + u16::try_from(r - first_row).unwrap_or(0);
+        ui::put_str(
+            cx,
+            grid.x,
+            y,
+            label_w,
+            &ui::ellipsize(name, usize::from(label_w)),
+            theme.muted().bg(bg),
+        );
+        for c in 0..n_cols {
+            let i = r * n_cols + c;
+            let x = x0 + u16::try_from(c).unwrap_or(0) * cell_w;
+            if x + cell_w > grid.right() {
+                break;
+            }
+            let state = shape.states[i];
+            app.regions.borrow_mut().cells.push((
+                ListKind::Partitions,
+                i,
+                Rect::new(x, y, cell_w, 1),
+            ));
+            let style = if i == cursor && focused {
+                Style::new().fg(color(theme.bg)).bg(color(theme.accent))
+            } else if state == PartitionState::Missing {
+                Style::new().fg(color(theme.muted)).bg(color(theme.raised))
+            } else {
+                Style::new()
+                    .fg(color(theme.bg))
+                    .bg(color(theme.tone(partition_tone(state))))
+            };
+            let text = if i == cursor { "◆" } else { " " };
+            ui::put_str(cx, x, y, cell_w.saturating_sub(1).max(1), text, style);
+        }
+    }
+    // Up/down move a row of the matrix.
+    app.assets.partition_cols = n_cols;
 }
 
 /// Automation condition evaluations: the recent ones, then the selected

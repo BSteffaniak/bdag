@@ -2683,3 +2683,39 @@ fn jobs_launch_from_the_palette_with_a_preset_or_a_config_file() {
         "{text}"
     );
 }
+
+#[test]
+fn multi_partitions_show_as_a_matrix() {
+    use bdag_client::models::{PartitionState, PartitionStatus};
+    let mut app = app_with_data("staging");
+    let asset = AssetKey::parse("bronze/eu/orders/orders_raw");
+    let _ = app.go(Target::Asset {
+        key: asset.to_slash(),
+    });
+    app.assets.tab = AssetTab::Partitions;
+    app.focus = Focus::Detail;
+    let mut parts = Vec::new();
+    for day in ["2026-12-01", "2026-12-02", "2026-12-03"] {
+        for region in ["eu", "us"] {
+            parts.push(PartitionStatus {
+                key: format!("{day}|{region}"),
+                state: if region == "us" {
+                    PartitionState::Failed
+                } else {
+                    PartitionState::Materialized
+                },
+            });
+        }
+    }
+    let _ = app.on_message(Msg::AssetPartitions(asset, Ok(parts)));
+    let text = screen(&mut app, 160, 40);
+    assert!(
+        text.contains("eu us"),
+        "the regions head the columns: {text}"
+    );
+    assert!(text.contains("2026-12-02"), "{text}");
+    assert_eq!(app.assets.partition_cols, 2);
+    // Down moves to the same region on the next day.
+    let _ = app.on_event(&key(KeyCode::Down));
+    assert_eq!(app.assets.partition_cursor, 2);
+}
