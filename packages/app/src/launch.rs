@@ -137,6 +137,10 @@ pub struct Launch {
     pub preview: bool,
     /// Keys to select once the data is (re)loaded.
     pub select_after_load: Vec<String>,
+    /// Inclusive key ranges to select once the data is loaded.
+    pub ranges_after_load: Vec<(String, String)>,
+    /// The assistant is waiting for the outcome.
+    pub reply: Option<crate::msg::Reply>,
 }
 
 impl Launch {
@@ -160,6 +164,8 @@ impl Launch {
             force_backfill: false,
             preview: false,
             select_after_load: Vec::new(),
+            ranges_after_load: Vec::new(),
+            reply: None,
         }
     }
 
@@ -645,7 +651,14 @@ impl App {
             let graph = graph.ok_or("the asset graph is still loading")?;
             plan(&graph, &launch.assets, spaces)
         }));
-        let selected = std::mem::take(&mut launch.select_after_load);
+        let mut selected = std::mem::take(&mut launch.select_after_load);
+        let keys = launch.keys(0);
+        for (start, end) in std::mem::take(&mut launch.ranges_after_load) {
+            let position = |k: &str| keys.iter().position(|x| x == k);
+            if let (Some(a), Some(b)) = (position(&start), position(&end)) {
+                selected.extend(keys[a.min(b)..=a.max(b)].iter().cloned());
+            }
+        }
         launch.select_keys(&selected);
         // A custom choice with nothing in it starts on the latest partition.
         if launch.pick.preset == Preset::Custom
@@ -669,11 +682,12 @@ impl App {
         };
         match launch.action(self) {
             Ok(action) => {
-                let Some(Modal::Launch(launch)) = self.modal.take() else {
+                let Some(Modal::Launch(mut launch)) = self.modal.take() else {
                     return Update::none();
                 };
+                let reply = launch.reply.take();
                 self.launch_stash = Some(launch);
-                let update = self.request_action(action, None);
+                let update = self.request_action(action, reply);
                 // Refused: back to the dialog (the reason is a toast).
                 if self.modal.is_none()
                     && let Some(launch) = self.launch_stash.take()
@@ -687,6 +701,91 @@ impl App {
                 Update::redraw()
             }
         }
+    }
+
+    /// Close the dialog (telling a waiting assistant).
+    pub(crate) fn close_launch(&mut self) -> Update<Msg> {
+        if let Some(Modal::Launch(mut launch)) = self.modal.take()
+            && let Some(reply) = launch.reply.take()
+        {
+            let _ = reply.send(Err("the user closed the launch dialog".to_owned()));
+        }
+        Update::redraw()
+    }
+
+    /// The assistant proposes a launch: unpartitioned assets go to the
+    /// confirmation; partitioned ones open the dialog pre-filled.
+    pub(crate) fn launch_for_assistant(
+        &mut self,
+        request: bdag_assistant_models::LaunchRequest,
+        reply: crate::msg::Reply,
+    ) -> Update<Msg> {
+        let checked = (|| {
+            if self.modal.is_some() {
+                return Err("another dialog is open; try again".to_owned());
+            }
+            let graph = self.graph().ok_or("the asset graph is still loading")?;
+            if request.assets.is_empty() {
+                return Err("no assets given".to_owned());
+            }
+            let mut partitioned = false;
+            for key in &request.assets {
+                let node = graph
+                    .get(&AssetKey::parse(key))
+                    .ok_or_else(|| format!("unknown asset `{key}`"))?;
+                partitioned |= node.is_partitioned;
+            }
+            Ok(partitioned)
+        })();
+        let partitioned = match checked {
+            Ok(p) => p,
+            Err(e) => {
+                let _ = reply.send(Err(e));
+                return Update::none();
+            }
+        };
+        self.assistant.open = true;
+        if !partitioned {
+            return self.request_action(
+                AppAction::Materialize {
+                    assets: request.assets,
+                    partition: None,
+                    tags: request.tags,
+                    config: request.config,
+                },
+                Some(reply),
+            );
+        }
+        let preset = match request.preset.as_deref() {
+            Some("all") => Preset::All,
+            Some("failed") => Preset::Failed,
+            Some("missing") => Preset::Missing,
+            Some("failed_or_missing") => Preset::FailedOrMissing,
+            _ => Preset::Custom,
+        };
+        let update = self.open_launch(request.assets, preset, request.partitions);
+        if let Some(Modal::Launch(launch)) = self.modal.as_mut() {
+            launch.ranges_after_load = request
+                .ranges
+                .into_iter()
+                .map(|r| (r.start, r.end))
+                .collect();
+            let tags: Vec<String> = request
+                .tags
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect();
+            launch.tags.set(&tags.join(", "));
+            if let Some(config) = &request.config {
+                launch.config.set(config);
+            }
+            if let Some(title) = &request.title {
+                launch.title.set(title);
+            }
+            launch.force_backfill = request.force_backfill;
+            launch.reply = Some(reply);
+        }
+        update
     }
 
     /// The confirmation was declined: back to the dialog as it was.
@@ -773,10 +872,7 @@ impl App {
         match action {
             Action::LaunchNext => launch.focus = step(1),
             Action::LaunchPrevious => launch.focus = step(-1),
-            Action::LaunchClose => {
-                self.modal = None;
-                return Update::redraw();
-            }
+            Action::LaunchClose => return self.close_launch(),
             Action::LaunchGo => return self.launch_submit(),
             Action::LaunchPreview => launch.preview = !launch.preview,
             Action::LaunchAll => launch.use_preset(Preset::All),
@@ -956,9 +1052,7 @@ impl App {
                 launch.focus = Section::Choice;
             }
             Hit::Button(Button::Preview) => launch.preview = !launch.preview,
-            Hit::Button(Button::Cancel) => {
-                self.modal = None;
-            }
+            Hit::Button(Button::Cancel) => return self.close_launch(),
             Hit::Button(Button::Launch) => return self.launch_submit(),
         }
         let _ = double;

@@ -3632,3 +3632,58 @@ fn two_dimensions_dynamic_keys_and_the_preview() {
     let _ = app.on_event(&key(KeyCode::Escape));
     assert!(matches!(app.modal, Some(Modal::Launch(_))));
 }
+
+#[test]
+fn assistant_launches_open_the_dialog_prefilled_and_report_back() {
+    use PartitionState::{Failed as F, Materialized as M};
+    let mut app = app_with_data("staging");
+    let asset = "silver/eu/orders/orders_daily";
+    let (tx, mut rx) = tokio::sync::oneshot::channel();
+    let _ = app.answer_host(bdag_assistant_models::HostRequest {
+        query: bdag_assistant_models::HostQuery::Launch(bdag_assistant_models::LaunchRequest {
+            assets: vec![asset.to_owned()],
+            preset: Some("failed".to_owned()),
+            tags: [("why".to_owned(), "retry".to_owned())].into(),
+            force_backfill: true,
+            ..bdag_assistant_models::LaunchRequest::default()
+        }),
+        reply: tx,
+    });
+    load_launch(&mut app, vec![daily_space(asset, &[M, F, M, F])]);
+    match &app.modal {
+        Some(Modal::Launch(l)) => {
+            assert_eq!(l.positions(), [1, 3], "the failed ones");
+            assert_eq!(l.tags.value(), "why=retry");
+            assert!(l.force_backfill);
+        }
+        other => panic!("expected the launch dialog, got {other:?}"),
+    }
+    assert!(rx.try_recv().is_err(), "still waiting for the user");
+    let _ = app.on_event(&key(KeyCode::Escape));
+    assert!(app.modal.is_none());
+    let answer = rx.try_recv().expect("an answer");
+    assert!(answer.unwrap_err().contains("closed"));
+
+    // Ranges select their keys; launching hands the reply to the confirmation.
+    let (tx, mut rx) = tokio::sync::oneshot::channel();
+    let _ = app.answer_host(bdag_assistant_models::HostRequest {
+        query: bdag_assistant_models::HostQuery::Launch(bdag_assistant_models::LaunchRequest {
+            assets: vec![asset.to_owned()],
+            ranges: vec![bdag_assistant_models::KeyRange {
+                start: "2026-11-02".to_owned(),
+                end: "2026-11-03".to_owned(),
+            }],
+            ..bdag_assistant_models::LaunchRequest::default()
+        }),
+        reply: tx,
+    });
+    load_launch(&mut app, vec![daily_space(asset, &[M, F, M, F])]);
+    match &app.modal {
+        Some(Modal::Launch(l)) => assert_eq!(l.positions(), [1, 2]),
+        other => panic!("{other:?}"),
+    }
+    let _ = app.on_event(&key(KeyCode::Enter));
+    let _ = app.on_event(&key(KeyCode::Escape));
+    let answer = rx.try_recv().expect("declined");
+    assert!(answer.unwrap_err().contains("declined"));
+}

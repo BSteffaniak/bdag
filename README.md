@@ -100,9 +100,22 @@ a box in the graph), alt+click selects a range from the last asset you
 clicked (rows in the list; in the graph, every asset on the dependency paths
 between the two). From the keyboard: `space` toggles, `S` extends a range,
 `{` / `}` add everything upstream / downstream. With a selection, `m`
-materializes it in one run (asking for the partition when some are
-partitioned), `y` copies the keys, `O` shows only the selection, `esc`
+materializes it, `y` copies the keys, `O` shows only the selection, `esc`
 clears it.
+
+**Materializing partitions.** `m` on a partitioned asset or selection opens
+the launch dialog (so do `f`, `B` and `b` on the Partitions tab, and the
+right-click menus). Pick partitions with a preset (all, failed, missing,
+failed and missing), on the status strip, in the key lists (`space` toggles,
+`shift`+arrows or shift+click choose a range; two-dimensional assets get a
+list per dimension), or by typing `2026-11-01..2026-11-30`, `last 7`, a
+prefix such as `2026-11`, or keys. Dynamic partitions take new keys (`+`).
+Add tags, a run config (`@file.yaml` or YAML) and a title; `p` previews what
+each asset gets and how many runs that is. One partition launches a run;
+anything else an asset backfill. When the assets are partitioned
+differently, you choose for the most upstream ones and Dagster derives the
+rest; unpartitioned assets run once. Declining the confirmation returns to
+the dialog.
 
 **Appearance.** bdag uses bcode's themes: its 40-odd palettes and profiles,
 your own theme files, and bdag's four (vault, midnight, aurora, paper, as

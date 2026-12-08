@@ -360,6 +360,7 @@ impl App {
                 self.assistant.open = true;
                 self.request_action(action, Some(reply))
             }
+            HostQuery::Launch(request) => self.launch_for_assistant(request, reply),
         }
     }
 

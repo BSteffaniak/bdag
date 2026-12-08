@@ -57,7 +57,9 @@ fn base_instructions() -> String {
      bdag.terminate_run, bdag.retry_backfill, bdag.cancel_backfill, bdag.set_instigator, \
      bdag.reload_location) always go through bdag's confirmation dialog; the user may \
      decline, and a refusal is final for that request. Propose a write only after explaining \
-     why, and never chain several writes without asking.\n\
+     why, and never chain several writes without asking. For partitioned assets, \
+     bdag.materialize and bdag.launch_backfill open bdag's launch dialog pre-filled (a preset \
+     such as failed_or_missing, keys, or ranges), where the user adjusts and launches.\n\
      * Always say which environment you are looking at. When the environment is protected \
      (production), say so plainly before proposing any write.\n\
      * bdag.sql runs one read-only SQL statement on the environment's Postgres (row-capped); \

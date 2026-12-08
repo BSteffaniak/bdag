@@ -3,7 +3,9 @@
 //! bdag's confirmation dialog: the same path as the UI's own keys. The
 //! assistant never calls a Dagster mutation itself.
 
-use bdag_assistant_models::{AppAction, HostQuery};
+use std::collections::BTreeMap;
+
+use bdag_assistant_models::{AppAction, HostQuery, KeyRange, LaunchRequest};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -13,15 +15,19 @@ use super::{ToolEnv, ToolError, ToolSpec, run, schema, tool_error};
 pub(super) const SPECS: [ToolSpec; 10] = [
     ToolSpec {
         name: "materialize",
-        description: "Materialize assets (one partition, or none for unpartitioned assets) \
-                      after the user confirms in bdag. Assets must share a code location.",
+        description: "Materialize assets. Unpartitioned assets go to bdag's confirmation; \
+                      partitioned ones open bdag's launch dialog on `partition` (or the \
+                      latest), where the user can adjust the choice and launch.",
         read_only: false,
         schema: schema::<MaterializeInput>,
     },
     ToolSpec {
         name: "launch_backfill",
-        description: "Launch a backfill of assets over partitions after the user confirms in \
-                      bdag. Give `partitions`, or set `all_partitions` to backfill every one.",
+        description: "Propose a backfill in bdag's launch dialog, pre-filled for the user to \
+                      review and launch: a `preset` (all, failed, missing, failed_or_missing), \
+                      `partitions` keys, or inclusive `ranges`; optional `tags`, `title`, \
+                      `config` (YAML). Statuses are resolved by bdag, so prefer presets to \
+                      listing failed keys yourself.",
         read_only: false,
         schema: schema::<BackfillInput>,
     },
@@ -87,23 +93,22 @@ pub(super) async fn call(
     Some(match name {
         "materialize" => {
             run(arguments, |input: MaterializeInput| {
-                action(Ok(AppAction::materialize(input.assets, input.partition)))
+                launch(
+                    env,
+                    LaunchRequest {
+                        assets: input.assets,
+                        partitions: input.partition.into_iter().collect(),
+                        tags: tag_map(input.tags),
+                        config: input.config,
+                        ..LaunchRequest::default()
+                    },
+                )
             })
             .await
         }
         "launch_backfill" => {
-            run(arguments, |input: BackfillInput| {
-                let partitions = input.partitions.unwrap_or_default();
-                let checked = if partitions.is_empty() && !input.all_partitions.unwrap_or(false) {
-                    Err(tool_error(
-                        "INVALID_ARGUMENTS",
-                        "give `partitions`, or set `all_partitions` to true to backfill every \
-                         partition",
-                    ))
-                } else {
-                    Ok(AppAction::backfill(input.assets, partitions))
-                };
-                action(checked)
+            run(arguments, |input: BackfillInput| async move {
+                launch(env, backfill_request(input)?).await
             })
             .await
         }
@@ -177,6 +182,71 @@ pub(super) async fn call(
     })
 }
 
+/// A backfill proposal from the tool's input.
+fn backfill_request(input: BackfillInput) -> Result<LaunchRequest, ToolError> {
+    let partitions = input.partitions.unwrap_or_default();
+    let ranges: Vec<KeyRange> = input
+        .ranges
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| KeyRange {
+            start: r.start,
+            end: r.end,
+        })
+        .collect();
+    let preset = input.preset.or_else(|| {
+        input
+            .all_partitions
+            .unwrap_or(false)
+            .then(|| "all".to_owned())
+    });
+    if let Some(p) = &preset
+        && !matches!(
+            p.as_str(),
+            "all" | "failed" | "missing" | "failed_or_missing"
+        )
+    {
+        return Err(tool_error(
+            "INVALID_ARGUMENTS",
+            "`preset` is one of all, failed, missing, failed_or_missing",
+        ));
+    }
+    if preset.is_none() && partitions.is_empty() && ranges.is_empty() {
+        return Err(tool_error(
+            "INVALID_ARGUMENTS",
+            "give a `preset`, `partitions` or `ranges`",
+        ));
+    }
+    Ok(LaunchRequest {
+        assets: input.assets,
+        preset,
+        partitions,
+        ranges,
+        tags: tag_map(input.tags),
+        title: input.title,
+        config: input.config,
+        force_backfill: true,
+    })
+}
+
+/// Open bdag's launch dialog pre-filled; the reply comes once the user
+/// launches (and confirms) or closes it.
+async fn launch(env: &ToolEnv, request: LaunchRequest) -> Result<Value, ToolError> {
+    let environment = env.env();
+    let result = env
+        .host(HostQuery::Launch(request))
+        .await
+        .map_err(|error| match error.code.as_str() {
+            "HOST" => tool_error("DECLINED_OR_FAILED", error.message),
+            _ => error,
+        })?;
+    Ok(json!({
+        "env": environment.name,
+        "protected": environment.profile.protected,
+        "result": result,
+    }))
+}
+
 /// Preview, then perform through the app's confirmation.
 async fn perform(env: &ToolEnv, action: AppAction) -> Result<Value, ToolError> {
     let environment = env.env();
@@ -206,18 +276,56 @@ async fn perform(env: &ToolEnv, action: AppAction) -> Result<Value, ToolError> {
 struct MaterializeInput {
     /// Asset keys, slash-joined (same code location).
     assets: Vec<String>,
-    /// One partition key, for partitioned assets.
+    /// One partition key, for partitioned assets (default: the latest).
     partition: Option<String>,
+    /// Tags on the run.
+    tags: Option<Vec<TagInput>>,
+    /// Run config YAML.
+    config: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct TagInput {
+    /// Tag key.
+    key: String,
+    /// Tag value.
+    value: String,
+}
+
+/// Tags as a map.
+fn tag_map(tags: Option<Vec<TagInput>>) -> BTreeMap<String, String> {
+    tags.into_iter()
+        .flatten()
+        .map(|t| (t.key, t.value))
+        .collect()
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct RangeInput {
+    /// First partition key.
+    start: String,
+    /// Last partition key (inclusive).
+    end: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 struct BackfillInput {
     /// Asset keys, slash-joined.
     assets: Vec<String>,
+    /// `all`, `failed`, `missing` or `failed_or_missing`.
+    preset: Option<String>,
     /// Partition keys.
     partitions: Option<Vec<String>>,
-    /// Backfill every partition (when `partitions` is empty).
+    /// Inclusive partition key ranges.
+    ranges: Option<Vec<RangeInput>>,
+    /// Same as `preset: all`.
     all_partitions: Option<bool>,
+    /// Tags on every run.
+    tags: Option<Vec<TagInput>>,
+    /// Shown on the Backfills page.
+    title: Option<String>,
+    /// Run config YAML.
+    config: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -370,5 +478,49 @@ mod tests {
         let (code, _) =
             failed(invoke(&env, "bdag.launch_backfill", r#"{"assets": ["a/b"]}"#).await);
         assert_eq!(code, "INVALID_ARGUMENTS");
+        let (code, _) = failed(
+            invoke(
+                &env,
+                "bdag.launch_backfill",
+                r#"{"assets": ["a/b"], "preset": "sometimes"}"#,
+            )
+            .await,
+        );
+        assert_eq!(code, "INVALID_ARGUMENTS");
+    }
+
+    #[tokio::test]
+    async fn materializing_and_backfills_open_the_launch_dialog_prefilled() {
+        let (env, rx) = env_with(&graph_canned(), None);
+        let app = app(rx, Ok("unused"), Ok("launched backfill b1"));
+        let out = completed(
+            invoke(
+                &env,
+                "bdag.launch_backfill",
+                r#"{"assets": ["a/b"], "preset": "failed", "tags": [{"key": "why", "value": "retry"}],
+                    "ranges": [{"start": "2026-11-01", "end": "2026-11-07"}]}"#,
+            )
+            .await,
+        );
+        assert_eq!(out["result"], "launched backfill b1");
+        let _ = completed(
+            invoke(
+                &env,
+                "bdag.materialize",
+                r#"{"assets": ["a/b"], "partition": "2026-11-03"}"#,
+            )
+            .await,
+        );
+        drop(env);
+        let seen = app.await.unwrap();
+        let [HostQuery::Launch(backfill), HostQuery::Launch(materialize)] = seen.as_slice() else {
+            panic!("expected two launch requests, got {seen:?}");
+        };
+        assert_eq!(backfill.preset.as_deref(), Some("failed"));
+        assert_eq!(backfill.ranges[0].end, "2026-11-07");
+        assert_eq!(backfill.tags["why"], "retry");
+        assert!(backfill.force_backfill);
+        assert_eq!(materialize.partitions, ["2026-11-03"]);
+        assert!(!materialize.force_backfill);
     }
 }

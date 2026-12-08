@@ -276,6 +276,39 @@ pub enum HostQuery {
     Preview(AppAction),
     /// Perform a write after the user confirms in the app.
     Act(AppAction),
+    /// Open the launch dialog pre-filled for the user to adjust and launch
+    /// (unpartitioned assets go straight to the confirmation).
+    Launch(LaunchRequest),
+}
+
+/// A materialization or backfill the assistant proposes in the launch
+/// dialog.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LaunchRequest {
+    /// Slash-joined keys.
+    pub assets: Vec<String>,
+    /// `all`, `failed`, `missing` or `failed_or_missing` (else a custom
+    /// choice of `partitions` and `ranges`).
+    #[serde(default)]
+    pub preset: Option<String>,
+    /// Partition keys (of the first dimension).
+    #[serde(default)]
+    pub partitions: Vec<String>,
+    /// Inclusive key ranges (of the first dimension).
+    #[serde(default)]
+    pub ranges: Vec<KeyRange>,
+    /// Tags on every run.
+    #[serde(default)]
+    pub tags: BTreeMap<String, String>,
+    /// A backfill title.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// Run config YAML.
+    #[serde(default)]
+    pub config: Option<String>,
+    /// Launch a backfill even for one partition.
+    #[serde(default)]
+    pub force_backfill: bool,
 }
 
 /// A [`HostQuery`] with its reply channel. The app always replies, with
