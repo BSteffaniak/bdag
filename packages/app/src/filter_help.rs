@@ -1,0 +1,242 @@
+//! The filter helper beside the filter box: suggestions to complete,
+//! examples and recent filters, and leaving the box when the pointer goes
+//! elsewhere.
+
+use bdag_assistant_models::Screen;
+use bmux_tui::event::{MouseButton, MouseEvent, MouseEventKind};
+use bmux_tui_runtime::Update;
+
+use crate::msg::Msg;
+use crate::state::App;
+use crate::suggest::{self, AssetSources, Help, RunSources};
+
+/// Recent filters kept per screen.
+const RECENT: usize = 8;
+
+impl App {
+    /// Whether the helper applies: an asset or runs filter is being typed.
+    #[must_use]
+    pub const fn filter_help_open(&self) -> bool {
+        self.modal.is_none()
+            && match self.tab {
+                Screen::Assets => self.assets.filter_editing,
+                Screen::Runs => self.runs.page.is_none() && self.runs.filter_editing,
+                _ => false,
+            }
+    }
+
+    /// Recompute the suggestions for the filter as typed.
+    pub fn refresh_filter_help(&mut self) {
+        self.filter_pick = 0;
+        self.filter_help = if !self.filter_help_open() {
+            Help::default()
+        } else if self.tab == Screen::Assets {
+            self.asset_help()
+        } else {
+            self.run_help()
+        };
+    }
+
+    fn asset_help(&self) -> Help {
+        let Some(graph) = self.graph().cloned() else {
+            return Help::default();
+        };
+        let src = AssetSources {
+            graph: &graph,
+            schemas: self.schemas.as_deref(),
+            recent: &self.recent_asset_filters,
+        };
+        suggest::assets(
+            self.assets.filter.value(),
+            self.assets.filter.cursor(),
+            &src,
+        )
+    }
+
+    fn run_help(&self) -> Help {
+        use bdag_client::models::InstigationType;
+        let names = |kind: InstigationType| -> Vec<String> {
+            self.automation
+                .list
+                .data
+                .iter()
+                .flatten()
+                .filter(|i| i.kind == kind)
+                .map(|i| i.name.clone())
+                .collect()
+        };
+        let jobs: Vec<String> = self
+            .jobs
+            .data
+            .iter()
+            .flatten()
+            .map(|j| j.name.clone())
+            .collect();
+        let sensors = names(InstigationType::Sensor);
+        let schedules = names(InstigationType::Schedule);
+        let backfills: Vec<String> = self
+            .backfills
+            .list
+            .data
+            .iter()
+            .flatten()
+            .map(|b| b.id.clone())
+            .collect();
+        let today: String =
+            bdag_client::models::format::timestamp(bdag_client::models::format::now())
+                .chars()
+                .take(10)
+                .collect();
+        let src = RunSources {
+            jobs: &jobs,
+            sensors: &sensors,
+            schedules: &schedules,
+            backfills: &backfills,
+            runs: self.runs.list.data.as_deref().unwrap_or_default(),
+            today: &today,
+            recent: &self.recent_run_filters,
+        };
+        suggest::runs(self.runs.filter.value(), self.runs.filter.cursor(), &src)
+    }
+
+    /// Move the highlighted suggestion.
+    pub fn move_suggestion(&mut self, delta: isize) -> Update<Msg> {
+        let n = self.filter_help.items.len();
+        if n == 0 {
+            return Update::none();
+        }
+        let n = isize::try_from(n).unwrap_or(1);
+        let at = isize::try_from(self.filter_pick).unwrap_or(0);
+        self.filter_pick = usize::try_from((at + delta).rem_euclid(n)).unwrap_or(0);
+        Update::redraw()
+    }
+
+    /// Apply a suggestion (the highlighted one by default) and keep typing.
+    pub fn accept_suggestion(&mut self, index: Option<usize>) -> Update<Msg> {
+        let Some(item) = self
+            .filter_help
+            .items
+            .get(index.unwrap_or(self.filter_pick))
+            .cloned()
+        else {
+            return Update::none();
+        };
+        let Some(field) = self.active_field() else {
+            return Update::none();
+        };
+        let (text, cursor) = suggest::apply(field.value(), &item);
+        field.set(&text);
+        field.set_cursor(cursor);
+        self.after_field_change()
+    }
+
+    /// Keep a filter that was used among the recent ones.
+    pub(crate) fn remember_filter(&mut self) {
+        let (text, problems, list) = match self.tab {
+            Screen::Assets if self.assets.filter_editing => (
+                self.assets.filter.value().trim().to_owned(),
+                !bdag_graph::Selection::parse(self.assets.filter.value())
+                    .problems()
+                    .is_empty(),
+                &mut self.recent_asset_filters,
+            ),
+            Screen::Runs if self.runs.filter_editing && self.runs.page.is_none() => (
+                self.runs.filter.value().trim().to_owned(),
+                !crate::nav::filter_problems_of_runs(self.runs.filter.value()).is_empty(),
+                &mut self.recent_run_filters,
+            ),
+            _ => return,
+        };
+        if text.is_empty() || problems {
+            return;
+        }
+        list.retain(|r| *r != text);
+        list.insert(0, text);
+        list.truncate(RECENT);
+    }
+
+    /// A press outside the filter (and its helper) while typing leaves the
+    /// filter, keeping its text, so the press acts on what it hit.
+    pub(crate) fn blur_filter(&mut self, mouse: &MouseEvent) -> Update<Msg> {
+        if !matches!(
+            mouse.kind,
+            MouseEventKind::Down(MouseButton::Left | MouseButton::Right | MouseButton::Middle)
+        ) || self.modal.is_some()
+            || !self.filtering()
+        {
+            return Update::none();
+        }
+        let (x, y) = (mouse.position.x, mouse.position.y);
+        let regions = self.regions.borrow();
+        let on_field = regions
+            .field
+            .is_some_and(|f| y == f.y && x >= f.x.saturating_sub(4) && x < f.x + f.width);
+        let on_help = regions
+            .filter_help
+            .is_some_and(|r| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height);
+        drop(regions);
+        if on_field || on_help {
+            return Update::none();
+        }
+        self.remember_filter();
+        self.stop_editing();
+        self.filter_help = Help::default();
+        // The graph waited for typing to pause; lay out what it selects.
+        self.sync_graph().merge(Update::redraw())
+    }
+
+    /// The pointer over the helper: a click on a suggestion uses it, one on
+    /// a key hint runs it; nothing there reaches what is drawn beneath.
+    pub(crate) fn filter_help_mouse(&mut self, mouse: &MouseEvent) -> Option<Update<Msg>> {
+        if !self.filter_help_open() {
+            return None;
+        }
+        let (x, y) = (mouse.position.x, mouse.position.y);
+        let inside = |r: bmux_tui::geometry::Rect| {
+            x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
+        };
+        let regions = self.regions.borrow();
+        if !regions.filter_help.is_some_and(inside) {
+            return None;
+        }
+        let pick = regions
+            .suggestions
+            .iter()
+            .find(|(_, r)| inside(*r))
+            .map(|(i, _)| *i);
+        let key = regions
+            .keys
+            .iter()
+            .find(|(_, r)| inside(*r))
+            .map(|(a, _)| *a);
+        drop(regions);
+        Some(match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) => match (pick, key) {
+                (Some(i), _) => self.accept_suggestion(Some(i)),
+                (None, Some(action)) => self.dispatch_action(action),
+                _ => Update::none(),
+            },
+            MouseEventKind::Move => match pick {
+                Some(i) if i != self.filter_pick => {
+                    self.filter_pick = i;
+                    Update::redraw()
+                }
+                _ => Update::none(),
+            },
+            _ => Update::none(),
+        })
+    }
+
+    /// Whether a screen filter (not the assistant's composer) is being typed.
+    fn filtering(&self) -> bool {
+        match self.tab {
+            Screen::Assets => self.assets.filter_editing,
+            Screen::Runs => {
+                self.runs.filter_editing
+                    || self.runs.page.as_ref().is_some_and(|p| p.search_editing)
+            }
+            Screen::Automation => self.automation.filter_editing,
+            _ => false,
+        }
+    }
+}

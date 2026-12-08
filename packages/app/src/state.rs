@@ -821,6 +821,10 @@ pub struct Regions {
     pub jobs: Vec<(String, String, Rect)>,
     /// The text box with the keyboard (a click moves its cursor).
     pub field: Option<FieldRegion>,
+    /// The filter helper (clicks there keep the filter typing).
+    pub filter_help: Option<Rect>,
+    /// Its suggestions.
+    pub suggestions: Vec<(usize, Rect)>,
     /// Assistant reasoning blocks' fold rows (transcript item index).
     pub reasoning: Vec<(usize, Rect)>,
     /// The launch dialog's clickable parts.
@@ -935,6 +939,14 @@ pub struct App {
     pub schemas: Option<Arc<BTreeMap<AssetKey, bdag_client::models::AssetSchema>>>,
     /// A schema request is in flight.
     pub schemas_loading: bool,
+    /// Suggestions for the filter being typed.
+    pub filter_help: crate::suggest::Help,
+    /// The highlighted suggestion.
+    pub filter_pick: usize,
+    /// Asset filters used lately, newest first.
+    pub recent_asset_filters: Vec<String>,
+    /// Runs filters used lately, newest first.
+    pub recent_run_filters: Vec<String>,
     /// Assets tab.
     pub assets: AssetsState,
     /// Runs tab.
@@ -1033,6 +1045,10 @@ impl App {
             latest_loading: false,
             schemas: None,
             schemas_loading: false,
+            filter_help: crate::suggest::Help::default(),
+            filter_pick: 0,
+            recent_asset_filters: Vec::new(),
+            recent_run_filters: Vec::new(),
             assets: AssetsState::default(),
             runs: RunsState::default(),
             automation: AutomationState::default(),

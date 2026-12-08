@@ -49,6 +49,10 @@ pub struct Session {
     pub runs_filter: String,
     /// The automation filter.
     pub automation_filter: String,
+    /// Asset filters used lately, newest first.
+    pub recent_asset_filters: Vec<String>,
+    /// Runs filters used lately, newest first.
+    pub recent_run_filters: Vec<String>,
     /// Folded graph clusters.
     pub folded: Vec<Fold>,
     /// The graph was left with nothing selected.
@@ -127,6 +131,8 @@ impl App {
                 .map(bdag_client::models::AssetKey::to_slash),
             runs_filter: self.runs.filter.value().to_owned(),
             automation_filter: self.automation.filter.value().to_owned(),
+            recent_asset_filters: self.recent_asset_filters.clone(),
+            recent_run_filters: self.recent_run_filters.clone(),
             folded: self.assets.graph.folded.iter().map(Fold::of).collect(),
             deselected: self.assets.graph.deselected,
             // The camera's destination; never shown this run, the saved one.
@@ -182,6 +188,10 @@ impl App {
         self.assets.filter.set(&session.asset_filter);
         self.runs.filter.set(&session.runs_filter);
         self.automation.filter.set(&session.automation_filter);
+        self.recent_asset_filters
+            .clone_from(&session.recent_asset_filters);
+        self.recent_run_filters
+            .clone_from(&session.recent_run_filters);
         self.assets.graph.folded = session.folded.iter().map(Fold::cluster).collect();
         self.assets.graph.saved_camera = session
             .camera

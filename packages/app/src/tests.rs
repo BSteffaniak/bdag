@@ -4258,3 +4258,126 @@ fn column_filters_fetch_schemas_once_and_use_them() {
     let _ = app.on_message(Msg::Graph(Ok(nodes)));
     assert!(app.schemas.is_none());
 }
+
+fn type_text(app: &mut App, text: &str) {
+    for c in text.chars() {
+        let _ = app.on_event(&ch(c));
+    }
+}
+
+#[test]
+fn clicking_elsewhere_leaves_the_filter_so_keys_act_again() {
+    let mut app = app_with_data("staging");
+    let _ = app.on_event(&ch('/'));
+    type_text(&mut app, "group:sales");
+    let _ = screen(&mut app, 160, 44);
+    assert!(app.assets.filter_editing);
+    // Click a row of the asset list.
+    let list = app
+        .regions
+        .borrow()
+        .lists
+        .iter()
+        .find(|l| l.kind == crate::state::ListKind::Assets)
+        .copied()
+        .expect("asset list");
+    let _ = app.on_event(&click_at(list.rect.x + 2, list.rect.y));
+    assert!(!app.assets.filter_editing, "the click left the filter");
+    assert_eq!(app.assets.filter.value(), "group:sales", "and kept it");
+    // Keys act again instead of typing.
+    let _ = app.on_event(&ch('j'));
+    assert_eq!(app.assets.filter.value(), "group:sales");
+    assert_eq!(app.recent_asset_filters, ["group:sales"]);
+}
+
+#[test]
+fn the_filter_helper_suggests_completes_and_remembers() {
+    let mut app = app_with_data("staging");
+    let _ = app.on_event(&ch('/'));
+    // Empty: examples from the deployment's own names.
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("Filter help"), "{frame}");
+    assert!(frame.contains("materialized:>20h"), "{frame}");
+    assert!(
+        app.filter_help
+            .items
+            .iter()
+            .any(|s| s.label.starts_with("group:")),
+        "{:?}",
+        app.filter_help.items
+    );
+    // A field's values, with counts.
+    type_text(&mut app, "gro");
+    assert_eq!(app.filter_help.items[0].label, "group:");
+    let _ = app.on_event(&key(KeyCode::Tab));
+    assert_eq!(app.assets.filter.value(), "group:");
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("group:sales"), "{frame}");
+    assert!(frame.contains("assets"), "{frame}");
+    // Choose with the keyboard, then complete.
+    type_text(&mut app, "sal");
+    let _ = app.on_event(&key(KeyCode::Tab));
+    assert_eq!(app.assets.filter.value(), "group:sales ");
+    let narrowed = app.assets.visible.len();
+    assert!(narrowed > 0 && narrowed < app.graph().unwrap().len());
+    // A word suggests the values that contain it.
+    type_text(&mut app, "o");
+    assert!(
+        app.filter_help.items.iter().any(|s| s.label == "or"),
+        "{:?}",
+        app.filter_help.items
+    );
+    // A click on a suggestion uses it.
+    let _ = app.on_event(&key(KeyCode::Backspace));
+    type_text(&mut app, "stat");
+    let _ = screen(&mut app, 160, 44);
+    let (_, rect) = app.regions.borrow().suggestions[0];
+    let _ = app.on_event(&click_at(rect.x + 3, rect.y));
+    assert!(app.assets.filter_editing, "still typing");
+    assert_eq!(app.assets.filter.value(), "group:sales status:");
+    // Done: remembered, and offered next time the box is empty.
+    let _ = app.on_event(&key(KeyCode::Backspace));
+    for _ in 0.."status".len() {
+        let _ = app.on_event(&key(KeyCode::Backspace));
+    }
+    let _ = app.on_event(&key(KeyCode::Enter));
+    assert!(!app.assets.filter_editing);
+    assert_eq!(app.recent_asset_filters, ["group:sales"]);
+    let _ = app.on_event(&ch('/'));
+    let _ = app.on_event(&key(KeyCode::Escape));
+    let _ = app.on_event(&ch('/'));
+    assert_eq!(app.filter_help.items[0].label, "group:sales");
+    assert_eq!(app.filter_help.items[0].detail, "recent");
+}
+
+#[test]
+fn the_runs_filter_helper_offers_run_terms() {
+    let mut app = app_with_data("staging");
+    app.tab = Screen::Runs;
+    let _ = app.on_event(&ch('/'));
+    assert!(app.filter_help.items.iter().any(|s| s.label == "running"));
+    type_text(&mut app, "status:queued,ru");
+    assert_eq!(app.filter_help.items[0].label, "status:queued,running");
+    let _ = app.on_event(&key(KeyCode::Tab));
+    assert_eq!(app.runs.filter.value(), "status:queued,running ");
+    type_text(&mut app, "cre");
+    assert_eq!(app.filter_help.items[0].label, "created:");
+}
+
+#[test]
+fn clicking_the_graph_leaves_the_filter() {
+    let mut app = app_with_data("staging");
+    let _ = app.on_event(&ch('V'));
+    let _ = screen(&mut app, 160, 44);
+    let _ = app.on_event(&ch('/'));
+    type_text(&mut app, "group:sales");
+    let frame = screen(&mut app, 160, 44);
+    if std::env::var("BDAG_SHOW_FRAMES").is_ok() {
+        println!("{frame}");
+    }
+    let _ = app.on_event(&click_at(100, 12));
+    assert!(!app.assets.filter_editing);
+    let _ = app.on_event(&ch('l'));
+    let _ = app.on_event(&ch('0'));
+    assert_eq!(app.assets.filter.value(), "group:sales");
+}

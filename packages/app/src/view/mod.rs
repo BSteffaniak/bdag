@@ -57,6 +57,9 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>) {
     panes::render(app, cx, body);
     chrome::status(app, cx, ui::row(full, full.height - 2));
     chrome::hints(app, cx, ui::row(full, full.height - 1));
+    if app.filter_help_open() {
+        chrome::filter_help(app, cx, full);
+    }
     if app.modal.is_some() {
         let stage = Rect::new(
             full.x,

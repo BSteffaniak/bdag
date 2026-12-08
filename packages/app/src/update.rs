@@ -297,7 +297,11 @@ impl App {
                     std::collections::BTreeMap::new()
                 });
                 self.schemas = Some(std::sync::Arc::new(schemas));
-                self.recompute_assets()
+                let update = self.recompute_assets();
+                if self.filter_help_open() {
+                    self.refresh_filter_help();
+                }
+                update
             }
             Msg::Latest(keys, result) => {
                 self.latest_loading = false;
@@ -693,12 +697,17 @@ impl App {
                 Some(self.open_context_menu(mouse.position.x, mouse.position.y))
             }
             Event::Mouse(mouse) => {
+                if let Some(update) = self.filter_help_mouse(mouse) {
+                    return Some(update);
+                }
+                let blur = self.blur_filter(mouse);
                 let (consumed, hover) = self.on_pane_mouse(mouse);
-                Some(consumed.unwrap_or_else(|| {
+                let update = consumed.unwrap_or_else(|| {
                     self.on_graph_mouse(mouse)
                         .unwrap_or_else(|| self.on_mouse(mouse))
                         .merge(hover)
-                }))
+                });
+                Some(update.merge(blur))
             }
             Event::Resize(_) => Some(Update::redraw()),
             Event::Focus(bmux_tui::event::FocusEvent::Lost) => {
@@ -793,6 +802,12 @@ impl App {
             launch.error = None;
             return Update::redraw();
         }
+        let update = self.after_screen_filter_change();
+        self.refresh_filter_help();
+        update
+    }
+
+    fn after_screen_filter_change(&mut self) -> Update<Msg> {
         match self.tab {
             Screen::Assets if self.assets.filter_editing => self.recompute_assets(),
             Screen::Runs => {

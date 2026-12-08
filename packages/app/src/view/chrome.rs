@@ -382,6 +382,151 @@ fn filter_line(app: &App, area: Rect, field: &crate::field::TextField, editing: 
     Line::from_spans(all)
 }
 
+/// The filter helper, above the filter row: what the filter selects, its
+/// problems, and suggestions to complete with.
+#[allow(clippy::too_many_lines)] // one panel, top to bottom
+pub fn filter_help(app: &App, cx: &mut PaintCx<'_, '_>, full: Rect) {
+    use crate::keymap::Action;
+    let theme = app.theme;
+    let bg = super::panel_bg(&theme);
+    let help = &app.filter_help;
+    let problems = crate::nav::filter_problems(app);
+    let summary = match app.tab {
+        Screen::Assets => app.graph().map_or_else(String::new, |g| {
+            format!(
+                "{} of {}",
+                app.assets.visible.len(),
+                bdag_client::models::format::plural(g.len(), "asset", "assets")
+            )
+        }),
+        _ => bdag_client::models::format::plural(app.visible_runs().len(), "run", "runs"),
+    };
+    let shown_problems = problems.len().min(2);
+    let rows = 1 + shown_problems + usize::from(!help.items.is_empty()) + help.items.len() + 1;
+    let height = u16::try_from(rows + 2).unwrap_or(u16::MAX);
+    let bottom = full.y + full.height.saturating_sub(2);
+    let top_limit = full.y + 3;
+    if bottom < top_limit + 4 {
+        return;
+    }
+    let height = height.min(bottom - top_limit);
+    let width = full.width.saturating_sub(2).min(96);
+    let area = Rect::new(full.x + 1, bottom - height, width, height);
+    app.regions.borrow_mut().filter_help = Some(area);
+    ui::fill(cx, area, theme.base());
+    let title = Line::from_spans(vec![Span::styled(" Filter help ", theme.title().bg(bg))]);
+    let inner = ui::panel(cx, area, &theme, Some(&title), true, bg);
+    if inner.height == 0 {
+        return;
+    }
+    let mut y = inner.y;
+    let last = inner.y + inner.height;
+    ui::put_str(
+        cx,
+        inner.x + 1,
+        y,
+        inner.width.saturating_sub(2),
+        &summary,
+        theme.text().bg(bg),
+    );
+    y += 1;
+    for problem in problems.iter().take(shown_problems) {
+        if y >= last {
+            return;
+        }
+        let text = ui::ellipsize(
+            &format!("⚠ {problem}"),
+            usize::from(inner.width.saturating_sub(2)),
+        );
+        ui::put_str(
+            cx,
+            inner.x + 1,
+            y,
+            inner.width.saturating_sub(2),
+            &text,
+            theme.tone_text(Tone::Warning).bg(bg),
+        );
+        y += 1;
+    }
+    if !help.items.is_empty() && y < last {
+        ui::put_str(
+            cx,
+            inner.x + 1,
+            y,
+            inner.width.saturating_sub(2),
+            &help.title,
+            theme.muted().bg(bg).add_modifier(Modifier::BOLD),
+        );
+        y += 1;
+    }
+    let label_w = help
+        .items
+        .iter()
+        .map(|s| ui::width_of(&s.label))
+        .max()
+        .unwrap_or(0)
+        .min(inner.width.saturating_sub(4) * 3 / 5);
+    for (i, item) in help.items.iter().enumerate() {
+        if y + 1 >= last {
+            break;
+        }
+        let row = Rect::new(inner.x, y, inner.width, 1);
+        let picked = i == app.filter_pick;
+        let row_bg = if picked {
+            theme.selected()
+        } else {
+            theme.text().bg(bg)
+        };
+        ui::fill(cx, row, row_bg);
+        let label = ui::ellipsize(&item.label, usize::from(label_w));
+        ui::put_str(
+            cx,
+            inner.x + 1,
+            y,
+            label_w,
+            &label,
+            if picked {
+                theme.selected()
+            } else {
+                theme.accent().bg(bg)
+            },
+        );
+        let dx = inner.x + 1 + label_w + 2;
+        let room = inner.right().saturating_sub(dx + 1);
+        ui::put_str(
+            cx,
+            dx,
+            y,
+            room,
+            &ui::ellipsize(&item.detail, usize::from(room)),
+            if picked {
+                theme.selected()
+            } else {
+                theme.muted().bg(bg)
+            },
+        );
+        app.regions.borrow_mut().suggestions.push((i, row));
+        super::pointer::action(cx, row);
+        y += 1;
+    }
+    let hints_row = Rect::new(inner.x + 1, last - 1, inner.width.saturating_sub(2), 1);
+    let mut hints = vec![
+        (Action::InputSubmit, "done"),
+        (Action::InputCancel, "clear"),
+    ];
+    if !help.items.is_empty() {
+        hints.splice(
+            0..0,
+            [
+                (Action::FilterComplete, "complete"),
+                (Action::FilterNextSuggestion, "next"),
+                (Action::FilterPreviousSuggestion, "previous"),
+            ],
+        );
+    }
+    action_hints(app, cx, hints_row, &hints, bg);
+}
+
 /// The action that switches to a tab.
 const fn tab_action(screen: Screen) -> crate::keymap::Action {
     use crate::keymap::Action;

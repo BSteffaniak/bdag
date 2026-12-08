@@ -478,6 +478,9 @@ impl App {
 
             // Text boxes
             Action::InputSubmit | Action::FilterDone => self.submit_field(action),
+            Action::FilterComplete => self.accept_suggestion(None),
+            Action::FilterNextSuggestion => self.move_suggestion(1),
+            Action::FilterPreviousSuggestion => self.move_suggestion(-1),
             Action::InputCancel => self.cancel_field(),
             Action::InputLeft
             | Action::InputRight
@@ -529,7 +532,13 @@ impl App {
     }
 
     /// Start typing into the current screen's filter (or the run's search).
-    const fn start_filter(&mut self) -> Update<Msg> {
+    fn start_filter(&mut self) -> Update<Msg> {
+        let update = self.start_filter_box();
+        self.refresh_filter_help();
+        update
+    }
+
+    const fn start_filter_box(&mut self) -> Update<Msg> {
         match self.tab {
             Screen::Assets => {
                 self.assets.filter_editing = true;
@@ -556,7 +565,9 @@ impl App {
             Some(Modal::Confirm(_)) if action == Action::InputSubmit => self.confirm_action(),
             Some(_) => Update::none(),
             None => {
+                self.remember_filter();
                 self.stop_editing();
+                self.refresh_filter_help();
                 Update::redraw()
             }
         }

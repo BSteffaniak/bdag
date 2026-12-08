@@ -103,6 +103,11 @@ impl TextField {
         (shown[..at].to_owned(), shown[at..].to_owned())
     }
 
+    /// Move the cursor (clamped to the text).
+    pub fn set_cursor(&mut self, cursor: usize) {
+        self.cursor = cursor.min(self.text.chars().count());
+    }
+
     /// Replace the text (cursor to end).
     pub fn set(&mut self, value: &str) {
         value.clone_into(&mut self.text);

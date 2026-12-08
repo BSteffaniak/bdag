@@ -92,8 +92,15 @@ that name instead of the URL host. Nothing is skipped.
 | 4 Backfills | progress per asset, retry failed partitions, cancel |
 | 5 Locations | load status and errors, reload |
 
-Every term in a filter must match (`and` is optional). A term bdag doesn't
-understand is flagged with ⚠ beside the filter instead of being ignored.
+While you type a filter (`/`), a helper above it shows how many items match,
+anything it can't use, and suggestions for the word at the cursor: fields,
+then values from your deployment with their counts (your groups, kinds,
+tags, owners, jobs, sensors, users), and with an empty box your recent
+filters and examples built from your own names. `tab` completes, `ctrl+n` /
+`ctrl+p` choose, a click uses one. Clicking anywhere else leaves the filter
+(keeping it), so keys act on what you clicked. Every term must match (`and`
+is optional); a term bdag doesn't understand is flagged with ⚠ instead of
+being ignored.
 
 `:` (or the header's ☰ button) opens the command palette: type what you want
 to do ("materialize", "assistant", "terminate", "next theme") and it runs, no

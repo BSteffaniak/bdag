@@ -446,6 +446,9 @@ actions! {
     InputDeleteToStart => Input, "delete-to-start", "delete to start", "Delete to the start", "", false, ["ctrl+u"];
     InputDeleteToEnd => Input, "delete-to-end", "delete to end", "Delete to the end", "", false, ["ctrl+k"];
     FilterDone => Filter, "done", "done", "Leave the filter, keeping it", "", false, ["down"];
+    FilterComplete => Filter, "complete", "complete", "Use the highlighted suggestion", "", false, ["tab"];
+    FilterNextSuggestion => Filter, "next-suggestion", "next", "Highlight the next suggestion", "", false, ["ctrl+n"];
+    FilterPreviousSuggestion => Filter, "previous-suggestion", "previous", "Highlight the previous suggestion", "", false, ["ctrl+p", "shift+tab"];
 
     // Assistant
     AssistantSend => Assistant, "send", "send", "Send the message", "", false, ["enter"];

@@ -624,6 +624,12 @@ fn now() -> f64 {
         .map_or(0.0, |d| d.as_secs_f64())
 }
 
+/// What a runs filter could not use, one line each.
+#[must_use]
+pub fn filter_problems_of_runs(text: &str) -> Vec<String> {
+    crate::runs_filter::parse(text, now()).problems
+}
+
 /// What the filter on the current screen could not use, one line each.
 #[must_use]
 pub fn filter_problems(app: &App) -> Vec<String> {
@@ -631,9 +637,7 @@ pub fn filter_problems(app: &App) -> Vec<String> {
         Screen::Assets => Selection::parse(app.assets.filter.value())
             .problems()
             .to_vec(),
-        Screen::Runs if app.runs.page.is_none() => {
-            crate::runs_filter::parse(app.runs.filter.value(), now()).problems
-        }
+        Screen::Runs if app.runs.page.is_none() => filter_problems_of_runs(app.runs.filter.value()),
         _ => Vec::new(),
     }
 }
