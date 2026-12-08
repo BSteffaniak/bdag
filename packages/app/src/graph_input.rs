@@ -76,32 +76,32 @@ impl App {
         let Some(graph) = self.graph().cloned() else {
             return Update::none();
         };
-        let visible = self.assets.visible.clone();
         let view = &mut self.assets.graph;
-        if !view.stale(&visible) || view.pending.as_ref() == Some(&visible) {
+        let key = view.key(&self.assets.visible);
+        if !view.stale(&key.visible) || view.pending.as_ref() == Some(&key) {
             return Update::none();
         }
-        if visible.len() <= INLINE_LAYOUT || self.hub.get().is_none() {
-            view.build(&graph, &visible);
+        if key.visible.len() <= INLINE_LAYOUT || self.hub.get().is_none() {
+            view.build(&graph, key);
             self.restore_anchor(anchor);
             return Update::redraw();
         }
-        view.pending = Some(visible.clone());
+        view.pending = Some(key.clone());
         view.anchor_after = anchor;
-        Update::redraw().with_command(crate::tasks::graph_layout(graph, visible))
+        Update::redraw().with_command(crate::tasks::graph_layout(graph, key))
     }
 
     /// A background layout finished.
     pub fn graph_layout_done(
         &mut self,
-        visible: Vec<usize>,
+        key: crate::graph_view::LayoutKey,
         layout: std::sync::Arc<bdag_graph::Layout>,
     ) -> Update<Msg> {
-        // Ignore layouts for a filter the user has since changed.
-        if visible != self.assets.visible {
+        // Ignore layouts for a filter or folds the user has since changed.
+        if key != self.assets.graph.key(&self.assets.visible) {
             return Update::none();
         }
-        self.assets.graph.install(visible, layout);
+        self.assets.graph.install(key, layout);
         let anchor = self.assets.graph.anchor_after.take();
         self.restore_anchor(anchor);
         self.request_latest_window().merge(Update::redraw())
@@ -243,8 +243,14 @@ impl App {
         });
         visible
             .into_iter()
+            .flat_map(|i| {
+                layout
+                    .folds
+                    .get(&i)
+                    .map_or_else(|| vec![layout.nodes[i].index], |f| f.members.clone())
+            })
             .take(STATUS_BATCH)
-            .map(|i| graph.nodes()[layout.nodes[i].index].asset_key.clone())
+            .map(|i| graph.nodes()[i].asset_key.clone())
             .collect()
     }
 
@@ -281,12 +287,70 @@ impl App {
                 if self.selected_asset().is_none() {
                     return Update::none();
                 }
+                if self.cursor_folded().is_some() {
+                    return self.toggle_fold(false);
+                }
                 self.assets.graph.detail_open = true;
                 self.focus = Focus::Detail;
                 Update::redraw()
             }
             _ => Update::none(),
         }
+    }
+
+    /// The folded cluster the cursor's asset is drawn in, if any.
+    #[must_use]
+    pub fn cursor_folded(&self) -> Option<bdag_graph::Cluster> {
+        let node = self.graph()?.get(self.selected_asset()?)?;
+        bdag_graph::Cluster::folded(node, &self.assets.graph.folded)
+    }
+
+    /// Unfold the cluster the cursor is in, or fold the cursor's group (or
+    /// its code location).
+    pub(crate) fn toggle_fold(&mut self, location: bool) -> Update<Msg> {
+        let Some(node) = self
+            .selected_asset()
+            .and_then(|k| self.graph()?.get(k))
+            .cloned()
+        else {
+            return Update::none();
+        };
+        let folded = &mut self.assets.graph.folded;
+        if let Some(cluster) = bdag_graph::Cluster::folded(&node, folded) {
+            folded.remove(&cluster);
+        } else if location {
+            // Folding a location replaces folds of its groups.
+            let name = node.repository.location.name;
+            folded.retain(
+                |c| !matches!(c, bdag_graph::Cluster::Group { location, .. } if *location == name),
+            );
+            folded.insert(bdag_graph::Cluster::Location(name));
+        } else {
+            folded.insert(bdag_graph::Cluster::group_of(&node));
+        }
+        self.sync_graph().merge(self.request_latest_window())
+    }
+
+    /// Fold every group shown, or unfold everything when anything is folded.
+    pub(crate) fn toggle_fold_all(&mut self) -> Update<Msg> {
+        if self.assets.graph.folded.is_empty() {
+            let Some(graph) = self.graph().cloned() else {
+                return Update::none();
+            };
+            self.assets.graph.folded = self
+                .assets
+                .visible
+                .iter()
+                .map(|i| bdag_graph::Cluster::group_of(&graph.nodes()[*i]))
+                .collect();
+        } else {
+            self.assets.graph.folded.clear();
+        }
+        self.assets.graph.needs_framing = true;
+        let update = self.sync_graph();
+        // Show the new shape whole rather than wherever the cursor was.
+        self.assets.graph.needs_framing = true;
+        update.merge(self.request_latest_window())
     }
 
     pub(crate) fn graph_move(&mut self, heading: Heading) -> Update<Msg> {
@@ -479,6 +543,11 @@ impl App {
                             index.map_or_else(Update::none, |i| self.toggle_mark(i))
                         } else if alt {
                             index.map_or_else(Update::none, |i| self.mark_range(i))
+                        } else if self.graph_selected() == Some(node)
+                            && self.cursor_folded().is_some()
+                        {
+                            // Clicking a selected folded cluster opens it.
+                            self.toggle_fold(false)
                         } else if self.graph_selected() == Some(node) {
                             self.assets.marked.clear();
                             self.assets.graph.detail_open = true;

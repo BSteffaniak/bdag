@@ -71,8 +71,17 @@ impl Action {
             }
             Self::ShowMarked => assets && !app.assets.marked.is_empty(),
 
-            Self::ZoomIn | Self::ZoomOut | Self::GraphFit | Self::GraphTrace => graph && !detail,
-            Self::GraphFocus | Self::GraphLineage | Self::GraphDetails => graph && !detail && asset,
+            Self::ZoomIn
+            | Self::ZoomOut
+            | Self::GraphFit
+            | Self::GraphTrace
+            | Self::GraphFoldAll => graph && !detail,
+            Self::GraphFocus
+            | Self::GraphLineage
+            | Self::GraphDetails
+            | Self::GraphFold
+            | Self::GraphFoldLocation => graph && !detail && asset,
+            Self::FindAsset => assets && !app.assets.visible.is_empty(),
 
             Self::RunFailures => runs_list,
             Self::Reexecute | Self::ReexecuteAll | Self::Terminate => {

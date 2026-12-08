@@ -990,6 +990,7 @@ impl App {
 
     pub(crate) fn open_palette(&mut self) -> Update<Msg> {
         self.modal = Some(Modal::Palette {
+            find: false,
             query: crate::field::TextField::new(
                 "run a command, or jump to an asset, run, sensor, backfill…",
             ),
@@ -1000,13 +1001,52 @@ impl App {
         Update::redraw()
     }
 
+    /// Find an asset on screen and go to it.
+    pub(crate) fn open_find(&mut self) -> Update<Msg> {
+        self.modal = Some(Modal::Palette {
+            find: true,
+            query: crate::field::TextField::new("find an asset on screen"),
+            items: Vec::new(),
+            rows: bmux_tui_components::uniform_list::UniformListState::default(),
+        });
+        self.refresh_palette();
+        Update::redraw()
+    }
+
+    /// Put the cursor on an asset (graph index) and bring it into view,
+    /// unfolding the cluster it is folded into.
+    pub(crate) fn go_to_asset(&mut self, index: usize) -> Update<Msg> {
+        let Some(row) = self.assets.visible.iter().position(|v| *v == index) else {
+            return Update::redraw();
+        };
+        if let Some(cluster) = self
+            .graph()
+            .and_then(|g| g.nodes().get(index))
+            .and_then(|n| bdag_graph::Cluster::folded(n, &self.assets.graph.folded))
+        {
+            self.assets.graph.folded.remove(&cluster);
+        }
+        self.focus = Focus::List;
+        self.assets.rows.selected = row;
+        self.assets
+            .rows
+            .clamp(self.assets.visible.len(), self.viewport_rows);
+        self.sync_graph()
+            .merge(self.after_asset_selection())
+            .merge(self.graph_follow_selection())
+    }
+
     /// Rebuild palette matches for the current query.
     pub fn refresh_palette(&mut self) {
-        let query = match &self.modal {
-            Some(Modal::Palette { query, .. }) => query.value().to_owned(),
+        let (query, find) = match &self.modal {
+            Some(Modal::Palette { query, find, .. }) => (query.value().to_owned(), *find),
             _ => return,
         };
-        let items = palette_items(self, &query);
+        let items = if find {
+            find_items(self, &query)
+        } else {
+            palette_items(self, &query)
+        };
         if let Some(Modal::Palette {
             items: slot, rows, ..
         }) = self.modal.as_mut()
@@ -1077,6 +1117,44 @@ impl App {
     pub const fn set_theme(&mut self, theme: Theme) {
         self.theme = theme;
     }
+}
+
+/// Find: the assets on screen matching `query`, best first (key order
+/// when empty).
+fn find_items(app: &App, query: &str) -> Vec<PaletteItem> {
+    const MAX: usize = 300;
+    let Some(graph) = app.graph() else {
+        return Vec::new();
+    };
+    let q = query.trim();
+    let mut scored: Vec<(i64, usize)> = app
+        .assets
+        .visible
+        .iter()
+        .filter_map(|i| {
+            let key = graph.nodes()[*i].asset_key.to_slash();
+            if q.is_empty() {
+                Some((0, *i))
+            } else {
+                fuzzy_score(q, &key).map(|s| (s, *i))
+            }
+        })
+        .collect();
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    scored
+        .into_iter()
+        .take(MAX)
+        .map(|(_, i)| {
+            let node = &graph.nodes()[i];
+            let folded = bdag_graph::Cluster::folded(node, &app.assets.graph.folded)
+                .map_or_default(|c| format!(" · in folded {}", c.name()));
+            PaletteItem::open(
+                PaletteTarget::Find(i),
+                node.asset_key.to_slash(),
+                format!("{}{folded}", node.group_name),
+            )
+        })
+        .collect()
 }
 
 /// Palette matches for `query`, best first.

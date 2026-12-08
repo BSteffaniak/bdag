@@ -85,6 +85,64 @@ pub struct LaidEdge {
     pub points: Vec<(f64, f64)>,
 }
 
+/// A code location or a group within one, as something that can be folded
+/// into a single node.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Cluster {
+    /// Every asset in a code location.
+    Location(String),
+    /// Every asset in one group of a code location.
+    Group {
+        /// The code location.
+        location: String,
+        /// The group.
+        name: String,
+    },
+}
+
+impl Cluster {
+    /// The group an asset belongs to.
+    #[must_use]
+    pub fn group_of(node: &bdag_client_models::AssetNode) -> Self {
+        Self::Group {
+            location: node.repository.location.name.clone(),
+            name: node.group_name.clone(),
+        }
+    }
+
+    /// The display name (a group's name without its location).
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Location(name) | Self::Group { name, .. } => name,
+        }
+    }
+
+    /// Which folded cluster an asset is drawn in, if any: its location when
+    /// that is folded, else its group when that is.
+    #[must_use]
+    pub fn folded(node: &bdag_client_models::AssetNode, folded: &BTreeSet<Self>) -> Option<Self> {
+        if folded.is_empty() {
+            return None;
+        }
+        let location = Self::Location(node.repository.location.name.clone());
+        if folded.contains(&location) {
+            return Some(location);
+        }
+        let group = Self::group_of(node);
+        folded.contains(&group).then_some(group)
+    }
+}
+
+/// A node standing for a folded cluster.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fold {
+    /// What it stands for.
+    pub cluster: Cluster,
+    /// The assets inside (graph indices, ascending).
+    pub members: Vec<usize>,
+}
+
 /// Which kind of region.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum RegionLevel {
@@ -169,11 +227,14 @@ pub struct Layout {
     pub labels: Vec<String>,
     /// Code locations and groups, locations first.
     pub regions: Vec<Region>,
+    /// Nodes that stand for a folded cluster, by position in [`Self::nodes`].
+    pub folds: BTreeMap<usize, Fold>,
     by_index: BTreeMap<usize, usize>,
 }
 
 impl Layout {
-    /// The position in [`Self::nodes`] of a graph index.
+    /// The position in [`Self::nodes`] of a graph index (for an asset in a
+    /// folded cluster, the cluster's node).
     #[must_use]
     pub fn position(&self, graph_index: usize) -> Option<usize> {
         self.by_index.get(&graph_index).copied()
@@ -243,22 +304,63 @@ struct Vertex {
 /// Lay out the assets at `subset` (indices into `graph.nodes()`). Edges are
 /// the dependencies between assets that are both in the subset.
 #[must_use]
-#[allow(clippy::too_many_lines)] // index, split, lay out, pack: one pipeline
 pub fn layout(graph: &AssetGraph, subset: &[usize], options: LayoutOptions) -> Layout {
-    let mut subset: Vec<usize> = subset.to_vec();
-    subset.sort_unstable();
-    subset.dedup();
+    layout_folded(graph, subset, &BTreeSet::new(), options)
+}
+
+/// Like [`layout`], with each cluster in `folded` drawn as one node (see
+/// [`Layout::folds`]). An edge joins two nodes when any asset behind one
+/// depends on any asset behind the other.
+#[must_use]
+#[allow(clippy::too_many_lines)] // index, split, lay out, pack: one pipeline
+pub fn layout_folded(
+    graph: &AssetGraph,
+    members: &[usize],
+    folded: &BTreeSet<Cluster>,
+    options: LayoutOptions,
+) -> Layout {
+    let mut members: Vec<usize> = members.to_vec();
+    members.sort_unstable();
+    members.dedup();
+    // Each asset's node: itself, or the first asset of its folded cluster.
+    let mut node_of: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut first: BTreeMap<Cluster, usize> = BTreeMap::new();
+    let mut folds: BTreeMap<usize, Fold> = BTreeMap::new();
+    for g in &members {
+        let rep = Cluster::folded(&graph.nodes()[*g], folded).map_or(*g, |cluster| {
+            let rep = *first.entry(cluster.clone()).or_insert(*g);
+            folds
+                .entry(rep)
+                .or_insert_with(|| Fold {
+                    cluster,
+                    members: Vec::new(),
+                })
+                .members
+                .push(*g);
+            rep
+        });
+        node_of.insert(*g, rep);
+    }
+    let subset: Vec<usize> = members
+        .iter()
+        .copied()
+        .filter(|g| node_of[g] == *g)
+        .collect();
     let local: BTreeMap<usize, usize> = subset.iter().enumerate().map(|(l, g)| (*g, l)).collect();
     let n = subset.len();
 
     // Local edges (upstream → downstream), deduplicated.
     let mut edge_set: BTreeSet<(usize, usize)> = BTreeSet::new();
-    for (to, g) in subset.iter().enumerate() {
+    for g in &members {
+        let to = local[&node_of[g]];
         for dep in &graph.nodes()[*g].dependency_keys {
-            if let Some(from) = graph.index(dep).and_then(|i| local.get(&i))
-                && *from != to
+            if let Some(from) = graph
+                .index(dep)
+                .and_then(|i| node_of.get(&i))
+                .map(|rep| local[rep])
+                && from != to
             {
-                edge_set.insert((*from, to));
+                edge_set.insert((from, to));
             }
         }
     }
@@ -431,6 +533,14 @@ pub fn layout(graph: &AssetGraph, subset: &[usize], options: LayoutOptions) -> L
     }
     out.bounds = bounds_of(&out.nodes, options);
     out.labels = short_labels(graph, &subset);
+    for (rep, fold) in folds {
+        let position = local[&rep];
+        fold.cluster.name().clone_into(&mut out.labels[position]);
+        for member in &fold.members {
+            out.by_index.insert(*member, position);
+        }
+        out.folds.insert(position, fold);
+    }
     out.regions = regions(&out, &clusters, &location_ids, &group_ids);
     out
 }
@@ -448,17 +558,23 @@ fn regions(
     let mut counts: BTreeMap<(RegionLevel, usize), usize> = BTreeMap::new();
     for (i, n) in layout.nodes.iter().enumerate() {
         let (location, group) = clusters[i];
-        for key in [
-            (RegionLevel::Location, location),
-            (RegionLevel::Group, group),
-        ] {
+        // A folded node already names its cluster; it adds to no group region.
+        let keys: &[(RegionLevel, usize)] = if layout.folds.contains_key(&i) {
+            &[(RegionLevel::Location, location)]
+        } else {
+            &[
+                (RegionLevel::Location, location),
+                (RegionLevel::Group, group),
+            ]
+        };
+        for &key in keys {
             let column = spans.entry(key).or_default();
             let span = column
                 .entry(n.x.to_bits())
                 .or_insert((f64::INFINITY, f64::NEG_INFINITY));
             span.0 = span.0.min(n.y);
             span.1 = span.1.max(n.y + o.node_height);
-            *counts.entry(key).or_default() += 1;
+            *counts.entry(key).or_default() += layout.folds.get(&i).map_or(1, |f| f.members.len());
         }
     }
     let location_names: BTreeMap<usize, &str> =
@@ -1270,5 +1386,47 @@ mod tests {
         assert!((y[0] - 3.0).abs() < 1e-9 && (y[2] - 7.0).abs() < 1e-9);
         let y = place_ordered(&[(0.0, 1.0), (10.0, 1.0)], &[2.0]);
         assert!((y[0]).abs() < 1e-9 && (y[1] - 10.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn folded_groups_become_one_node_with_merged_edges() {
+        let g = graph(vec![
+            node("raw", "ingest", &[]),
+            node("a", "mid", &["raw"]),
+            node("b", "mid", &["a"]),
+            node("c", "mid", &["raw"]),
+            node("out", "serve", &["b", "c"]),
+        ]);
+        let all: Vec<usize> = (0..g.len()).collect();
+        let location = g.nodes()[0].repository.location.name.clone();
+        let folded = BTreeSet::from([Cluster::Group {
+            location,
+            name: "mid".to_owned(),
+        }]);
+        let l = layout_folded(&g, &all, &folded, LayoutOptions::default());
+        assert_eq!(l.nodes.len(), 3, "raw, the mid group, out");
+        let mid = l.position(g.index(&AssetKey::parse("b")).unwrap()).unwrap();
+        assert_eq!(
+            l.position(g.index(&AssetKey::parse("a")).unwrap()),
+            Some(mid)
+        );
+        assert_eq!(l.folds[&mid].members.len(), 3);
+        assert_eq!(l.labels[mid], "mid");
+        // raw → mid → out, each once, and no self edge for a → b.
+        assert_eq!(l.edges.len(), 2);
+        assert_eq!(l.parents(mid).len(), 1);
+        assert_eq!(l.children(mid).len(), 1);
+        // The fold names its group; the location still counts every asset.
+        assert!(
+            !l.regions
+                .iter()
+                .any(|r| r.level == RegionLevel::Group && r.name == "mid")
+        );
+        let location = l
+            .regions
+            .iter()
+            .find(|r| r.level == RegionLevel::Location)
+            .unwrap();
+        assert_eq!(location.count, 5);
     }
 }

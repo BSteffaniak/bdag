@@ -259,11 +259,21 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
                 len: envs.len(),
             });
         }
-        Modal::Palette { query, items, rows } => {
+        Modal::Palette {
+            find,
+            query,
+            items,
+            rows,
+        } => {
             let w = 100.min(stage.width.saturating_sub(4));
             let h = 18.min(stage.height);
             let area = Rect::new(stage.x + (stage.width - w) / 2, stage.y + 1, w, h);
-            let inner = frame(cx, area, &theme, " Commands ");
+            let inner = frame(
+                cx,
+                area,
+                &theme,
+                if *find { " Find asset " } else { " Commands " },
+            );
             app.regions.borrow_mut().modal = Some(area);
             let shown = if query.is_empty() {
                 Span::styled(query.placeholder.clone(), theme.muted().bg(overlay))
@@ -311,7 +321,7 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
                     let icon = match item.target {
                         PaletteTarget::Command(_) => "› ",
                         PaletteTarget::Env(_) => "⇄ ",
-                        PaletteTarget::Open(_) => "◇ ",
+                        PaletteTarget::Open(_) | PaletteTarget::Find(_) => "◇ ",
                     };
                     ui::put(
                         cx,

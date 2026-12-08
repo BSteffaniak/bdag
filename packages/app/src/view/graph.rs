@@ -15,7 +15,7 @@
 //! Edges are smooth curves drawn on a braille canvas (2×4 dots per cell) at
 //! every zoom, so they move by sub-cell amounts while the camera glides.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bdag_client::models::format::{ago, now};
 use bdag_client::models::{AssetNode, AssetStatus, MaterializationSummary};
@@ -276,16 +276,22 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         Scope::Location(l) => format!(" · {l}"),
         Scope::Group { location, name } => format!(" · {location}/{name}"),
     };
-    let (n_nodes, n_edges) = app
+    let (n_folds, n_edges) = app
         .assets
         .graph
         .layout
         .as_ref()
-        .map_or((0, 0), |l| (l.nodes.len(), l.edges.len()));
+        .map_or((0, 0), |l| (l.folds.len(), l.edges.len()));
+    let n_assets = app.assets.visible.len();
+    let folds = if n_folds > 0 {
+        format!(" · {n_folds} folded")
+    } else {
+        String::new()
+    };
     let title = Line::from_spans(vec![
         Span::styled(format!("◇ Asset graph{scope}"), theme.title().bg(bg)),
         Span::styled(
-            format!("  {n_nodes} assets · {n_edges} links"),
+            format!("  {n_assets} assets · {n_edges} links{folds}"),
             theme.muted().bg(bg),
         ),
         Span::styled(
@@ -364,7 +370,13 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         status: layout
             .nodes
             .iter()
-            .map(|n| app.asset_status(&graph.nodes()[n.index].asset_key))
+            .enumerate()
+            .map(|(i, n)| {
+                layout.folds.get(&i).map_or_else(
+                    || app.asset_status(&graph.nodes()[n.index].asset_key),
+                    |fold| fold_status(app, graph.nodes(), fold),
+                )
+            })
             .collect(),
         marked: app
             .assets
@@ -523,6 +535,100 @@ fn draw_edges(scene: &Scene<'_>, braille: &mut Braille, canvas: Rect) {
     }
 }
 
+/// How urgent a status is for a folded cluster's color (lower first).
+const fn urgency(status: AssetStatus) -> u8 {
+    match status {
+        AssetStatus::Failed => 0,
+        AssetStatus::Running => 1,
+        AssetStatus::Queued => 2,
+        AssetStatus::Materialized => 3,
+        AssetStatus::Never => 4,
+        AssetStatus::Unknown => 5,
+    }
+}
+
+/// The most urgent status inside a folded cluster.
+fn fold_status(app: &App, nodes: &[AssetNode], fold: &bdag_graph::Fold) -> AssetStatus {
+    fold.members
+        .iter()
+        .map(|m| app.asset_status(&nodes[*m].asset_key))
+        .min_by_key(|s| urgency(*s))
+        .unwrap_or(AssetStatus::Unknown)
+}
+
+/// Rows of a folded cluster's card: name and size, status counts, kind.
+fn fold_lines(
+    app: &App,
+    scene: &Scene<'_>,
+    i: usize,
+    fold: &bdag_graph::Fold,
+    width: usize,
+    bg: Rgb,
+) -> Vec<Line> {
+    let t = &scene.theme;
+    let faded = scene.faded(i);
+    let ink = |rgb: Rgb| Style::new().fg(color(scene.fade(rgb, faded))).bg(color(bg));
+    let mut counts: BTreeMap<u8, (AssetStatus, usize)> = BTreeMap::new();
+    let mut unhealthy = 0;
+    for m in &fold.members {
+        let key = &scene.nodes[*m].asset_key;
+        let status = app.asset_status(key);
+        counts.entry(urgency(status)).or_insert((status, 0)).1 += 1;
+        unhealthy += usize::from(super::health_mark(app.asset_health(key)).is_some());
+    }
+    let size = bdag_client::models::format::plural(fold.members.len(), "asset", "assets");
+    let name = fold.cluster.name();
+    let name_w = width.saturating_sub(display_width(&size) + 3);
+    let mut lines = vec![Line::from_spans(vec![
+        Span::styled("▣ ", ink(t.accent)),
+        Span::styled(
+            ui::pad(&ui::ellipsize(name, name_w), name_w),
+            ink(t.text).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(format!(" {size}"), ink(t.muted)),
+    ])];
+    let mut spans = Vec::new();
+    for &(status, n) in counts.values() {
+        let word = match status {
+            AssetStatus::Failed => "failed",
+            AssetStatus::Running => "running",
+            AssetStatus::Queued => "queued",
+            AssetStatus::Materialized => "ok",
+            AssetStatus::Never => "never",
+            AssetStatus::Unknown => continue,
+        };
+        if !spans.is_empty() {
+            spans.push(Span::styled(" · ", ink(t.muted)));
+        }
+        spans.push(Span::styled(
+            format!("{n} {word}"),
+            ink(t.tone(asset_dot(status).1)),
+        ));
+    }
+    if unhealthy > 0 {
+        if !spans.is_empty() {
+            spans.push(Span::styled(" · ", ink(t.muted)));
+        }
+        spans.push(Span::styled(
+            format!("{unhealthy} unhealthy"),
+            ink(t.tone(bdag_theme::Tone::Warning)),
+        ));
+    }
+    if spans.is_empty() {
+        spans.push(Span::styled("loading status…", ink(t.muted)));
+    }
+    lines.push(Line::from_spans(spans));
+    let kind = match &fold.cluster {
+        bdag_graph::Cluster::Location(_) => "code location".to_owned(),
+        bdag_graph::Cluster::Group { location, .. } => format!("group in {location}"),
+    };
+    lines.push(Line::from_spans(vec![Span::styled(
+        ui::ellipsize(&kind, width),
+        ink(t.muted),
+    )]));
+    lines
+}
+
 /// A node's color by status.
 fn status_rgb(theme: &Theme, status: AssetStatus) -> Rgb {
     match status {
@@ -594,6 +700,9 @@ fn draw_arrowheads(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, canvas: Rect) {
 /// Rows of content for a card, most important first.
 #[allow(clippy::too_many_lines)] // a linear stack of optional rows
 fn card_lines(app: &App, scene: &Scene<'_>, i: usize, width: usize, bg: Rgb) -> Vec<Line> {
+    if let Some(fold) = scene.layout.folds.get(&i) {
+        return fold_lines(app, scene, i, fold, width, bg);
+    }
     let t = &scene.theme;
     let node = &scene.nodes[scene.layout.nodes[i].index];
     let faded = scene.faded(i);
@@ -805,8 +914,11 @@ fn draw_card(app: &App, scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
     }
     let line = Style::new().fg(color(border)).bg(color(bg));
     let heavy = role == Role::Selected;
+    // Folded clusters get a double border, so they read as "more inside".
     let (h_, v_, tl, tr, bl, br) = if heavy {
         ("━", "┃", "┏", "┓", "┗", "┛")
+    } else if scene.layout.folds.contains_key(&i) {
+        ("═", "║", "╔", "╗", "╚", "╝")
     } else {
         ("─", "│", "╭", "╮", "╰", "╯")
     };
@@ -889,7 +1001,11 @@ fn draw_pill(app: &App, scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
     cx.replace_cell(x0, y, "▎", Style::new().fg(color(stripe)).bg(color(bg)));
     cx.set_cell(x0 + w - 1, y, "▌", Style::new().fg(color(bg)));
     let text_w = usize::try_from(w - 2).unwrap_or(0);
-    let name = scene.layout.labels[i].as_str();
+    let name = scene.layout.folds.get(&i).map_or_else(
+        || scene.layout.labels[i].clone(),
+        |f| format!("▣ {} ({})", f.cluster.name(), f.members.len()),
+    );
+    let name = name.as_str();
     let mut name_style = Style::new().fg(color(name_fg)).bg(color(bg));
     if role == Role::Selected {
         name_style = name_style.add_modifier(Modifier::BOLD);
@@ -1451,6 +1567,17 @@ fn draw_chip(app: &App, scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, canvas: Rec
     let bg = color(t.raised);
     let up = scene.upstream.len();
     let down = scene.downstream.len();
+    let fold = scene.layout.folds.get(&s);
+    let name = fold.map_or_else(
+        || node.asset_key.to_slash(),
+        |f| {
+            format!(
+                "▣ {} · {}",
+                f.cluster.name(),
+                bdag_client::models::format::plural(f.members.len(), "asset", "assets")
+            )
+        },
+    );
     let line = Line::from_spans(vec![
         Span::styled("▌", Style::new().fg(color(t.accent)).bg(bg)),
         Span::styled(
@@ -1458,7 +1585,7 @@ fn draw_chip(app: &App, scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, canvas: Rec
             Style::new().fg(color(t.tone(tone))).bg(bg),
         ),
         Span::styled(
-            ui::ellipsize_middle(&node.asset_key.to_slash(), usize::from(canvas.width / 2)),
+            ui::ellipsize_middle(&name, usize::from(canvas.width / 2)),
             Style::new()
                 .fg(color(t.text))
                 .bg(bg)
@@ -1473,7 +1600,11 @@ fn draw_chip(app: &App, scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, canvas: Rec
     if let Some(key) = app.keymap.key(Action::GraphDetails) {
         line.spans.push(Span::styled(format!(" {key} "), t.key()));
         line.spans.push(Span::styled(
-            " details ",
+            if fold.is_some() {
+                " unfold "
+            } else {
+                " details "
+            },
             Style::new().fg(color(t.muted)).bg(bg),
         ));
     }

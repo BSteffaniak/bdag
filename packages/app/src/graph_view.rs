@@ -7,10 +7,11 @@
 //! factor; any zoom between [`MIN_ZOOM`] and [`MAX_ZOOM`] is valid, and the
 //! renderer picks each node's level of detail from its on-screen size.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Instant;
 
-use bdag_graph::{AssetGraph, Bounds, Layout, LayoutOptions};
+use bdag_graph::{AssetGraph, Bounds, Cluster, Layout, LayoutOptions};
 use bmux_tui::geometry::Rect;
 
 /// The smallest zoom (very large graphs as a density map).
@@ -90,8 +91,10 @@ pub enum Heading {
 pub struct GraphView {
     /// The current layout.
     pub layout: Option<Arc<Layout>>,
-    /// The asset indices it was built from.
-    pub built_for: Vec<usize>,
+    /// What it was built from.
+    pub built_for: LayoutKey,
+    /// Locations and groups drawn as one node each.
+    pub folded: BTreeSet<Cluster>,
     /// The camera as drawn.
     pub camera: Camera,
     /// Where the camera is heading.
@@ -121,30 +124,56 @@ pub struct GraphView {
     pub sync_at: Option<u64>,
     /// Where to keep the selection when a background layout arrives.
     pub anchor_after: Option<(usize, (f64, f64))>,
-    /// Assets whose layout is being computed in the background.
-    pub pending: Option<Vec<usize>>,
+    /// The layout being computed in the background.
+    pub pending: Option<LayoutKey>,
+}
+
+/// What a layout is built from: the assets shown and the folded clusters.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LayoutKey {
+    /// Graph indices of the assets shown.
+    pub visible: Vec<usize>,
+    /// Clusters drawn as one node.
+    pub folded: BTreeSet<Cluster>,
+}
+
+impl LayoutKey {
+    /// Lay it out.
+    #[must_use]
+    pub fn layout(&self, graph: &AssetGraph) -> Layout {
+        bdag_graph::layout_folded(graph, &self.visible, &self.folded, LayoutOptions::default())
+    }
 }
 
 impl GraphView {
-    /// Whether the layout is missing or was built for other assets.
+    /// The layout `visible` needs with the current folds.
     #[must_use]
-    pub fn stale(&self, visible: &[usize]) -> bool {
-        self.layout.is_none() || self.built_for != visible
+    pub fn key(&self, visible: &[usize]) -> LayoutKey {
+        LayoutKey {
+            visible: visible.to_vec(),
+            folded: self.folded.clone(),
+        }
     }
 
-    /// Lay out `visible` now (small graphs; large ones go to a background task).
-    pub fn build(&mut self, graph: &AssetGraph, visible: &[usize]) {
-        let layout = bdag_graph::layout(graph, visible, LayoutOptions::default());
-        self.install(visible.to_vec(), Arc::new(layout));
+    /// Whether the layout is missing or was built for other assets or folds.
+    #[must_use]
+    pub fn stale(&self, visible: &[usize]) -> bool {
+        self.layout.is_none() || self.built_for != self.key(visible)
+    }
+
+    /// Lay out now (small graphs; large ones go to a background task).
+    pub fn build(&mut self, graph: &AssetGraph, key: LayoutKey) {
+        let layout = key.layout(graph);
+        self.install(key, Arc::new(layout));
     }
 
     /// Use a finished layout. Keeps the camera when the selection survives
     /// (the caller frames again otherwise).
-    pub fn install(&mut self, visible: Vec<usize>, layout: Arc<Layout>) {
-        if self.pending.as_ref() == Some(&visible) {
+    pub fn install(&mut self, key: LayoutKey, layout: Arc<Layout>) {
+        if self.pending.as_ref() == Some(&key) {
             self.pending = None;
         }
-        self.built_for = visible;
+        self.built_for = key;
         self.layout = Some(layout);
         self.hover = None;
         self.drag = None;

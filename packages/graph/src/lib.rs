@@ -31,7 +31,10 @@ use bdag_client_models::{AssetKey, AssetLive, AssetNode, AssetStatus, HealthStat
 
 pub mod layout;
 
-pub use layout::{Bounds, LaidEdge, LaidNode, Layout, LayoutOptions, Region, RegionLevel, layout};
+pub use layout::{
+    Bounds, Cluster, Fold, LaidEdge, LaidNode, Layout, LayoutOptions, Region, RegionLevel, layout,
+    layout_folded,
+};
 
 /// Lineage direction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

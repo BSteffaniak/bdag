@@ -304,6 +304,7 @@ actions! {
     MarkRange => Assets, "select-range", "range", "Select from the anchor to here", "range span alt+click paths", true, ["shift+s"];
     MarkUpstream => Assets, "select-upstream", "+upstream", "Select the asset and everything upstream", "ancestors lineage multi", true, ["{"];
     MarkDownstream => Assets, "select-downstream", "+downstream", "Select the asset and everything downstream", "descendants lineage multi", true, ["}"];
+    FindAsset => Assets, "find", "find", "Find an asset and go to it", "search jump fly locate", true, ["ctrl+f"];
     ShowMarked => Assets, "show-selection", "only these", "Show only the selection", "filter narrow only", true, ["shift+o"];
 
     // Asset detail
@@ -326,7 +327,10 @@ actions! {
     GraphFocus => Graph, "focus", "focus", "Focus the selection (again for full detail)", "zoom in center", true, ["."];
     GraphLineage => Graph, "fit-lineage", "lineage", "Fit the selection's lineage", "upstream downstream frame", true, ["shift+f"];
     GraphTrace => Graph, "trace", "trace", "Dim everything outside the lineage", "highlight trace", true, ["t"];
-    GraphDetails => Graph, "details", "details", "Open the detail pane", "inspect", true, ["enter"];
+    GraphDetails => Graph, "details", "details", "Open the detail pane (unfold a folded group)", "inspect", true, ["enter"];
+    GraphFold => Graph, "fold", "fold", "Fold the asset's group into one node, or unfold it", "collapse expand group cluster", true, ["z"];
+    GraphFoldLocation => Graph, "fold-location", "fold location", "Fold the asset's code location into one node, or unfold it", "collapse expand location cluster", true, ["alt+z"];
+    GraphFoldAll => Graph, "fold-all", "fold all", "Fold every group, or unfold everything", "collapse expand groups overview", true, ["shift+z"];
 
     // Sidebar
     SidebarApply => Sidebar, "scope", "scope", "Show the location or group", "", false, ["space"];

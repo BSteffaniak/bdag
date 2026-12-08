@@ -530,6 +530,8 @@ pub enum PaletteTarget {
     Open(Target),
     /// Switch environment.
     Env(String),
+    /// Go to an asset on screen (graph index).
+    Find(usize),
 }
 
 /// A write waiting for confirmation.
@@ -559,6 +561,8 @@ pub enum Modal {
     },
     /// Jump anywhere.
     Palette {
+        /// Only the assets on screen, to go to one (find).
+        find: bool,
         /// Query.
         query: TextField,
         /// Matching items.

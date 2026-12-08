@@ -1908,3 +1908,61 @@ fn unhealthy_assets_are_marked_and_the_overview_explains_why() {
     let _ = app.recompute_assets();
     assert_eq!(app.assets.visible.len(), 1);
 }
+
+#[test]
+fn groups_fold_into_one_node_and_find_unfolds_to_the_asset() {
+    let mut app = graph_app();
+    let all = app.assets.graph.layout.as_ref().unwrap().nodes.len();
+    let target = graph_index(&app, "silver/us/payments");
+    let _ = app.go_to_asset(target);
+    // z folds the cursor's group ("clean" in us): one node for five assets.
+    let _ = app.on_event(&ch('z'));
+    let layout = app.assets.graph.layout.clone().unwrap();
+    assert_eq!(layout.nodes.len(), all - 4);
+    let fold = layout.position(target).unwrap();
+    assert_eq!(layout.folds[&fold].members.len(), 5);
+    let text = screen(&mut app, 160, 44);
+    assert!(text.contains("▣ clean"), "{text}");
+    assert!(text.contains("5 assets"), "{text}");
+    assert!(
+        text.contains("42 assets · ") && text.contains("1 folded"),
+        "{text}"
+    );
+    // Enter on a folded node unfolds it.
+    let _ = app.on_event(&key(KeyCode::Enter));
+    assert_eq!(app.assets.graph.layout.as_ref().unwrap().nodes.len(), all);
+
+    // shift+z folds every group; find (ctrl+f) unfolds the one it goes to.
+    let _ = app.on_event(&ch('Z'));
+    let groups = app.assets.graph.folded.len();
+    assert!(groups > 1);
+    let _ = app.on_event(&Event::Key(KeyStroke {
+        key: KeyCode::Char('f'),
+        modifiers: Modifiers {
+            ctrl: true,
+            ..Modifiers::NONE
+        },
+    }));
+    for c in "apacinvoicesraw".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    let text = screen(&mut app, 160, 44);
+    assert!(text.contains("Find asset"), "{text}");
+    let _ = app.on_event(&key(KeyCode::Enter));
+    assert_eq!(
+        app.selected_asset().map(AssetKey::to_slash).as_deref(),
+        Some("bronze/apac/invoices_raw")
+    );
+    assert_eq!(app.assets.graph.folded.len(), groups - 1);
+    let layout = app.assets.graph.layout.clone().unwrap();
+    let pos = layout
+        .position(graph_index(&app, "bronze/apac/invoices_raw"))
+        .unwrap();
+    assert!(
+        !layout.folds.contains_key(&pos),
+        "the asset is drawn on its own"
+    );
+    // shift+z again unfolds everything.
+    let _ = app.on_event(&ch('Z'));
+    assert!(app.assets.graph.folded.is_empty());
+}

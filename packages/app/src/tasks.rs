@@ -148,13 +148,12 @@ pub fn graph(client: &Client) -> Command<Msg> {
 }
 
 /// Lay out a large graph off the UI thread.
-pub fn graph_layout(graph: Arc<AssetGraph>, visible: Vec<usize>) -> Command<Msg> {
+pub fn graph_layout(graph: Arc<AssetGraph>, key: crate::graph_view::LayoutKey) -> Command<Msg> {
     Command::replace(CommandKey::new("graph-layout"), async move {
         on_tokio(async move {
             tokio::task::spawn_blocking(move || {
-                let layout =
-                    bdag_graph::layout(&graph, &visible, bdag_graph::LayoutOptions::default());
-                Msg::GraphLayout(visible, Arc::new(layout))
+                let layout = key.layout(&graph);
+                Msg::GraphLayout(key, Arc::new(layout))
             })
             .await
             .ok()

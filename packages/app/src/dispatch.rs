@@ -339,6 +339,10 @@ impl App {
             | Action::GraphLineage
             | Action::GraphTrace
             | Action::GraphDetails => self.graph_action(action),
+            Action::GraphFold => self.toggle_fold(false),
+            Action::GraphFoldLocation => self.toggle_fold(true),
+            Action::GraphFoldAll => self.toggle_fold_all(),
+            Action::FindAsset => self.open_find(),
 
             // Sidebar
             Action::SidebarApply => self.apply_sidebar(false),
@@ -880,6 +884,7 @@ impl App {
                             Some(PaletteTarget::Command(command)) => self.dispatch_action(command),
                             Some(PaletteTarget::Open(target)) => self.open_target(target),
                             Some(PaletteTarget::Env(name)) => self.switch_env(&name),
+                            Some(PaletteTarget::Find(index)) => self.go_to_asset(index),
                             None => Update::redraw(),
                         }
                     }
