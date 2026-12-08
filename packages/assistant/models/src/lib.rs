@@ -163,6 +163,14 @@ pub enum AppAction {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         config: Option<String>,
     },
+    /// Several launches, confirmed together (a backfill per partition
+    /// scheme). Each runs in turn; batches do not nest.
+    Batch {
+        /// What the batch does, for the confirmation.
+        title: String,
+        /// The launches.
+        actions: Vec<Self>,
+    },
     /// Add a key to a dynamic partitions set.
     AddDynamicPartition {
         /// An asset partitioned by the set (slash key; locates its code

@@ -505,11 +505,29 @@ async fn run_action(
                 .into_iter()
                 .chain(extra.iter().map(|(k, v)| (k.clone(), v.clone())))
                 .collect();
-            client
-                .materialize(&nodes, partition.as_deref(), &tags, config.as_deref())
-                .await
-                .map(|id| format!("run {id}"))
-                .map_err(failed)
+            // One run per code location and job.
+            let groups = bdag_client::asset_job_groups(&nodes).map_err(failed)?;
+            let mut ids: Vec<String> = Vec::new();
+            for (_, _, group) in &groups {
+                match client
+                    .materialize(group, partition.as_deref(), &tags, config.as_deref())
+                    .await
+                {
+                    Ok(id) => ids.push(id),
+                    Err(e) if ids.is_empty() => return Err(failed(e)),
+                    Err(e) => {
+                        return Err(format!(
+                            "launched runs {}, then: {}",
+                            ids.join(", "),
+                            failed(e)
+                        ));
+                    }
+                }
+            }
+            Ok(match ids.as_slice() {
+                [one] => format!("run {one}"),
+                many => format!("runs {}", many.join(", ")),
+            })
         }
         AppAction::Backfill {
             assets,
@@ -554,6 +572,18 @@ async fn run_action(
                 .await
                 .map(|id| format!("backfill {id}"))
                 .map_err(failed)
+        }
+        AppAction::Batch { actions, .. } => {
+            let mut done: Vec<String> = Vec::new();
+            for child in actions {
+                // Boxed: the future recurses (one level; batches do not nest).
+                match Box::pin(run_action(client, graph, known, child, source)).await {
+                    Ok(message) => done.push(message),
+                    Err(e) if done.is_empty() => return Err(e),
+                    Err(e) => return Err(format!("launched {}, then: {e}", done.join("; "))),
+                }
+            }
+            Ok(done.join("; "))
         }
         AppAction::AddDynamicPartition { asset, set, key } => {
             let graph = graph.ok_or("the asset graph is not loaded")?;

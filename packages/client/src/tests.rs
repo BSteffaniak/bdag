@@ -366,3 +366,27 @@ async fn partition_spaces_decode_and_backfills_send_ranges() {
     assert_eq!(params["title"], "November");
     assert_eq!(params["tags"][0]["key"], "team");
 }
+
+#[test]
+fn materializations_split_by_location_and_job() {
+    let mut a = node("a/x", "one", &["__ASSET_JOB"]);
+    let b = node("b/x", "one", &["__ASSET_JOB"]);
+    let c = node("c/x", "two", &["__ASSET_JOB_0"]);
+    a.job_names.push("__ASSET_JOB_1".to_owned());
+    let d = node("d/x", "one", &["__ASSET_JOB_1"]);
+    let groups = crate::asset_job_groups(&[a, b, c, d]).unwrap();
+    let summary: Vec<(String, String, usize)> = groups
+        .iter()
+        .map(|(addr, job, nodes)| (addr.location.clone(), job.clone(), nodes.len()))
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            ("one".to_owned(), "__ASSET_JOB".to_owned(), 2),
+            ("one".to_owned(), "__ASSET_JOB_1".to_owned(), 1),
+            ("two".to_owned(), "__ASSET_JOB_0".to_owned(), 1),
+        ]
+    );
+    let orphan = node("e/x", "one", &["my_job"]);
+    assert!(crate::asset_job_groups(&[orphan]).is_err());
+}

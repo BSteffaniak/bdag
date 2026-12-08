@@ -29,6 +29,13 @@ fn notes(launch: &Launch) -> Vec<String> {
         return Vec::new();
     };
     let mut notes = Vec::new();
+    if !plan.others.is_empty() {
+        notes.push(format!(
+            "ⓘ partitioned {} ways: presets apply to each scheme's own partitions, one backfill \
+             per scheme",
+            plan.others.len() + 1
+        ));
+    }
     if !plan.derived.is_empty() {
         notes.push(format!(
             "ⓘ {} partitioned differently: Dagster derives their partitions from upstream",
@@ -152,20 +159,17 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
     y += 2;
 
     // Presets.
-    let all: Vec<usize> = launch
-        .plan()
-        .map_or_default(|p| (0..p.anchor.partitions.len()).collect());
-    let counts = launch.plan().map(|p| p.anchor.counts(&all));
     let mut x = inner.x;
     marker(cx, &theme, inner.x, y, launch.focus == Section::Presets);
     x += 2;
     for (i, preset) in Preset::ALL.iter().enumerate() {
-        let n = counts.map(|c| match preset {
-            Preset::All => all.len(),
-            Preset::Failed => c.failed,
-            Preset::Missing => c.missing,
-            Preset::FailedOrMissing => c.failed + c.missing,
+        // Across every scheme when there are several.
+        let n = launch.plan().map(|plan| match preset {
             Preset::Custom => usize::MAX,
+            preset => plan.preset_count(&bdag_client::models::partition_pick::Pick {
+                preset: *preset,
+                ..bdag_client::models::partition_pick::Pick::default()
+            }),
         });
         let label = match n {
             Some(n) if n != usize::MAX => format!(" {} {n} ", preset.label()),

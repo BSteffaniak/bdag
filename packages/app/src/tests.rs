@@ -3838,3 +3838,77 @@ async fn live_bulk_queries() {
     );
     assert!(!stats.is_empty(), "partition stats");
 }
+
+#[test]
+fn launches_span_code_locations_and_partition_schemes_under_one_confirmation() {
+    use PartitionState::{Failed as F, Materialized as M, Missing as X};
+    // Unpartitioned assets in two code locations: one run each.
+    let mut app = app_with_data("staging");
+    for key in ["gold/sales/revenue", "silver/eu/billing/invoices"] {
+        app.assets.marked.insert(graph_index(&app, key));
+    }
+    let _ = app.on_event(&ch('m'));
+    match &app.modal {
+        Some(Modal::Confirm(c)) => {
+            assert!(
+                c.lines
+                    .iter()
+                    .any(|l| l.contains("2 runs (one per code location and job)")),
+                "{:?}",
+                c.lines
+            );
+        }
+        other => panic!("expected a confirmation, got {other:?}"),
+    }
+
+    // Two partition schemes among the most upstream assets: a preset makes
+    // one backfill per scheme, in one confirmation.
+    let mut app = app_with_big_graph();
+    for key in ["silver/eu/orders", "silver/us/orders"] {
+        app.assets.marked.insert(graph_index(&app, key));
+    }
+    let _ = app.on_event(&ch('m'));
+    let mut weekly = daily_space("silver/us/orders", &[F, M, M]);
+    weekly.description = "Weekly".to_owned();
+    load_launch(
+        &mut app,
+        vec![daily_space("silver/eu/orders", &[M, F, X, M]), weekly],
+    );
+    // Custom keys can't span schemes.
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("partitioned 2 ways"), "{frame}");
+    let _ = app.on_event(&ch('f'));
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("→ backfill · 2 partitions"), "{frame}");
+    let _ = app.on_event(&key(KeyCode::Enter));
+    match &app.modal {
+        Some(Modal::Confirm(c)) => match &c.action {
+            AppAction::Batch { actions, .. } => {
+                assert_eq!(actions.len(), 2);
+                let keys: Vec<Vec<String>> = actions
+                    .iter()
+                    .map(|a| match a {
+                        AppAction::Backfill { partitions, .. } => partitions.clone(),
+                        other => panic!("{other:?}"),
+                    })
+                    .collect();
+                assert_eq!(
+                    keys,
+                    [vec!["2026-11-02".to_owned()], vec!["2026-11-01".to_owned()]]
+                );
+                assert!(
+                    c.lines.iter().any(|l| l.starts_with("1. Backfill")),
+                    "{:?}",
+                    c.lines
+                );
+                assert!(
+                    c.lines.iter().any(|l| l.starts_with("2. Backfill")),
+                    "{:?}",
+                    c.lines
+                );
+            }
+            other => panic!("expected a batch, got {other:?}"),
+        },
+        other => panic!("expected a confirmation, got {other:?}"),
+    }
+}

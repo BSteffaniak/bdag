@@ -1534,6 +1534,66 @@ pub fn asset_job(assets: &[AssetNode]) -> Result<(RepoAddress, String), ClientEr
     )
 }
 
+/// One run per group of `assets` that a single implicit asset job can
+/// materialize: split by code location, then greedily by the job covering
+/// the most remaining assets. Groups come in a stable order.
+///
+/// # Errors
+///
+/// * [`ClientError::Refused`] if some asset is in no implicit asset job
+pub fn asset_job_groups(
+    assets: &[AssetNode],
+) -> Result<Vec<(RepoAddress, String, Vec<AssetNode>)>, ClientError> {
+    let mut by_address: BTreeMap<(String, String), Vec<&AssetNode>> = BTreeMap::new();
+    for asset in assets {
+        let address = asset.address();
+        by_address
+            .entry((address.location, address.repository))
+            .or_default()
+            .push(asset);
+    }
+    let mut out = Vec::new();
+    for ((location, repository), mut remaining) in by_address {
+        while !remaining.is_empty() {
+            // The job that covers the most of what is left (ties: by name).
+            let mut counts: BTreeMap<&String, usize> = BTreeMap::new();
+            for asset in &remaining {
+                for job in asset
+                    .job_names
+                    .iter()
+                    .filter(|j| j.starts_with("__ASSET_JOB"))
+                {
+                    *counts.entry(job).or_default() += 1;
+                }
+            }
+            let Some((job, _)) = counts.iter().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)))
+            else {
+                return Err(ClientError::Refused {
+                    kind: "InvalidSelection".to_owned(),
+                    message: format!(
+                        "{} is in no implicit asset job; it cannot be materialized from here",
+                        remaining[0].asset_key
+                    ),
+                });
+            };
+            let job = (*job).clone();
+            let (covered, rest): (Vec<&AssetNode>, Vec<&AssetNode>) = remaining
+                .into_iter()
+                .partition(|a| a.job_names.contains(&job));
+            out.push((
+                RepoAddress {
+                    location: location.clone(),
+                    repository: repository.clone(),
+                },
+                job,
+                covered.into_iter().cloned().collect(),
+            ));
+            remaining = rest;
+        }
+    }
+    Ok(out)
+}
+
 fn instigator_from(
     def: &Value,
     state: &Value,

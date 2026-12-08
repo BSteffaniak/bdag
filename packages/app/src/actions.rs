@@ -126,7 +126,7 @@ pub fn preview(app: &App, action: &AppAction) -> Result<Preview, String> {
                 }
                 nodes.push(node.clone());
             }
-            let (address, job) = bdag_client::asset_job(&nodes).map_err(|e| e.to_string())?;
+            let groups = bdag_client::asset_job_groups(&nodes).map_err(|e| e.to_string())?;
             let partitioned = nodes.iter().any(|n| n.is_partitioned);
             if partitioned && partition.is_none() {
                 return Err(
@@ -134,10 +134,25 @@ pub fn preview(app: &App, action: &AppAction) -> Result<Preview, String> {
                         .to_owned(),
                 );
             }
-            let mut lines = vec![
-                env_line,
-                format!("location: {}  job: {job}", address.location),
-            ];
+            let mut lines = vec![env_line];
+            match groups.as_slice() {
+                [(address, job, _)] => {
+                    lines.push(format!("location: {}  job: {job}", address.location));
+                }
+                many => {
+                    lines.push(format!(
+                        "{} (one per code location and job):",
+                        bdag_client::models::format::plural(many.len(), "run", "runs")
+                    ));
+                    for (address, job, nodes) in many {
+                        lines.push(format!(
+                            "  {} · {job}: {}",
+                            address.location,
+                            bdag_client::models::format::plural(nodes.len(), "asset", "assets")
+                        ));
+                    }
+                }
+            }
             if let Some(p) = partition {
                 lines.push(format!("partition: {p}"));
             }
@@ -226,6 +241,29 @@ pub fn preview(app: &App, action: &AppAction) -> Result<Preview, String> {
                     "Backfill {}",
                     bdag_client::models::format::plural(assets.len(), "asset", "assets")
                 ),
+                lines,
+            })
+        }
+        AppAction::Batch { title, actions } => {
+            if actions.is_empty() {
+                return Err("nothing to launch".to_owned());
+            }
+            let mut lines = vec![env_line.clone()];
+            for (i, child) in actions.iter().enumerate() {
+                if matches!(child, AppAction::Batch { .. }) {
+                    return Err("batches do not nest".to_owned());
+                }
+                let p = preview(app, child)?;
+                lines.push(format!("{}. {}", i + 1, p.title));
+                lines.extend(
+                    p.lines
+                        .into_iter()
+                        .filter(|l| *l != env_line)
+                        .map(|l| format!("   {l}")),
+                );
+            }
+            Ok(Preview {
+                title: title.clone(),
                 lines,
             })
         }
@@ -515,7 +553,7 @@ impl App {
         }
         if matches!(
             action,
-            AppAction::Materialize { .. } | AppAction::Backfill { .. }
+            AppAction::Materialize { .. } | AppAction::Backfill { .. } | AppAction::Batch { .. }
         ) {
             if result.is_ok() {
                 self.launch_stash = None;
@@ -547,6 +585,7 @@ impl App {
                 self.reload_instigators()
             }
             AppAction::Backfill { .. }
+            | AppAction::Batch { .. }
             | AppAction::RetryBackfill { .. }
             | AppAction::CancelBackfill { .. } => self.reload_backfills(),
             AppAction::ReloadLocation { .. } => self.reload_locations(),

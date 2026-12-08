@@ -96,6 +96,31 @@ pub struct Plan {
     pub unpartitioned: Vec<String>,
     /// Each partitioned asset's own space.
     pub spaces: Vec<PartitionSpace>,
+    /// More schemes among the most upstream assets: each gets its own
+    /// backfill, with the same preset applied to its own partitions.
+    pub others: Vec<SchemeGroup>,
+}
+
+/// Assets launched together in a scheme other than the main one.
+#[derive(Debug, Clone)]
+pub struct SchemeGroup {
+    /// The scheme, with each key's worst state across its assets.
+    pub anchor: PartitionSpace,
+    /// Its partitioned assets (the scheme's own, then derived ones).
+    pub assets: Vec<String>,
+}
+
+impl Plan {
+    /// How many partitions a preset chooses across every scheme.
+    #[must_use]
+    pub fn preset_count(&self, pick: &Pick) -> usize {
+        pick.positions(&self.anchor).len()
+            + self
+                .others
+                .iter()
+                .map(|g| pick.positions(&g.anchor).len())
+                .sum::<usize>()
+    }
 }
 
 /// The dialog.
@@ -408,6 +433,35 @@ impl Launch {
     /// Why it cannot launch yet (loading, nothing chosen).
     pub fn outcome(&self, app: &App) -> Result<Outcome, String> {
         let plan = self.plan().ok_or("loading the partitions…")?;
+        if !plan.others.is_empty() {
+            if self.pick.preset == Preset::Custom {
+                return Err(format!(
+                    "partitioned {} ways: choose a preset (keys can't span schemes), or launch \
+                     them separately",
+                    plan.others.len() + 1
+                ));
+            }
+            let partitions = plan.preset_count(&self.pick);
+            if partitions == 0 {
+                return Err("no partitions chosen".to_owned());
+            }
+            let runs_of = |anchor: &PartitionSpace, assets: &[String]| {
+                let n = self.pick.positions(anchor).len();
+                plan.spaces
+                    .iter()
+                    .filter(|s| assets.contains(&s.asset.to_slash()))
+                    .map(|s| s.runs(n))
+                    .max()
+                    .unwrap_or(0)
+            };
+            let runs = runs_of(&plan.anchor, &plan.anchored)
+                + plan
+                    .others
+                    .iter()
+                    .map(|g| runs_of(&g.anchor, &g.assets))
+                    .sum::<usize>();
+            return Ok(Outcome::Backfill { partitions, runs });
+        }
         let positions = self.positions();
         if positions.is_empty() {
             return Err("no partitions chosen".to_owned());
@@ -452,6 +506,47 @@ impl Launch {
                 partition: Some(partition),
                 tags,
                 config,
+            });
+        }
+        if !plan.others.is_empty() {
+            // One backfill per scheme; the main one takes everything not in
+            // another scheme's group (its derived and unpartitioned assets).
+            let elsewhere: BTreeSet<&String> =
+                plan.others.iter().flat_map(|g| g.assets.iter()).collect();
+            let main: Vec<String> = self
+                .assets
+                .iter()
+                .filter(|a| !elsewhere.contains(a))
+                .cloned()
+                .collect();
+            let backfill = |anchor: &PartitionSpace, assets: Vec<String>| {
+                let positions = self.pick.positions(anchor);
+                let partitions = match Wire::of(anchor, &positions, self.pick.is_everything()) {
+                    Wire::All => Vec::new(),
+                    wire => wire.keys(anchor),
+                };
+                AppAction::Backfill {
+                    assets,
+                    partitions,
+                    ranges: Vec::new(),
+                    tags: tags.clone(),
+                    title: title.clone(),
+                    config: config.clone(),
+                }
+            };
+            let mut actions = vec![backfill(&plan.anchor, main)];
+            for group in &plan.others {
+                if !self.pick.positions(&group.anchor).is_empty() {
+                    actions.push(backfill(&group.anchor, group.assets.clone()));
+                }
+            }
+            return Ok(AppAction::Batch {
+                title: format!(
+                    "Backfill {} in {} partition schemes",
+                    bdag_client::models::format::plural(self.assets.len(), "asset", "assets"),
+                    plan.others.len() + 1
+                ),
+                actions,
             });
         }
         let positions = self.positions();
@@ -584,22 +679,63 @@ pub fn plan(
         .first()
         .copied()
         .ok_or("none of these assets is partitioned")?;
-    if let Some(other) = roots.iter().find(|r| r.scheme() != first.scheme()) {
-        return Err(format!(
-            "{} and {} are partitioned differently and neither is upstream of the other; launch them separately",
-            first.asset, other.asset
-        ));
+    // The schemes of the most upstream assets, in order: the first is the
+    // main one (chosen in the lists), the rest get their own backfills.
+    let mut schemes: Vec<String> = Vec::new();
+    for root in &roots {
+        let scheme = root.scheme();
+        if !schemes.contains(&scheme) {
+            schemes.push(scheme);
+        }
     }
-    let scheme = first.scheme();
-    let anchor = first.merged(spaces.iter().filter(|s| s.scheme() == scheme));
-    let (anchored, derived): (Vec<&PartitionSpace>, Vec<&PartitionSpace>) =
-        spaces.iter().partition(|s| s.scheme() == scheme);
+    let group_of_scheme = |scheme: &str| schemes.iter().position(|s| s == scheme);
+    // A derived asset goes with the first root upstream of it.
+    let group_of_derived = |space: &PartitionSpace| {
+        let upstream: BTreeSet<String> = graph
+            .walk(&space.asset, Direction::Upstream, None)
+            .into_iter()
+            .map(|(_, k)| k.to_slash())
+            .collect();
+        roots
+            .iter()
+            .find(|r| upstream.contains(&r.asset.to_slash()))
+            .and_then(|r| group_of_scheme(&r.scheme()))
+            .unwrap_or(0)
+    };
+    let mut groups: Vec<(Vec<String>, Vec<String>)> = vec![(Vec::new(), Vec::new()); schemes.len()];
+    for space in &spaces {
+        let name = space.asset.to_slash();
+        match group_of_scheme(&space.scheme()) {
+            Some(g) => groups[g].0.push(name),
+            None => groups[group_of_derived(space)].1.push(name),
+        }
+    }
+    let anchor_of = |scheme: &str| {
+        let base = roots
+            .iter()
+            .find(|r| r.scheme() == scheme)
+            .copied()
+            .unwrap_or(first);
+        base.merged(spaces.iter().filter(|s| s.scheme() == scheme))
+    };
+    let mut groups = groups.into_iter();
+    let (anchored, derived) = groups.next().unwrap_or_default();
+    let others = schemes
+        .iter()
+        .skip(1)
+        .zip(groups)
+        .map(|(scheme, (own, derived))| SchemeGroup {
+            anchor: anchor_of(scheme),
+            assets: own.into_iter().chain(derived).collect(),
+        })
+        .collect();
     Ok(Plan {
-        anchored: anchored.iter().map(|s| s.asset.to_slash()).collect(),
-        derived: derived.iter().map(|s| s.asset.to_slash()).collect(),
+        anchor: anchor_of(&schemes[0]),
+        anchored,
+        derived,
         unpartitioned,
-        anchor,
         spaces,
+        others,
     })
 }
 
