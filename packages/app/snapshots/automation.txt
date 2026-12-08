@@ -1,0 +1,36 @@
+ ◆ bdag   STAGING                                                                   ⠋ ● 1 active  dagster.staging.example.com  ☰ commands
+ 1 ◇ Assets 4   2 ▶ Runs 1   3 ⟳ Automation 0   4 ▤ Backfills   5 ⌂ Locations
+─────────────────────────────━━━━━━━━━━━━━━━━━──────────────────────────────────────────────────────────────────────────────────────────────
+╭ ⟳ Automation  1 shown · 0 on ──────────────────────────────────────┤ ▾ ⤢ ├╮╭ orders_weekly ──────────────────────────────────────────────╮
+│ ▌○ off schedule  orders_weekly                                            ││ state       stopped                                         │
+│                                                                           ││ kind        schedule                                        │
+│                                                                           ││ location    analytics                                       │
+│                                                                           ││ cron        0 6 * * 1  UTC                                  │
+│                                                                           ││ targets     orders_job                                      │
+│                                                                           ││                                                             │
+│                                                                           ││ TICKS (0) ───────────────────────────────────────────────── │
+│                                                                           ││                                                             │
+│                                                                           ││                                                             │
+│                                                                           ││                                                             │
+│                                                                           ││                                                             │
+│                                                                           ││                                                             │
+│                                                                           ││                                                             │
+│                                                                           ││                                                             │
+│                                                                           ││                                                             │
+│                                                                           ││                                                             │
+│                                                                           ││                                                             │
+│                                                                           ││                         ⠋  Loading…                         │
+│                                                                           ││                                                             │
+│                                                                           ││                                                             │
+│                                                                           ││                                                             │
+│                                                                           ││                                                             │
+│                                                                           ││                                                             │
+│                                                                           ││                                                             │
+│                                                                           ││                                                             │
+│                                                                           ││                                                             │
+│                                                                           ││                                                             │
+│                                                                           ││                                                             │
+│                                                                           ││                                                             │
+╰───────────────────────────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────────────╯
+ instigator orders_weekly                                                                                                       theme vault
+  /  filter   space  start/stop   enter  ticks   n  runs   ?  help

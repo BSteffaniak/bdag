@@ -1,0 +1,36 @@
+ ◆ bdag   STAGING                                                                   ⠋ ● 1 active  dagster.staging.example.com  ☰ commands
+ 1 ◇ Assets 4   2 ▶ Runs 1   3 ⟳ Automation 0   4 ▤ Backfills   5 ⌂ Locations
+────────────────━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ▶ Run aaaaaaaa  __ASSET_JOB ───────────────────────────╮╭ ≡ Log ──────────────────────────────────────────────────────────────────┤ ▾ ⤢ ├╮
+│  ✗ FAILURE   aaaaaaaa-1111                             ││ 3/3                                                                            │
+│                                                        ││ hh:mm:ss DEBUG Started.                                                        │
+│ target      __ASSET_JOB                                ││ hh:mm:ss INFO  Reading 1204 rows                                               │
+│ job         __ASSET_JOB                                ││ hh:mm:ss ERROR Execution of step failed. — KeyError: 'customer_id'             │
+│ launched    manual · N ago                             ││                                                                                │
+│ started     yyyy-mm-dd hh:mm:ss                        ││                                                                                │
+│ duration    30s                                        ││                                                                                │
+│                                                        ││                                                                                │
+│   all steps               0s               20s         ││                                                                                │
+│ ✓ extract                 ━━━━━━━━━━               10s ││                                                                                │
+│ ✗ orders_daily                      ━━━━━━━━━━     10s ││                                                                                │
+│                                                        ││                                                                                │
+│                                                        ││                                                                                │
+│                                                        ││                                                                                │
+│                                                        ││                                                                                │
+│                                                        ││                                                                                │
+│                                                        ││                                                                                │
+│                                                        ││                                                                                │
+│                                                        ││                                                                                │
+│                                                        ││                                                                                │
+│                                                        ││                                                                                │
+│                                                        ││                                                                                │
+│                                                        ││                                                                                │
+│                                                        ││                                                                                │
+│                                                        ││                                                                                │
+│                                                        ││                                                                                │
+│                                                        ││                                                                                │
+│                                                        ││                                                                                │
+│                                                        ││                                                                                │
+╰────────────────────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────╯
+ run aaaaaaaa-1111                                                                                                              theme vault
+  /  search   ]  next error   e  errors   -  level   F  follow   enter  detail   c  compute   R  re-exec   esc  back

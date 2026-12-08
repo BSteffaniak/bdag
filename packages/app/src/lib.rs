@@ -83,4 +83,6 @@ pub fn render_to_text(app: &mut App, width: u16, height: u16) -> Vec<String> {
 }
 
 #[cfg(test)]
+mod snapshots;
+#[cfg(test)]
 mod tests;

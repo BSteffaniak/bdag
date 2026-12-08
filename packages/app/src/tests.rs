@@ -23,7 +23,7 @@ fn key(code: KeyCode) -> Event {
 
 /// A key as the terminal reports it: Shift+letter is the lowercase letter
 /// with Shift (bmux's canonical form).
-fn ch(c: char) -> Event {
+pub fn ch(c: char) -> Event {
     if c.is_ascii_uppercase() {
         Event::Key(KeyStroke {
             key: KeyCode::Char(c.to_ascii_lowercase()),
@@ -137,7 +137,7 @@ fn run(id: &str, status: RunStatus, target: &str) -> RunSummary {
 }
 
 /// An app with sample data loaded (no network).
-fn app_with_data(env: &str) -> App {
+pub fn app_with_data(env: &str) -> App {
     let mut app = App::new(launch(env));
     app.client = None;
     let _ = app.on_message(Msg::Graph(Ok(with_reverse_edges(vec![
@@ -201,7 +201,7 @@ fn app_with_data(env: &str) -> App {
     app
 }
 
-fn screen(app: &mut App, w: u16, h: u16) -> String {
+pub fn screen(app: &mut App, w: u16, h: u16) -> String {
     render_to_text(app, w, h).join("\n")
 }
 
@@ -537,7 +537,7 @@ async fn live_preview() {
 
 /// A medallion-shaped graph: regions × tables through bronze → silver →
 /// gold, plus shared dimensions and a few isolated assets.
-fn app_with_big_graph() -> App {
+pub fn app_with_big_graph() -> App {
     let mut app = App::new(launch("staging"));
     app.client = None;
     let mut nodes = Vec::new();
@@ -2346,5 +2346,38 @@ fn help_opens_at_what_is_on_screen() {
     assert!(matches!(
         lines[scroll],
         crate::view::modals::HelpLine::Section(s) if s == crate::keymap::Scope::Graph.label()
+    ));
+}
+
+/// Open the sample failed run with its steps and a short log.
+pub fn open_sample_run(app: &mut App) {
+    let _ = app.on_event(&key(KeyCode::Enter));
+    let id = "aaaaaaaa-1111".to_owned();
+    let detail: bdag_client::models::RunDetail = serde_json::from_value(json!({
+        "runId": id, "status": "FAILURE", "jobName": "__ASSET_JOB",
+        "creationTime": 1.0e9, "startTime": 1.0e9, "endTime": 1.0e9 + 30.0, "tags": [],
+        "canTerminate": false, "runConfigYaml": "{}",
+        "stepStats": [
+            {"stepKey": "extract", "status": "SUCCESS", "startTime": 1.0e9, "endTime": 1.0e9 + 10.0, "attempts": [{}]},
+            {"stepKey": "orders_daily", "status": "FAILURE", "startTime": 1.0e9 + 10.0, "endTime": 1.0e9 + 20.0, "attempts": [{}]}
+        ]
+    }))
+    .unwrap();
+    let _ = app.on_message(Msg::RunDetail(id.clone(), Ok(detail)));
+    let events: Vec<RunEvent> = serde_json::from_value(json!([
+        {"__typename": "RunStartEvent", "message": "Started.", "timestamp": "1000000000000", "level": "DEBUG"},
+        {"__typename": "LogMessageEvent", "message": "Reading 1204 rows", "timestamp": "1000000005000", "level": "INFO", "stepKey": "extract"},
+        {"__typename": "ExecutionStepFailureEvent", "message": "Execution of step failed.",
+         "timestamp": "1000000020000", "level": "ERROR", "stepKey": "orders_daily",
+         "error": {"message": "KeyError: 'customer_id'", "stack": ["  File x.py, line 3\n"], "errorChain": []}}
+    ]))
+    .unwrap();
+    let _ = app.on_message(Msg::RunLogs(
+        id,
+        Ok(LogsPage {
+            events,
+            cursor: "c".to_owned(),
+            has_more: false,
+        }),
     ));
 }

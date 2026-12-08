@@ -1,0 +1,36 @@
+ ◆ bdag   STAGING                                                                   ⠋ ● 1 active  dagster.staging.example.com  ☰ commands
+ 1 ◇ Assets 4   2 ▶ Runs 1   3 ⟳ Automation 0   4 ▤ Backfills   5 ⌂ Locations
+─━━━━━━━━━━━━━──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ Locations ─────────────────╮╭ ◇ Assets  4/4 ───────────────────────────────┤ ▾ ⤢ ├╮╭ bronze/eu/orders/orders_raw ────────────────────────╮
+│ ▸ All assets            4  ││ ▌· bronze/eu/orders/orders_raw         ▦            ││  Overview   Lineage   Partitions   Events           │
+│   analytics             1  ││  · gold/sales/revenue                               ││                                                     │
+│     sales               1  ││  · silver/eu/billing/invoices                       ││ status      · Unknown                               │
+│   ingest_eu             3  ││  · silver/eu/orders/orders_daily       ▦            ││                                                     │
+│     billing             1  ││                                                     ││ group       sales                                   │
+│     sales               2  ││                                                     ││ location    ingest_eu                               │
+│                            ││                                                     ││ lineage     0 upstream · 1 downstream               │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││                                                     │
+│                            ││                                                     ││ ⠋ loading…                                          │
+╰────────────────────────────╯╰─────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────╯
+ asset bronze/eu/orders/orders_raw                                                                                              theme vault
+  /  filter   enter  detail   V  graph   m  materialize   L  lineage   P  partitions   :  commands   ^K  ask   ?  help

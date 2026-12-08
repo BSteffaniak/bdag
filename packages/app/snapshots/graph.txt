@@ -1,0 +1,36 @@
+ ◆ bdag   STAGING                                                                               ⠋ dagster.staging.example.com  ☰ commands
+ 1 ◇ Assets 42   2 ▶ Runs   3 ⟳ Automation   4 ▤ Backfills   5 ⌂ Locations
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ◇ Asset graph  42 assets · 51 links ─────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                      ⢠⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⡀                                                                │
+│                                             ▎apac…▌⠒⠒▸ apac ▌⢢          ⡇                                                                │
+│                                             ▎apac…▌⣀⣀▸▎apac…▌⡀⡇         ⢸                                                                │
+│                                                     ⢸⡟       ⠘⣇         ⢸                                                                │
+│                                             ▎apac…▌⠒⢺▸▎apac…▌⢲⣿          ⡇                                                               │
+│                                             ▎apac…▌⠤⣿▸▎apac…▌⢄⣿⡄         ⡇                                                               │
+│                                             dims    ⣿⠃clean  ⠈⣿⡇marts    ⢱                                                               │
+│                                             ▎apac…▌⢹⣯▸▎apac…▌⠹⣿⣷         ⣸⡠⠤⠤⠤⠤⠤⠤⠤⡀                                                      │
+│                                            analytics ▸▎ us …▌⠒⣿⣿▸▎cus…▌⠒⠊⢁▸▎reve…▌⣵                                                      │
+│                                             ▎us/c…▌⣸⣿▸▎us/o…▌⣀⣹⣿▸▎ord…▌⣀⠔⡟        ⢸⡆                                                     │
+│                                                    ⠘⣿⣇        ⢸⣿        ⡸          ⣧                                                     │
+│                                             ▎us/o…▌⠉⣿▸▎us/p…▌⠉⢩⣯▸▎pay…▌⠉⠁          ⢸reports                                              │
+│                                             ▎us/p…▌⠔⣿▸▎us/i…▌⠤⢼⣿▸▎inv…▌             ▸▎boar…▌                                             │
+│                                                    ⣀⢿⣷clean   ⣾⡿⡀                   ⡇                                                    │
+│                                             ▎us/i…▌⠁⣸▸▎us/s…▌⢉⣿⣿▸▎shi…▌            ⢰⠁                                                    │
+│                                             ▎us/s…▌⠚⢹▸▎ eu …▌⠚⣿⡏                   ⢸                                                     │
+│                                             ▎eu/c…▌⡠⢺▸▎eu/o…▌⡰⣿⡇                   ⡸                                                     │
+│                                                      ⣿       ⢠⣿                    ⡇                                                     │
+│                                             ▎eu/p…▌⠉⢹▸▎eu/p…▌⠉⡿                    ⡇                                                     │
+│                                             ▎eu/i…▌⠤⡮▸▎eu/i…▌⠜⡇                   ⢸                                                      │
+│                                                    ⣰⠁⢸       ⢠⠃                   ⢸                                                      │
+│                                             ▎eu/o…▌⠉⡲▸▎eu/s…▌⣁⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⡇                                                      │
+│                                             ▎eu/s…▌⠚⠁                                                                                    │
+│                                                                                                                                          │
+│                                             misc                                                                                         │
+│                                                                                                                                          │
+│                                             ▎scra…▌   ▎scra…▌                                                                            │
+│                                             ▎scra…▌   ▎scra…▌                                                                            │
+│ ▌· silver/us/payments  ↑2 ↓3   enter  details                                                                    − ━━━━━━━━●─┆─── +  23% │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ asset silver/us/payments                                                                                                       theme vault
+  0  fit   .  focus   F  lineage   t  trace   enter  detail   m  materialize   V  list   :  commands
