@@ -24,6 +24,8 @@ pub struct Ctx {
     pub env: EnvProfile,
     /// Print JSON.
     pub json: bool,
+    /// Where the config came from (the TUI reloads it on change).
+    pub options: bdag_config::LoadOptions,
 }
 
 impl Ctx {

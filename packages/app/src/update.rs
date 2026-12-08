@@ -26,6 +26,67 @@ pub fn step_cursor(cursor: &mut usize, delta: isize, len: usize) {
     *cursor = usize::try_from(next.clamp(0, max)).unwrap_or(0);
 }
 
+impl App {
+    /// The config files changed: apply what can change while running (key
+    /// bindings, UI settings, environments, assistant notes).
+    pub fn config_reloaded(&mut self, result: Result<bdag_config::Loaded, String>) -> Update<Msg> {
+        let loaded = match result {
+            Ok(loaded) => loaded,
+            Err(e) => {
+                self.toast(Tone::Error, format!("Config not reloaded: {e}"));
+                return Update::redraw();
+            }
+        };
+        let config = loaded.config;
+        let mut notes = Vec::new();
+        match crate::keymap::Keymap::new(&config.keys) {
+            Ok(keymap) => self.keymap = keymap,
+            Err(e) => notes.push(format!("key bindings: {e}")),
+        }
+        if config.ui != self.config.ui {
+            let depth = self.output.depth;
+            self.output = crate::output::Output::detect(&config.ui);
+            // The encoder's color depth is fixed for the session.
+            self.output.depth = if config.ui.color == bdag_config::ColorMode::None {
+                bmux_tui::capabilities::TerminalColorDepth::Monochrome
+            } else {
+                depth
+            };
+        }
+        let mut update = Update::redraw();
+        match config.env.get(&self.env_name) {
+            Some(profile) if *profile != self.env => {
+                let read_only = self.env.read_only;
+                let mut profile = profile.clone();
+                profile.read_only |= read_only;
+                match bdag_client::Client::for_env(&profile) {
+                    Ok(client) => {
+                        self.client = Some(client);
+                        self.env = profile;
+                        update = update.merge(self.reload_current());
+                    }
+                    Err(e) => notes.push(format!("{}: {e}", self.env_name)),
+                }
+            }
+            Some(_) => {}
+            None => notes.push(format!("{} is no longer configured", self.env_name)),
+        }
+        self.config = config;
+        for warning in loaded.warnings {
+            notes.push(warning);
+        }
+        if notes.is_empty() {
+            self.toast(Tone::Success, "Config reloaded");
+        } else {
+            self.toast(
+                Tone::Warning,
+                format!("Config reloaded · {}", notes.join(" · ")),
+            );
+        }
+        update
+    }
+}
+
 /// Whether a polled result changes nothing on screen: the same data, or the
 /// same error again (no new toast). Marks the load finished either way.
 fn unchanged<T: PartialEq>(
@@ -50,7 +111,15 @@ impl App {
     #[allow(clippy::too_many_lines)] // one match over every message kind
     pub fn on_message(&mut self, msg: Msg) -> Update<Msg> {
         match msg {
-            Msg::Start => self.start(),
+            Msg::Start => {
+                let watch = self.config_source.clone().map(crate::tasks::watch_config);
+                let update = self.start();
+                match watch {
+                    Some(watch) => update.with_subscription(watch),
+                    None => update,
+                }
+            }
+            Msg::ConfigReloaded(result) => self.config_reloaded(result),
             Msg::Appearance => self.appearance_changed(),
             Msg::Tick => self.on_tick(),
             Msg::InputError(_) => Update::none(),
@@ -169,12 +238,29 @@ impl App {
                 }
                 let len = self.visible_runs().len();
                 self.runs.rows.clamp(len, self.viewport_rows);
-                if let Some(target @ Target::Run { .. }) = self.pending_open.take() {
-                    return self.go(target);
+                let watched: Vec<_> = self
+                    .runs
+                    .list
+                    .data
+                    .iter()
+                    .flatten()
+                    .filter(|r| self.watched.contains_key(&r.run_id))
+                    .cloned()
+                    .collect();
+                let mut update = Update::none();
+                for run in &watched {
+                    update = update.merge(self.observe_run(run));
                 }
-                self.after_run_selection()
+                if let Some(target @ Target::Run { .. }) = self.pending_open.take() {
+                    return update.merge(self.go(target));
+                }
+                update.merge(self.after_run_selection())
             }
             Msg::RunDetail(run_id, result) => {
+                let announce = result.as_ref().map_or_else(
+                    |_| Update::none(),
+                    |detail| self.observe_run(&detail.summary),
+                );
                 let mut failed_first = None;
                 if let Some(page) = self.runs.page.as_mut()
                     && page.run_id == run_id
@@ -203,7 +289,7 @@ impl App {
                 {
                     preview.finish(result);
                 }
-                Update::redraw()
+                announce.merge(Update::redraw())
             }
             Msg::RunLogs(run_id, _)
                 if self.runs.page.as_ref().is_none_or(|p| p.run_id != run_id) =>

@@ -192,6 +192,9 @@ pub struct UiConfig {
     /// Box drawing, dots and arrows, or plain ASCII: detected from the
     /// locale by default.
     pub glyphs: GlyphMode,
+    /// A desktop notification (OSC 9) when a run you launched or opened
+    /// finishes while the terminal is in the background.
+    pub notify: bool,
 }
 
 impl Default for UiConfig {
@@ -201,6 +204,7 @@ impl Default for UiConfig {
             log_poll_secs: 2,
             color: ColorMode::Auto,
             glyphs: GlyphMode::Auto,
+            notify: true,
         }
     }
 }

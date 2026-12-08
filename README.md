@@ -27,7 +27,8 @@ else comes from layered TOML, lowest first:
 
 Tables merge recursively and scalars replace, so a fragment can add one env
 or change one field. `bdag config show` prints the merged result and the files
-it came from.
+it came from. The TUI watches these files and applies changes as you save
+them (key bindings, `[ui]`, an env's address).
 
 ```toml
 default_env = "staging"
@@ -135,6 +136,12 @@ on the selection. A minimap appears when the graph does not fit. `z` folds
 the selection's group into one node (`alt+z` its code location, `Z` every
 group), `ctrl+f` finds an asset and flies to it, and running assets pulse
 while edges out of failures are tinted.
+
+bdag starts each environment where you left it (screen, graph or list,
+filters, folded groups, the selected asset). A run you launch, or open
+while it runs, is announced when it finishes, with a desktop notification
+when the terminal is in the background (`[ui] notify = false` turns that
+off). `?` opens help at the section for what is on screen.
 
 Writes (materialize, backfill, re-execute, terminate, start/stop, reload)
 always show what will happen and ask first. `--read-only` or

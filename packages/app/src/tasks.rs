@@ -117,6 +117,73 @@ pub fn locations_live(client: &Client) -> Subscription<Msg> {
     })
 }
 
+/// How often the config files are checked for changes.
+const CONFIG_POLL: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Watch the config files `options` names; when any changes (or appears,
+/// or goes), load them again and send [`Msg::ConfigReloaded`].
+pub fn watch_config(options: bdag_config::LoadOptions) -> Subscription<Msg> {
+    live("config-watch", move |tx| async move {
+        let mut last = config_fingerprint(&options);
+        let mut ticks = tokio::time::interval(CONFIG_POLL);
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            ticks.tick().await;
+            let options = options.clone();
+            let Ok((now, loaded)) = tokio::task::spawn_blocking(move || {
+                let now = config_fingerprint(&options);
+                (now, options)
+            })
+            .await
+            else {
+                return;
+            };
+            if now == last {
+                continue;
+            }
+            last = now;
+            let result = tokio::task::spawn_blocking(move || {
+                bdag_config::load_with(&loaded).map_err(|e| e.to_string())
+            })
+            .await
+            .unwrap_or_else(|e| Err(e.to_string()));
+            if tx.send(Msg::ConfigReloaded(result)).await.is_err() {
+                return;
+            }
+        }
+    })
+}
+
+/// Modification times of every config file (and fragment) that exists.
+fn config_fingerprint(
+    options: &bdag_config::LoadOptions,
+) -> Vec<(std::path::PathBuf, Option<std::time::SystemTime>)> {
+    let stamp = |path: &std::path::Path| {
+        (
+            path.to_owned(),
+            std::fs::metadata(path).and_then(|m| m.modified()).ok(),
+        )
+    };
+    let mut out: Vec<_> = options
+        .user
+        .iter()
+        .chain(options.project.iter())
+        .chain(options.explicit.iter())
+        .map(|p| stamp(p))
+        .collect();
+    if let Some(dir) = &options.fragments {
+        let mut fragments: Vec<_> = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| stamp(&entry.path()))
+            .collect();
+        fragments.sort();
+        out.extend(fragments);
+    }
+    out
+}
+
 /// Server version.
 pub fn version(client: &Client) -> Command<Msg> {
     let client = client.clone();

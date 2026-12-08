@@ -775,6 +775,9 @@ pub struct Launch {
     pub appearance: Option<crate::appearance::Appearance>,
     /// Saved window state (`None`: defaults, not saved).
     pub panes: Option<crate::panes::Panes>,
+    /// Where the config came from, to reload it when it changes (`None`:
+    /// not watched).
+    pub config_source: Option<bdag_config::LoadOptions>,
 }
 
 /// The whole application.
@@ -794,6 +797,11 @@ pub struct App {
     pub theme: Theme,
     /// How the terminal shows frames (colors, glyphs).
     pub output: crate::output::Output,
+    /// Where the config came from (watched for changes).
+    pub config_source: Option<bdag_config::LoadOptions>,
+    /// Runs to announce when they finish (launched here, or opened while
+    /// active): run id → seen active.
+    pub watched: BTreeMap<String, bool>,
     /// Active tab.
     pub tab: Screen,
     /// Keyboard focus.
@@ -890,6 +898,8 @@ impl App {
             client_error,
             theme,
             output: crate::output::Output::default(),
+            config_source: launch.config_source,
+            watched: BTreeMap::new(),
             tab: Screen::Assets,
             focus: Focus::List,
             tick: 0,
@@ -929,6 +939,17 @@ impl App {
                 Tone::Warning,
                 format!("Key bindings: {error} (using the defaults)"),
             ),
+        }
+        // Back where this environment was left (the command line wins).
+        if let Some(path) = app.panes.state_file.clone() {
+            let file = crate::session::read(&path);
+            if launch.filter.is_none()
+                && app.pending_open.is_none()
+                && let Some(session) = file.sessions.get(&app.env_name)
+            {
+                app.restore_session(session);
+            }
+            app.first_run_tip(file.tip_shown);
         }
         if let Some((screen, filter)) = launch.filter {
             app.tab = screen;

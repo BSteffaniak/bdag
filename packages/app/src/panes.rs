@@ -261,9 +261,7 @@ impl Panes {
         let path = bdag_config::state_dir().map(|dir| dir.join("state.toml"));
         let saved = path
             .as_ref()
-            .and_then(|path| std::fs::read_to_string(path).ok())
-            .and_then(|text| toml::from_str::<StateFile>(&text).ok())
-            .map_or_default(|file| file.panes);
+            .map_or_default(|path| crate::session::read(path).panes);
         Self::new(saved, path)
     }
 
@@ -282,15 +280,8 @@ impl Panes {
         let Some(path) = &self.state_file else {
             return;
         };
-        let file = StateFile {
-            panes: self.saved(),
-        };
-        if let Ok(text) = toml::to_string(&file) {
-            if let Some(dir) = path.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            let _ = std::fs::write(path, text);
-        }
+        let saved = self.saved();
+        crate::session::update(path, |file| file.panes = saved);
     }
 
     /// How `pane` is shown.
@@ -341,13 +332,6 @@ pub enum LayoutRow {
     Pane(PaneId),
     /// Every pane open at its default size.
     Reset,
-}
-
-/// The state file (`[panes]`).
-#[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
-struct StateFile {
-    panes: SavedPanes,
 }
 
 const fn contains(r: Rect, x: u16, y: u16) -> bool {
@@ -805,12 +789,13 @@ mod tests {
             closed: BTreeSet::from([PaneId::Sidebar]),
             ..SavedPanes::default()
         };
-        let text = toml::to_string(&StateFile {
+        let text = toml::to_string(&crate::session::StateFile {
             panes: saved.clone(),
+            ..crate::session::StateFile::default()
         })
         .unwrap();
         assert!(text.contains("sidebar"), "{text}");
-        let back: StateFile = toml::from_str(&text).unwrap();
+        let back: crate::session::StateFile = toml::from_str(&text).unwrap();
         assert_eq!(back.panes, saved);
     }
 }

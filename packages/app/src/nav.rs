@@ -286,6 +286,7 @@ impl App {
     pub fn open_run_page(&mut self, run_id: String) -> Update<Msg> {
         self.tab = Screen::Runs;
         self.focus = Focus::Detail;
+        self.watched.entry(run_id.clone()).or_insert(false);
         let mut page = RunPage::new(run_id.clone());
         page.detail.start();
         page.logs_loading = true;
@@ -558,6 +559,7 @@ impl App {
                 return Update::redraw();
             }
         }
+        self.save_session();
         name.clone_into(&mut self.env_name);
         self.env = env;
         if read_only {

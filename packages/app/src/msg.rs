@@ -51,6 +51,8 @@ pub enum Msg {
     LocationChanged(bdag_client::LocationEvent),
     /// The code location stream ended.
     LocationsLiveEnded,
+    /// The config files changed and were loaded again.
+    ConfigReloaded(Result<bdag_config::Loaded, String>),
     /// Captured output for (run, step).
     Compute(String, String, Result<CapturedLogs, String>),
     /// Sensors and schedules.

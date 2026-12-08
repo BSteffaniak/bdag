@@ -125,7 +125,10 @@ impl App {
     /// Run an action as from the keyboard (palette, clicks).
     pub fn dispatch_action(&mut self, action: Action) -> Update<Msg> {
         match action {
-            Action::Interrupt | Action::Quit => Update::exit(),
+            Action::Interrupt | Action::Quit => {
+                self.save_session();
+                Update::exit()
+            }
             other => self.run_action(other),
         }
     }
@@ -213,7 +216,10 @@ impl App {
             return self.move_focused(delta);
         }
         match action {
-            Action::Interrupt | Action::Quit => Update::exit(),
+            Action::Interrupt | Action::Quit => {
+                self.save_session();
+                Update::exit()
+            }
             Action::TabAssets => self.switch_tab(Screen::Assets),
             Action::TabRuns => self.switch_tab(Screen::Runs),
             Action::TabAutomation => self.switch_tab(Screen::Automation),
@@ -221,7 +227,15 @@ impl App {
             Action::TabLocations => self.switch_tab(Screen::Locations),
             Action::Palette => self.open_palette(),
             Action::Help => {
-                self.modal = Some(Modal::Help { scroll: 0 });
+                // Open at what is on screen.
+                let section = self.help_scope().label();
+                let scroll = crate::view::modals::help_lines(&self.keymap)
+                    .iter()
+                    .position(
+                        |l| matches!(l, crate::view::modals::HelpLine::Section(s) if *s == section),
+                    )
+                    .unwrap_or(0);
+                self.modal = Some(Modal::Help { scroll });
                 Update::redraw()
             }
             Action::Assistant => self.toggle_assistant(),

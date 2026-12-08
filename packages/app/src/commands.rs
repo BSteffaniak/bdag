@@ -139,6 +139,21 @@ impl Action {
 }
 
 impl App {
+    /// The keymap scope that describes what is on screen (where help opens).
+    #[must_use]
+    pub fn help_scope(&self) -> Scope {
+        match self.tab {
+            Screen::Assets if self.focus == Focus::Detail => Scope::AssetDetail,
+            Screen::Assets if self.graph_active() => Scope::Graph,
+            Screen::Assets => Scope::Assets,
+            Screen::Runs if self.runs.page.is_some() => Scope::RunPage,
+            Screen::Runs => Scope::Runs,
+            Screen::Automation => Scope::Automation,
+            Screen::Backfills => Scope::Backfills,
+            Screen::Locations => Scope::Locations,
+        }
+    }
+
     /// Run an action chosen in the palette, from the pane it acts on.
     pub fn run_command(&mut self, action: Action) -> Update<Msg> {
         let screen = !matches!(action.scope(), Scope::Global | Scope::Always);

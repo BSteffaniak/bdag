@@ -347,6 +347,7 @@ impl App {
         if let Ok(message) = result
             && let Some(run_id) = message.strip_prefix("run ")
         {
+            self.watched.insert(run_id.to_owned(), true);
             update = update.merge(self.open_target(bdag_assistant_models::Target::Run {
                 run_id: run_id.to_owned(),
             }));
@@ -361,6 +362,57 @@ impl App {
         });
         update
     }
+}
+
+impl App {
+    /// A watched run's latest status: announce it when it finishes after
+    /// having been seen active (a toast, and a desktop notification when
+    /// the terminal is in the background).
+    pub fn observe_run(&mut self, run: &bdag_client::models::RunSummary) -> Update<Msg> {
+        let Some(seen_active) = self.watched.get_mut(&run.run_id) else {
+            return Update::none();
+        };
+        if run.status.is_active() {
+            *seen_active = true;
+            return Update::none();
+        }
+        let announce = *seen_active && run.status.is_finished();
+        self.watched.remove(&run.run_id);
+        if !announce {
+            return Update::none();
+        }
+        let tone = match run.status {
+            bdag_client::models::RunStatus::Success => Tone::Success,
+            bdag_client::models::RunStatus::Failure => Tone::Error,
+            _ => Tone::Warning,
+        };
+        let took = run
+            .duration(bdag_client::models::format::now())
+            .map_or_default(|d| format!(" · {}", bdag_client::models::format::duration(d)));
+        let text = format!(
+            "Run {} {} · {}{took}",
+            &run.run_id[..8.min(run.run_id.len())],
+            run.status.label(),
+            run.target()
+        );
+        self.toast(tone, text.clone());
+        if self.terminal_focused || !self.config.ui.notify {
+            return Update::redraw();
+        }
+        Update::redraw().with_command(bmux_tui_runtime::Command::concurrent(async move {
+            notify_desktop(&format!("bdag: {text}"));
+            None
+        }))
+    }
+}
+
+/// A desktop notification through the terminal (OSC 9), in one write.
+fn notify_desktop(text: &str) {
+    use std::io::Write;
+    let clean: String = text.chars().filter(|c| !c.is_control()).collect();
+    let mut out = std::io::stdout().lock();
+    let _ = out.write_all(format!("\x1b]9;{clean}\x07").as_bytes());
+    let _ = out.flush();
 }
 
 fn capitalize(text: &str) -> String {

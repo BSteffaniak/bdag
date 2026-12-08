@@ -66,6 +66,7 @@ async fn main(cli: Cli) -> Result<()> {
         env_name,
         env,
         json: cli.json,
+        options,
     };
     match &cli.command {
         None => tui(&cli, ctx, None).await,
@@ -90,6 +91,7 @@ async fn tui(cli: &Cli, ctx: commands::Ctx, link: Option<String>) -> Result<()> 
         warnings: ctx.loaded.warnings,
         appearance,
         panes: Some(bdag_app::panes::Panes::load()),
+        config_source: Some(ctx.options),
     };
     let app = bdag_app::App::new(launch);
     let result = Box::pin(bdag_app::run(app)).await;

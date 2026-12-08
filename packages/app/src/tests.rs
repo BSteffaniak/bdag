@@ -70,6 +70,7 @@ fn launch(env: &str) -> Launch {
         warnings: Vec::new(),
         appearance: None,
         panes: None,
+        config_source: None,
     }
 }
 
@@ -87,6 +88,7 @@ fn live_launch(env: Option<&str>) -> Launch {
         warnings: Vec::new(),
         appearance: None,
         panes: None,
+        config_source: None,
     }
 }
 
@@ -2190,4 +2192,159 @@ fn monochrome_reverses_highlights_and_native_colors_use_the_terminals() {
             .all(|c| c.style.fg != Some(bdag_theme::color(bdag_theme::Theme::VAULT.error))),
         "error text uses the terminal's red"
     );
+}
+
+#[test]
+fn sessions_come_back_where_they_were_left_and_the_tip_shows_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.toml");
+    let with_state = || {
+        let mut launch = launch("staging");
+        launch.panes = Some(crate::panes::Panes::new(
+            crate::panes::SavedPanes::default(),
+            Some(path.clone()),
+        ));
+        let mut app = App::new(launch);
+        app.client = None;
+        app
+    };
+    let mut first = with_state();
+    assert!(
+        first.toasts.iter().any(|t| t.text.contains("Welcome")),
+        "first run"
+    );
+    first.tab = Screen::Runs;
+    first.runs.filter.set("failure");
+    first.assets.filter.set("group:sales");
+    first.assets.view = crate::state::AssetView::Graph;
+    first
+        .assets
+        .graph
+        .folded
+        .insert(bdag_graph::Cluster::Location("ingest_eu".to_owned()));
+    let _ = first.dispatch_action(crate::keymap::Action::Quit);
+
+    let second = with_state();
+    assert!(
+        !second.toasts.iter().any(|t| t.text.contains("Welcome")),
+        "once"
+    );
+    assert_eq!(second.tab, Screen::Runs);
+    assert_eq!(second.runs.filter.value(), "failure");
+    assert_eq!(second.assets.filter.value(), "group:sales");
+    assert_eq!(second.assets.view, crate::state::AssetView::Graph);
+    assert!(
+        second
+            .assets
+            .graph
+            .folded
+            .contains(&bdag_graph::Cluster::Location("ingest_eu".to_owned()))
+    );
+}
+
+#[test]
+fn config_changes_apply_while_running() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let mut app = app_with_data("staging");
+    assert_eq!(
+        app.keymap
+            .key(crate::keymap::Action::Materialize)
+            .as_deref(),
+        Some("m")
+    );
+    std::fs::write(
+        &path,
+        r#"
+default_env = "staging"
+[env.staging]
+url = "https://dagster2.staging.example.com/graphql"
+[keys.assets]
+x = "materialize"
+[ui]
+glyphs = "ascii"
+"#,
+    )
+    .unwrap();
+    let loaded = bdag_config::load_from(Some(&path), None).unwrap();
+    let _ = app.config_reloaded(Ok(loaded));
+    assert_eq!(
+        app.keymap
+            .key(crate::keymap::Action::Materialize)
+            .as_deref(),
+        Some("x")
+    );
+    assert_eq!(app.env.url, "https://dagster2.staging.example.com/graphql");
+    assert!(app.output.ascii);
+    assert!(
+        app.toasts.iter().any(|t| t.text == "Config reloaded"),
+        "{:?}",
+        app.toasts
+    );
+
+    // A broken file keeps what was loaded.
+    let _ = app.config_reloaded(Err("expected `=`".to_owned()));
+    assert!(app.toasts.iter().any(|t| t.text.contains("not reloaded")));
+    assert_eq!(
+        app.keymap
+            .key(crate::keymap::Action::Materialize)
+            .as_deref(),
+        Some("x")
+    );
+}
+
+#[test]
+fn watched_runs_announce_when_they_finish() {
+    let mut app = app_with_data("staging");
+    // Launched here: seen active, then finished.
+    app.watched.insert("cccccccc-3333".to_owned(), true);
+    app.terminal_focused = false;
+    let finished = run("cccccccc-3333", RunStatus::Success, "gold/sales/revenue");
+    let update = app.on_message(Msg::Runs(Ok(vec![finished.clone()])));
+    assert!(
+        app.toasts
+            .iter()
+            .any(|t| t.text.starts_with("Run cccccccc success")),
+        "{:?}",
+        app.toasts
+    );
+    assert_eq!(
+        update.commands.len(),
+        1,
+        "a desktop notification while unfocused"
+    );
+    assert!(!app.watched.contains_key("cccccccc-3333"));
+    // Announced once.
+    let before = app.toasts.len();
+    let _ = app.on_message(Msg::Runs(Ok(vec![finished])));
+    assert_eq!(app.toasts.len(), before);
+
+    // Opened after it finished: nothing to announce.
+    app.watched.insert("dddddddd-4444".to_owned(), false);
+    let _ = app.on_message(Msg::Runs(Ok(vec![run(
+        "dddddddd-4444",
+        RunStatus::Failure,
+        "gold/sales/revenue",
+    )])));
+    assert!(
+        !app.toasts
+            .iter()
+            .any(|t| t.text.starts_with("Run dddddddd"))
+    );
+    assert!(app.watched.is_empty());
+}
+
+#[test]
+fn help_opens_at_what_is_on_screen() {
+    let mut app = graph_app();
+    let _ = app.on_event(&ch('?'));
+    let Some(Modal::Help { scroll }) = app.modal else {
+        panic!("help");
+    };
+    assert!(scroll > 0);
+    let lines = crate::view::modals::help_lines(&app.keymap);
+    assert!(matches!(
+        lines[scroll],
+        crate::view::modals::HelpLine::Section(s) if s == crate::keymap::Scope::Graph.label()
+    ));
 }
