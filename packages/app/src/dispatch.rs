@@ -8,7 +8,8 @@
 //! printable keys always type there, even ones bound to global actions.
 
 use bdag_assistant_models::{AppAction, Screen, Target};
-use bdag_client::models::{InstigationStatus, PartitionState};
+use bdag_client::models::InstigationStatus;
+use bdag_client::models::partition_pick::Preset;
 use bdag_theme::Tone;
 use bmux_keyboard::{KeyCode, KeyStroke};
 use bmux_tui_components::panel_window::WindowCommand;
@@ -56,6 +57,10 @@ impl App {
             }
             Some(Modal::Help { .. } | Modal::Text { .. }) => scopes.push(Scope::Pager),
             Some(Modal::Prompt { .. }) => scopes.push(Scope::Input),
+            Some(Modal::Launch(launch)) if launch.typing() => {
+                scopes.extend([Scope::Input, Scope::Launch]);
+            }
+            Some(Modal::Launch(_)) => scopes.push(Scope::Launch),
             None if self.focus == Focus::Assistant && self.assistant.open => {
                 if self.assistant.pending_permission().is_some() {
                     scopes.extend([Scope::Permission, Scope::Global]);
@@ -91,6 +96,7 @@ impl App {
     fn typing(&self) -> bool {
         match &self.modal {
             Some(Modal::Palette { .. } | Modal::Prompt { .. }) => true,
+            Some(Modal::Launch(launch)) => launch.typing(),
             Some(Modal::Confirm(confirm)) => confirm.typed.is_some(),
             Some(_) => false,
             None => self.editing(),
@@ -106,7 +112,7 @@ impl App {
             // has it (unless configuration bound it in the text box).
             Resolved::Action(action)
                 if self.typing()
-                    && action.scope() == Scope::Global
+                    && matches!(action.scope(), Scope::Global | Scope::Launch)
                     && printable(stroke).is_some()
                     && !self.keymap.is_overridden(Scope::Input, stroke) =>
             {
@@ -180,6 +186,7 @@ impl App {
             Some(Modal::Confirm(_)) => Action::ConfirmNo,
             Some(Modal::Help { .. } | Modal::Text { .. }) => Action::PagerClose,
             Some(Modal::Prompt { .. }) => Action::InputCancel,
+            Some(Modal::Launch(_)) => Action::LaunchClose,
             Some(_) => Action::MenuClose,
             None => return Update::none(),
         };
@@ -334,13 +341,17 @@ impl App {
             Action::ShowMarked => self.show_only_marked(),
             Action::LineageFold if self.assets.tab == AssetTab::Lineage => self.lineage_toggle(),
             Action::BackfillFailed if self.assets.tab == AssetTab::Partitions => {
-                self.backfill_partitions(&[PartitionState::Failed])
+                self.launch_for_selected(Preset::Failed)
             }
             Action::BackfillMissing if self.assets.tab == AssetTab::Partitions => {
-                self.backfill_partitions(&[PartitionState::Failed, PartitionState::Missing])
+                self.launch_for_selected(Preset::FailedOrMissing)
             }
             Action::BackfillRange if self.assets.tab == AssetTab::Partitions => {
-                self.prompt_backfill_range()
+                let update = self.launch_for_selected(Preset::Custom);
+                if let Some(Modal::Launch(launch)) = self.modal.as_mut() {
+                    launch.focus = crate::launch::Section::Choice;
+                }
+                update
             }
 
             // Graph
@@ -423,6 +434,24 @@ impl App {
             | Action::MenuConfirm
             | Action::MenuClose => self.menu_action(action),
             Action::MenuDelete => self.delete_highlighted_conversation(),
+            Action::LaunchNext
+            | Action::LaunchPrevious
+            | Action::LaunchUp
+            | Action::LaunchDown
+            | Action::LaunchLeft
+            | Action::LaunchRight
+            | Action::LaunchExtendUp
+            | Action::LaunchExtendDown
+            | Action::LaunchToggle
+            | Action::LaunchAll
+            | Action::LaunchFailed
+            | Action::LaunchMissing
+            | Action::LaunchFailedOrMissing
+            | Action::LaunchType
+            | Action::LaunchAddKey
+            | Action::LaunchPreview
+            | Action::LaunchGo
+            | Action::LaunchClose => self.launch_action(action),
             Action::MenuEffort => self.picker_effort(),
             Action::ConfirmYes => self.confirm_action(),
             Action::ConfirmNo => self.cancel_action(),
@@ -517,6 +546,7 @@ impl App {
     fn submit_field(&mut self, action: Action) -> Update<Msg> {
         match &self.modal {
             Some(Modal::Prompt { .. }) if action == Action::InputSubmit => self.submit_prompt(),
+            Some(Modal::Launch(_)) if action == Action::InputSubmit => self.launch_submit_field(),
             Some(Modal::Confirm(_)) if action == Action::InputSubmit => self.confirm_action(),
             Some(_) => Update::none(),
             None => {
@@ -533,6 +563,7 @@ impl App {
                 self.modal = None;
                 Update::redraw()
             }
+            Some(Modal::Launch(_)) => self.launch_cancel_field(),
             Some(Modal::Confirm(_)) => self.cancel_action(),
             Some(_) => Update::none(),
             None => {

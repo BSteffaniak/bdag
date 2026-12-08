@@ -50,6 +50,11 @@ pub enum Msg {
     RunDetail(String, Result<RunDetail, String>),
     /// The run before this one (same job and target), to compare with.
     PreviousRun(String, Result<Option<RunDetail>, String>),
+    /// The launch dialog's partition data (request id).
+    PartitionSpaces(
+        u64,
+        Result<Vec<bdag_client::models::partition_pick::PartitionSpace>, String>,
+    ),
     /// A page of a run's log.
     RunLogs(String, Result<LogsPage, String>),
     /// The live log stream of a run ended (polling takes over).

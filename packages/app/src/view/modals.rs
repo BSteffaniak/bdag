@@ -124,6 +124,10 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         context(app, cx, stage);
         return;
     }
+    if matches!(app.modal, Some(Modal::Launch(_))) {
+        super::launch::render(app, cx, stage);
+        return;
+    }
     let theme = app.theme;
     let overlay = color(theme.overlay);
     let env_name = app.env_name.clone();
@@ -140,7 +144,11 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
     };
     pointer::backdrop(cx, stage);
     match modal {
-        Modal::Appearance(_) | Modal::Layout { .. } | Modal::Prompt { .. } | Modal::Context(_) => {}
+        Modal::Appearance(_)
+        | Modal::Layout { .. }
+        | Modal::Prompt { .. }
+        | Modal::Context(_)
+        | Modal::Launch(_) => {}
         Modal::Help { scroll } => {
             let lines = &help;
             let h = u16::try_from(lines.len() + 3)
@@ -666,21 +674,10 @@ fn context(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
 /// The partition prompt for materializing a selection with partitioned assets.
 fn prompt(app: &App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
     use crate::state::PromptFor;
-    use bdag_client::models::format::plural;
     let Some(Modal::Prompt { field, purpose }) = &app.modal else {
         return;
     };
     let (title, note, label) = match purpose {
-        PromptFor::Materialize { assets } => (
-            format!(" Materialize {} ", plural(assets.len(), "asset", "assets")),
-            "Some are partitioned; one run materializes one partition.".to_owned(),
-            "partition",
-        ),
-        PromptFor::BackfillRange { assets } => (
-            format!(" Backfill {} ", plural(assets.len(), "asset", "assets")),
-            "A range `first..last` (inclusive), or keys separated by commas.".to_owned(),
-            "partitions",
-        ),
         PromptFor::LaunchJob { job, location } => {
             let presets: Vec<String> = app
                 .jobs
@@ -762,7 +759,12 @@ fn prompt(app: &App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
 }
 
 /// A modal frame with a title; returns the inner area.
-fn frame(cx: &mut PaintCx<'_, '_>, area: Rect, theme: &bdag_theme::Theme, title: &str) -> Rect {
+pub(super) fn frame(
+    cx: &mut PaintCx<'_, '_>,
+    area: Rect,
+    theme: &bdag_theme::Theme,
+    title: &str,
+) -> Rect {
     let overlay = color(theme.overlay);
     let title = Line::from_spans(vec![Span::styled(
         title.to_owned(),

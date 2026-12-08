@@ -982,6 +982,7 @@ impl Client {
         assets: &[AssetNode],
         partition: Option<&str>,
         extra_tags: &[(String, String)],
+        run_config: Option<&str>,
     ) -> Result<String, ClientError> {
         let (address, job) = asset_job(assets)?;
         let mut tags: Vec<Value> = extra_tags
@@ -992,7 +993,7 @@ impl Client {
             tags.push(json!({"key": "dagster/partition", "value": partition}));
         }
         let keys: Vec<AssetKey> = assets.iter().map(|a| a.asset_key.clone()).collect();
-        let params = json!({
+        let mut params = json!({
             "selector": {
                 "jobName": job,
                 "repositoryName": address.repository,
@@ -1001,6 +1002,9 @@ impl Client {
             },
             "executionMetadata": { "tags": tags },
         });
+        if let Some(config) = run_config {
+            params["runConfigData"] = json!(config);
+        }
         let data = self
             .run(ops::LAUNCH_RUN, json!({ "params": params }))
             .await?;

@@ -1,7 +1,8 @@
 //! Input handling and message application.
 
 use bdag_assistant_models::{AppAction, Screen, Target};
-use bdag_client::models::{PartitionState, RunStatus};
+use bdag_client::models::RunStatus;
+use bdag_client::models::partition_pick::Preset;
 use bdag_graph::{AssetGraph, fuzzy_score};
 use bdag_theme::{Theme, Tone};
 use bmux_tui::event::{Event, MouseButton, MouseEventKind};
@@ -399,6 +400,7 @@ impl App {
                 announce.merge(Update::redraw())
             }
             Msg::PreviousRun(run_id, result) => self.show_comparison(&run_id, result),
+            Msg::PartitionSpaces(request, result) => self.partition_spaces_loaded(request, result),
             Msg::RunLogs(run_id, _)
                 if self.runs.page.as_ref().is_none_or(|p| p.run_id != run_id) =>
             {
@@ -674,6 +676,7 @@ impl App {
     pub(crate) fn active_field(&mut self) -> Option<&mut crate::field::TextField> {
         match &mut self.modal {
             Some(Modal::Palette { query, .. }) => return Some(query),
+            Some(Modal::Launch(launch)) => return launch.field(),
             Some(Modal::Confirm(confirm)) => return confirm.typed.as_mut(),
             Some(Modal::Prompt { field, .. }) => return Some(field),
             Some(_) => return None,
@@ -700,6 +703,10 @@ impl App {
     pub(crate) fn after_field_change(&mut self) -> Update<Msg> {
         if matches!(self.modal, Some(Modal::Palette { .. })) {
             self.refresh_palette();
+            return Update::redraw();
+        }
+        if let Some(Modal::Launch(launch)) = self.modal.as_mut() {
+            launch.error = None;
             return Update::redraw();
         }
         match self.tab {
@@ -921,60 +928,33 @@ impl App {
             .graph()
             .and_then(|g| g.get(&key))
             .is_some_and(|n| n.is_partitioned);
-        let partition = if partitioned {
-            if self.assets.tab != AssetTab::Partitions || self.assets.partitions.data.is_none() {
-                let then = self
-                    .keymap
-                    .key(crate::keymap::Action::Materialize)
-                    .map_or_default(|k| format!(", then press {k}"));
-                self.toast(
-                    Tone::Info,
-                    format!("Partitioned: pick a partition on the Partitions tab{then}"),
-                );
-                self.focus = Focus::Detail;
-                return self.set_asset_tab(AssetTab::Partitions);
-            }
-            self.assets
-                .partitions
-                .data
-                .as_ref()
-                .and_then(|p| p.get(self.assets.partition_cursor))
-                .map(|p| p.key.clone())
-        } else {
-            None
-        };
-        self.request_action(
-            AppAction::Materialize {
-                assets: vec![key.to_slash()],
-                partition,
-            },
-            None,
-        )
+        if partitioned {
+            return self.launch_for_selected(Preset::Custom);
+        }
+        self.request_action(AppAction::materialize(vec![key.to_slash()], None), None)
     }
 
-    pub(crate) fn backfill_partitions(&mut self, states: &[PartitionState]) -> Update<Msg> {
-        let Some(key) = self.selected_asset().cloned() else {
+    /// The launch dialog for the selected asset, starting from `preset`; a
+    /// custom choice starts on the partition under the cursor (on the
+    /// Partitions tab) or else the latest one.
+    pub(crate) fn launch_for_selected(&mut self, preset: Preset) -> Update<Msg> {
+        let Some(key) = self
+            .selected_asset()
+            .map(bdag_client::models::AssetKey::to_slash)
+        else {
             return Update::none();
         };
-        let Some(parts) = &self.assets.partitions.data else {
-            return Update::none();
-        };
-        let keys: Vec<String> = parts
-            .iter()
-            .filter(|p| states.contains(&p.state))
-            .map(|p| p.key.clone())
-            .collect();
-        if keys.is_empty() {
-            self.toast(Tone::Info, "No partitions in that state");
-            return Update::redraw();
-        }
-        self.request_action(
-            AppAction::Backfill {
-                assets: vec![key.to_slash()],
-                partitions: keys,
-            },
-            None,
-        )
+        let cursor = (self.assets.tab == AssetTab::Partitions)
+            .then(|| {
+                self.assets
+                    .partitions
+                    .data
+                    .as_ref()
+                    .and_then(|p| p.get(self.assets.partition_cursor))
+                    .map(|p| p.key.clone())
+            })
+            .flatten();
+        self.open_launch(vec![key], preset, cursor.into_iter().collect())
     }
 
     pub(crate) fn move_asset_detail(&mut self, delta: isize) -> Update<Msg> {

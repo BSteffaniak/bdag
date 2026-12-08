@@ -104,7 +104,12 @@ pub fn preview(app: &App, action: &AppAction) -> Result<Preview, String> {
         }
     );
     match action {
-        AppAction::Materialize { assets, partition } => {
+        AppAction::Materialize {
+            assets,
+            partition,
+            tags,
+            config,
+        } => {
             let graph = app.graph().ok_or("the asset graph is still loading")?;
             if assets.is_empty() {
                 return Err("no assets given".to_owned());
@@ -136,6 +141,7 @@ pub fn preview(app: &App, action: &AppAction) -> Result<Preview, String> {
             if let Some(p) = partition {
                 lines.push(format!("partition: {p}"));
             }
+            extras(&mut lines, tags, None, config.as_deref());
             lines.extend(assets.iter().take(12).map(|a| format!("  • {a}")));
             if assets.len() > 12 {
                 lines.push(format!("  … and {} more", assets.len() - 12));
@@ -148,35 +154,94 @@ pub fn preview(app: &App, action: &AppAction) -> Result<Preview, String> {
                 lines,
             })
         }
-        AppAction::Backfill { assets, partitions } => {
+        AppAction::Backfill {
+            assets,
+            partitions,
+            ranges,
+            tags,
+            title,
+            config,
+        } => {
             let graph = app.graph().ok_or("the asset graph is still loading")?;
+            if assets.is_empty() {
+                return Err("no assets given".to_owned());
+            }
+            let mut unpartitioned = 0;
             for key in assets {
                 let node = graph
                     .get(&AssetKey::parse(key))
                     .ok_or_else(|| format!("unknown asset `{key}`"))?;
-                if !node.is_partitioned {
+                if !node.is_materializable {
                     return Err(format!(
-                        "`{key}` is not partitioned; materialize it instead"
+                        "`{key}` is not materializable (observable/external)"
                     ));
                 }
+                unpartitioned += usize::from(!node.is_partitioned);
             }
-            let what = if partitions.is_empty() {
+            if unpartitioned == assets.len() {
+                return Err(
+                    "none of these assets is partitioned; materialize them instead".to_owned(),
+                );
+            }
+            let plural = bdag_client::models::format::plural;
+            let what = if !ranges.is_empty() {
+                plural(ranges.len(), "range", "ranges")
+            } else if partitions.is_empty() {
                 "ALL partitions".to_owned()
             } else {
-                bdag_client::models::format::plural(partitions.len(), "partition", "partitions")
+                plural(partitions.len(), "partition", "partitions")
             };
             let mut lines = vec![env_line, format!("partitions: {what}")];
-            lines.extend(partitions.iter().take(8).map(|p| format!("  {p}")));
-            if partitions.len() > 8 {
-                lines.push(format!("  … and {} more", partitions.len() - 8));
+            let shown: Vec<String> = if ranges.is_empty() {
+                partitions.clone()
+            } else {
+                ranges
+                    .iter()
+                    .map(|r| {
+                        if r.start == r.end {
+                            r.start.clone()
+                        } else {
+                            format!("{} … {}", r.start, r.end)
+                        }
+                    })
+                    .collect()
+            };
+            lines.extend(shown.iter().take(8).map(|p| format!("  {p}")));
+            if shown.len() > 8 {
+                lines.push(format!("  … and {} more", shown.len() - 8));
             }
+            if unpartitioned > 0 {
+                lines.push(format!(
+                    "{} once (unpartitioned)",
+                    plural(unpartitioned, "asset runs", "assets run")
+                ));
+            }
+            extras(&mut lines, tags, title.as_deref(), config.as_deref());
             lines.extend(assets.iter().take(8).map(|a| format!("  • {a}")));
+            if assets.len() > 8 {
+                lines.push(format!("  … and {} more", assets.len() - 8));
+            }
             Ok(Preview {
                 title: format!(
                     "Backfill {}",
                     bdag_client::models::format::plural(assets.len(), "asset", "assets")
                 ),
                 lines,
+            })
+        }
+        AppAction::AddDynamicPartition { asset, set, key } => {
+            let graph = app.graph().ok_or("the asset graph is still loading")?;
+            let node = graph
+                .get(&AssetKey::parse(asset))
+                .ok_or_else(|| format!("unknown asset `{asset}`"))?;
+            Ok(Preview {
+                title: format!("Add partition {key}"),
+                lines: vec![
+                    env_line,
+                    format!("dynamic partitions: {set}"),
+                    format!("location: {}", node.repository.location.name),
+                    format!("new key: {key}"),
+                ],
             })
         }
         AppAction::Reexecute { run_id, all_steps } => {
@@ -409,13 +474,14 @@ impl App {
         ))
     }
 
-    /// The confirm modal's "no".
+    /// The confirm modal's "no" (back to the launch dialog it came from).
     pub fn cancel_action(&mut self) -> Update<Msg> {
         if let Some(Modal::Confirm(confirm)) = self.modal.take()
             && let Some(reply) = confirm.reply
         {
             let _ = reply.send(Err("the user declined".to_owned()));
         }
+        self.restore_launch();
         Update::redraw()
     }
 
@@ -438,8 +504,36 @@ impl App {
                     .map_err(Clone::clone),
             );
         }
+        // A new dynamic key: back to the launch dialog, reloaded with it.
+        if matches!(action, AppAction::AddDynamicPartition { .. }) {
+            return if result.is_ok() {
+                self.reload_launch()
+            } else {
+                self.restore_launch();
+                Update::redraw()
+            };
+        }
+        if matches!(
+            action,
+            AppAction::Materialize { .. } | AppAction::Backfill { .. }
+        ) {
+            if result.is_ok() {
+                self.launch_stash = None;
+            } else {
+                // Failed: back to the dialog to adjust and retry.
+                self.restore_launch();
+            }
+        }
         // Refresh what the write affects; jump to a launched run.
         let mut update = Update::redraw();
+        if let Ok(message) = result
+            && let Some(id) = message.strip_prefix("backfill ")
+            && self.modal.is_none()
+        {
+            update = update.merge(
+                self.open_target(bdag_assistant_models::Target::Backfill { id: id.to_owned() }),
+            );
+        }
         if let Ok(message) = result
             && let Some(run_id) = message.strip_prefix("run ")
         {
@@ -518,6 +612,28 @@ fn capitalize(text: &str) -> String {
     chars
         .next()
         .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
+/// Preview lines for a launch's title, tags and run config.
+fn extras(
+    lines: &mut Vec<String>,
+    tags: &std::collections::BTreeMap<String, String>,
+    title: Option<&str>,
+    config: Option<&str>,
+) {
+    if let Some(title) = title {
+        lines.push(format!("title: {title}"));
+    }
+    if !tags.is_empty() {
+        let tags: Vec<String> = tags.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        lines.push(format!("tags: {}", tags.join(", ")));
+    }
+    if let Some(config) = config {
+        lines.push(format!(
+            "config: {}",
+            bdag_client::models::format::plural(config.lines().count(), "line", "lines")
+        ));
+    }
 }
 
 #[cfg(test)]

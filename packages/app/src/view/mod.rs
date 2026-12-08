@@ -8,6 +8,7 @@ mod automation;
 mod backfills;
 mod chrome;
 mod graph;
+mod launch;
 mod locations;
 pub mod modals;
 mod panes;

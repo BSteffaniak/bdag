@@ -30,6 +30,7 @@ mod field;
 mod graph_input;
 pub mod graph_view;
 pub mod keymap;
+pub mod launch;
 mod mouse;
 pub mod msg;
 mod nav;

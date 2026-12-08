@@ -87,10 +87,7 @@ pub(super) async fn call(
     Some(match name {
         "materialize" => {
             run(arguments, |input: MaterializeInput| {
-                action(Ok(AppAction::Materialize {
-                    assets: input.assets,
-                    partition: input.partition,
-                }))
+                action(Ok(AppAction::materialize(input.assets, input.partition)))
             })
             .await
         }
@@ -104,10 +101,7 @@ pub(super) async fn call(
                          partition",
                     ))
                 } else {
-                    Ok(AppAction::Backfill {
-                        assets: input.assets,
-                        partitions,
-                    })
+                    Ok(AppAction::backfill(input.assets, partitions))
                 };
                 action(checked)
             })

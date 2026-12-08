@@ -88,7 +88,10 @@ async fn materialize_uses_shared_asset_job_and_partition_tag() {
         node("a/x", "loc", &["__ASSET_JOB_1", "__ASSET_JOB_0"]),
         node("a/y", "loc", &["__ASSET_JOB_0"]),
     ];
-    let id = client.materialize(&assets, Some("AR"), &[]).await.unwrap();
+    let id = client
+        .materialize(&assets, Some("AR"), &[], None)
+        .await
+        .unwrap();
     assert_eq!(id, "new");
     let (_, vars) = &canned.requests()[0];
     assert_eq!(vars["params"]["selector"]["jobName"], "__ASSET_JOB_0");
@@ -105,7 +108,10 @@ async fn materialize_refuses_mixed_locations() {
         node("a/x", "one", &["__ASSET_JOB"]),
         node("a/y", "two", &["__ASSET_JOB"]),
     ];
-    let err = client.materialize(&assets, None, &[]).await.unwrap_err();
+    let err = client
+        .materialize(&assets, None, &[], None)
+        .await
+        .unwrap_err();
     assert!(matches!(err, ClientError::Refused { .. }));
 }
 

@@ -118,6 +118,11 @@ impl App {
                 // A double click is consumed; a third click starts over.
                 self.last_click = if double { None } else { Some((now, x, y)) };
                 if self.modal.is_some() {
+                    if mouse.modifiers.shift
+                        && let Some(update) = self.launch_shift_click(x, y)
+                    {
+                        return update;
+                    }
                     self.modal_click(x, y, double)
                 } else if let Some(update) = self.select_click(mouse) {
                     update
@@ -236,6 +241,9 @@ impl App {
         if let Some(update) = self.field_click(regions.field, x, y) {
             return update;
         }
+        if let Some((hit, _)) = regions.launch.iter().find(|(_, r)| contains(*r, x, y)) {
+            return self.launch_click(*hit, double);
+        }
         if let Some((action, _)) = regions.keys.iter().find(|(_, r)| contains(*r, x, y)) {
             return self.dispatch_action(*action);
         }
@@ -245,6 +253,22 @@ impl App {
             return self.pick(list.kind, index, double);
         }
         Update::none()
+    }
+
+    /// A shift+click on the launch dialog's strip or first list chooses
+    /// the range from the last toggled partition.
+    fn launch_shift_click(&mut self, x: u16, y: u16) -> Option<Update<Msg>> {
+        let hit = self
+            .regions
+            .borrow()
+            .launch
+            .iter()
+            .find(|(_, r)| contains(*r, x, y))
+            .map(|(h, _)| *h)?;
+        let (crate::launch::Hit::Row(0, index) | crate::launch::Hit::Strip(index, _)) = hit else {
+            return None;
+        };
+        Some(self.launch_extend_to(index))
     }
 
     /// A click in a text box moves its cursor there (a filter that is not
@@ -286,6 +310,31 @@ impl App {
                 Some(row) => self.appearance_contrast(row, Some(delta < 0)),
                 None => self.appearance_step(delta.signum()),
             };
+        }
+        if matches!(self.modal, Some(Modal::Launch(_))) {
+            let action = if delta < 0 {
+                Action::LaunchUp
+            } else {
+                Action::LaunchDown
+            };
+            // The wheel scrolls the list under the pointer.
+            let over = self
+                .regions
+                .borrow()
+                .launch
+                .iter()
+                .find(|(_, r)| contains(*r, x, y))
+                .map(|(h, _)| *h);
+            if let (Some(crate::launch::Hit::Row(dim, _)), Some(Modal::Launch(launch))) =
+                (over, self.modal.as_mut())
+            {
+                launch.focus = crate::launch::Section::List(dim);
+            }
+            let mut update = Update::none();
+            for _ in 0..delta.unsigned_abs() {
+                update = update.merge(self.launch_action(action));
+            }
+            return update;
         }
         if let Some(modal) = self.modal.as_ref() {
             return match modal {

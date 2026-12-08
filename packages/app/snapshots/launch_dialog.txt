@@ -1,0 +1,36 @@
+ ◆ bdag   STAGING                                                                   ⠋ ● 1 active  dagster.staging.example.com  ☰ commands
+ 1 ◇ Assets 4   2 ▶ Runs 1   3 ⟳ Automation 0   4 ▤ Backfills   5 ⌂ Locations
+─━━━━━━━━━━━╭  Materialize 1 asset  ───────────────────────────────────────────────────────────────────────────────────────────╮────────────
+╭ Locations │ Daily, starting yyyy-mm-dd UTC. · 28 partitions                               → backfill · 9 partitions · 9 runs │▐──────────╮
+│ ▸ All asse│                                                                                                                  │▐          │
+│   analytic│    All 28   Failed 3   Missing 6   Failed and missing 9   Custom                                                 │▐          │
+│     sales │                                                                                                                  │▐          │
+│   ingest_e│   ▁▁ ▁▁ ▁▁ ██ ▁▁ ██ ██ ▁▁ ▁▁ ▁▁ ▁▁ ▁▁ ██ ▁▁ ██ ██ ▁▁ ▁▁ ▁▁ ▁▁ ▁▁ ██ ▁▁ ██ ██ ▁▁ ▁▁ ▁▁                            │▐          │
+│     billin│   yyyy-mm-dd                                                                                          yyyy-mm-dd │▐          │
+│     sales │ ▌ time windows · 28                                                                                              │▐          │
+│           │   [x] yyyy-mm-dd  missing                                                                                      │ │▐          │
+│           │   [x] yyyy-mm-dd  missing                                                                                      │ │▐          │
+│           │   [ ] yyyy-mm-dd  materialized                                                                                 │ │▐          │
+│           │   [ ] yyyy-mm-dd  materialized                                                                                 │ │▐          │
+│           │   [ ] yyyy-mm-dd  materialized                                                                                 │ │▐          │
+│           │   [ ] yyyy-mm-dd  materialized                                                                                 │ │▐          │
+│           │   [ ] yyyy-mm-dd  materialized                                                                                 │ │▐          │
+│           │   [x] yyyy-mm-dd  failed                                                                                       █ │▐          │
+│           │   [ ] yyyy-mm-dd  materialized                                                                                 █ │▐          │
+│           │   [x] yyyy-mm-dd  missing                                                                                      █ │▐          │
+│           │   [x] yyyy-mm-dd  missing                                                                                      █ │▐          │
+│           │   [ ] yyyy-mm-dd  materialized                                                                                 █ │▐          │
+│           │   [ ] yyyy-mm-dd  materialized                                                                                 █ │▐          │
+│           │   [ ] yyyy-mm-dd  materialized                                                                                 █ │▐          │
+│           │   type     yyyy-mm-dd..yyyy-mm-dd, last 7, a prefix, or keys                                                     │▐          │
+│           │            9 chosen · 3 failed · 6 missing · 0 materialized                                                      │▐          │
+│           │   tags     key=value, key=value                                                                                  │▐          │
+│           │   config   empty for the default, @config.yaml, or YAML                                                          │▐          │
+│           │   title    optional                                                                                              │▐          │
+│           │   [ ] only failed and missing within the choice     [ ] always launch a backfill                                 │▐          │
+│           │                                                                                                                  │▐          │
+│           │   tab  next   space  choose   /  type   p  preview   enter  launch                   Preview   Cancel   Launch   │▐          │
+│           ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯▐          │
+╰────────────▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀──────────╯
+ asset silver/eu/orders/orders_daily                                                                                            theme vault
+

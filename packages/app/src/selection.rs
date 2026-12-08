@@ -21,7 +21,7 @@ use bdag_theme::Tone;
 use bmux_tui_runtime::Update;
 
 use crate::msg::Msg;
-use crate::state::{App, AssetTab, Modal};
+use crate::state::App;
 
 impl App {
     /// The graph index of the cursor's asset.
@@ -247,30 +247,12 @@ impl App {
                 .any(|n| n.is_partitioned)
         });
         if !partitioned {
-            return self.request_action(
-                AppAction::Materialize {
-                    assets: keys,
-                    partition: None,
-                },
-                None,
-            );
+            return self.request_action(AppAction::materialize(keys, None), None);
         }
-        let mut field = crate::field::TextField::new("partition key, e.g. 2026-12-01");
-        // Start from the partition picked on the Partitions tab, if any.
-        if self.assets.tab == AssetTab::Partitions
-            && let Some(p) = self
-                .assets
-                .partitions
-                .data
-                .as_ref()
-                .and_then(|p| p.get(self.assets.partition_cursor))
-        {
-            field.set(&p.key);
-        }
-        self.modal = Some(Modal::Prompt {
-            field,
-            purpose: crate::state::PromptFor::Materialize { assets: keys },
-        });
-        Update::redraw()
+        self.open_launch(
+            keys,
+            bdag_client::models::partition_pick::Preset::Custom,
+            Vec::new(),
+        )
     }
 }

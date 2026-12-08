@@ -9,7 +9,7 @@ use std::sync::{Arc, OnceLock};
 
 use bdag_assistant_models::AppAction;
 use bdag_client::models::AssetKey;
-use bdag_client::{Client, PartitionSelection, ReexecuteStrategy, RunsFilter};
+use bdag_client::{BackfillPartitions, BackfillRequest, Client, ReexecuteStrategy, RunsFilter};
 use bdag_graph::AssetGraph;
 use bmux_tui_runtime::{Command, CommandKey, Subscription, SubscriptionKey};
 
@@ -485,7 +485,12 @@ async fn run_action(
     let instigators = known.instigators.as_slice();
     let tags = tags(source);
     match action {
-        AppAction::Materialize { assets, partition } => {
+        AppAction::Materialize {
+            assets,
+            partition,
+            tags: extra,
+            config,
+        } => {
             let graph = graph.ok_or("the asset graph is not loaded")?;
             let nodes = assets
                 .iter()
@@ -496,23 +501,73 @@ async fn run_action(
                         .ok_or_else(|| format!("unknown asset {k}"))
                 })
                 .collect::<Result<Vec<_>, _>>()?;
+            let tags: Vec<(String, String)> = tags
+                .into_iter()
+                .chain(extra.iter().map(|(k, v)| (k.clone(), v.clone())))
+                .collect();
             client
-                .materialize(&nodes, partition.as_deref(), &tags)
+                .materialize(&nodes, partition.as_deref(), &tags, config.as_deref())
                 .await
                 .map(|id| format!("run {id}"))
                 .map_err(failed)
         }
-        AppAction::Backfill { assets, partitions } => {
+        AppAction::Backfill {
+            assets,
+            partitions,
+            ranges,
+            tags: extra,
+            title,
+            config,
+        } => {
             let keys: Vec<AssetKey> = assets.iter().map(|k| AssetKey::parse(k)).collect();
-            let selection = if partitions.is_empty() {
-                PartitionSelection::All
+            let partitions = if !ranges.is_empty() {
+                let graph = graph.ok_or("the asset graph is not loaded")?;
+                let spans: Vec<bdag_client::KeyRange> = ranges
+                    .iter()
+                    .map(|r| (r.start.clone(), r.end.clone()))
+                    .collect();
+                BackfillPartitions::Ranges(
+                    keys.iter()
+                        .map(|k| {
+                            let partitioned = graph.get(k).is_some_and(|n| n.is_partitioned);
+                            (k.clone(), partitioned.then(|| spans.clone()))
+                        })
+                        .collect(),
+                )
+            } else if partitions.is_empty() {
+                BackfillPartitions::All
             } else {
-                PartitionSelection::Keys(partitions.clone())
+                BackfillPartitions::Keys(partitions.clone())
+            };
+            let request = BackfillRequest {
+                assets: keys,
+                partitions,
+                title: title.clone(),
+                tags: tags
+                    .into_iter()
+                    .chain(extra.iter().map(|(k, v)| (k.clone(), v.clone())))
+                    .collect(),
+                run_config: config.clone(),
             };
             client
-                .launch_backfill(&keys, &selection, None, &tags)
+                .launch_asset_backfill(&request)
                 .await
                 .map(|id| format!("backfill {id}"))
+                .map_err(failed)
+        }
+        AppAction::AddDynamicPartition { asset, set, key } => {
+            let graph = graph.ok_or("the asset graph is not loaded")?;
+            let node = graph
+                .get(&AssetKey::parse(asset))
+                .ok_or_else(|| format!("unknown asset {asset}"))?;
+            let address = bdag_client::models::RepoAddress {
+                location: node.repository.location.name.clone(),
+                repository: node.repository.name.clone(),
+            };
+            client
+                .add_dynamic_partition(&address, set, key)
+                .await
+                .map(|()| format!("added partition {key}"))
                 .map_err(failed)
         }
         AppAction::Reexecute { run_id, all_steps } => {
@@ -592,4 +647,19 @@ async fn run_action(
             .map(|()| format!("reloading {name}"))
             .map_err(failed),
     }
+}
+
+/// The launch dialog's partition data for `keys`.
+pub fn partition_spaces(client: &Client, request: u64, keys: Vec<AssetKey>) -> Command<Msg> {
+    let client = client.clone();
+    Command::replace(CommandKey::new("partition-spaces"), async move {
+        on_tokio(async move {
+            Some(Msg::PartitionSpaces(
+                request,
+                tracked(client.partition_spaces(&keys).await),
+            ))
+        })
+        .await
+        .flatten()
+    })
 }

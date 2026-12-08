@@ -645,17 +645,6 @@ pub enum PaletteMode {
 /// What a one-line prompt's answer is for (each leads to a confirmed write).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PromptFor {
-    /// Materialize these assets (slash keys) at one partition.
-    Materialize {
-        /// The assets.
-        assets: Vec<String>,
-    },
-    /// Backfill these assets over partitions: `from..to`, or keys
-    /// separated by commas.
-    BackfillRange {
-        /// The assets.
-        assets: Vec<String>,
-    },
     /// Launch a job: empty for its default config, a preset name, or
     /// `@file.yaml`.
     LaunchJob {
@@ -732,6 +721,8 @@ pub enum Modal {
     },
     /// What can be done with the thing under the pointer (right click).
     Context(crate::context::ContextMenu),
+    /// Materialize or backfill: partitions, tags, config, preview.
+    Launch(Box<crate::launch::Launch>),
     /// A scrollable text (stack traces, run config, tick errors).
     Text {
         /// Title.
@@ -832,6 +823,8 @@ pub struct Regions {
     pub field: Option<FieldRegion>,
     /// Assistant reasoning blocks' fold rows (transcript item index).
     pub reasoning: Vec<(usize, Rect)>,
+    /// The launch dialog's clickable parts.
+    pub launch: Vec<(crate::launch::Hit, Rect)>,
 }
 
 /// Where a text box's text was drawn.
@@ -965,6 +958,10 @@ pub struct App {
     pub pending_open: Option<Target>,
     /// The session as last written (saved again only when it changes).
     pub saved_session: Option<crate::session::Session>,
+    /// Launch dialog loads started (to ignore stale answers).
+    pub launch_requests: u64,
+    /// The launch dialog while its write is being confirmed.
+    pub launch_stash: Option<Box<crate::launch::Launch>>,
     /// Assistant panel state.
     pub assistant: crate::assistant::Panel,
     /// Launch options (for the assistant).
@@ -1039,6 +1036,8 @@ impl App {
             hub: Arc::new(OnceLock::new()),
             pending_open: launch.open,
             saved_session: None,
+            launch_requests: 0,
+            launch_stash: None,
             launch_bcode: launch.bcode,
             regions: std::cell::RefCell::new(Regions::default()),
             last_click: None,

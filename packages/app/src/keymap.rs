@@ -66,6 +66,8 @@ pub enum Scope {
     Pager,
     /// The appearance picker.
     Appearance,
+    /// The launch dialog (materialize and backfill).
+    Launch,
     /// Text boxes (filters, the palette, prompts, the assistant).
     Input,
     /// Filter and search boxes.
@@ -80,7 +82,7 @@ pub enum Scope {
 
 impl Scope {
     /// Every scope, in help order.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Global,
         Self::Navigation,
         Self::Assets,
@@ -98,6 +100,7 @@ impl Scope {
         Self::Confirm,
         Self::Pager,
         Self::Appearance,
+        Self::Launch,
         Self::Input,
         Self::Filter,
         Self::Assistant,
@@ -126,6 +129,7 @@ impl Scope {
             Self::Confirm => "confirm",
             Self::Pager => "pager",
             Self::Appearance => "appearance",
+            Self::Launch => "launch",
             Self::Input => "input",
             Self::Filter => "filter",
             Self::Assistant => "assistant",
@@ -155,6 +159,7 @@ impl Scope {
             Self::Confirm => "Confirmations",
             Self::Pager => "Scrollable text",
             Self::Appearance => "Appearance picker",
+            Self::Launch => "Launch dialog",
             Self::Input => "Text boxes",
             Self::Filter => "Filters",
             Self::Assistant => "Assistant",
@@ -406,6 +411,26 @@ actions! {
     ContrastLower => Appearance, "lower", "adjust", "Lower the focused control", "", false, ["left", "h"];
     ContrastRaise => Appearance, "raise", "adjust", "Raise the focused control", "", false, ["right", "l"];
     ContrastReset => Appearance, "reset", "reset", "Reset the focused control", "", false, ["0"];
+
+    // Launch dialog
+    LaunchNext => Launch, "next", "next", "The next part of the dialog", "", false, ["tab"];
+    LaunchPrevious => Launch, "previous", "previous", "The previous part of the dialog", "", false, ["shift+tab"];
+    LaunchUp => Launch, "up", "up", "Up (a list, or the previous part)", "", false, ["up", "k"];
+    LaunchDown => Launch, "down", "down", "Down (a list, or the next part)", "", false, ["down", "j"];
+    LaunchLeft => Launch, "left", "left", "Left (presets, or the other list)", "", false, ["left", "h"];
+    LaunchRight => Launch, "right", "right", "Right (presets, or the other list)", "", false, ["right", "l"];
+    LaunchExtendUp => Launch, "extend-up", "range", "Choose a range upward", "", false, ["shift+up", "shift+k"];
+    LaunchExtendDown => Launch, "extend-down", "range", "Choose a range downward", "", false, ["shift+down", "shift+j"];
+    LaunchToggle => Launch, "toggle", "toggle", "Choose or unchoose (a preset, a partition, an option)", "", false, ["space"];
+    LaunchAll => Launch, "all", "all", "Every partition", "", false, ["a"];
+    LaunchFailed => Launch, "failed", "failed", "Failed partitions", "", false, ["f"];
+    LaunchMissing => Launch, "missing", "missing", "Missing partitions", "", false, ["m"];
+    LaunchFailedOrMissing => Launch, "failed-or-missing", "failed+missing", "Failed and missing partitions", "", false, ["b"];
+    LaunchType => Launch, "type", "type", "Type partitions (a..b, last 7, a prefix)", "", false, ["/"];
+    LaunchAddKey => Launch, "add", "add partition", "Add a dynamic partition", "", false, ["+"];
+    LaunchPreview => Launch, "preview", "preview", "Show what each asset gets", "", false, ["p"];
+    LaunchGo => Launch, "launch", "launch", "Launch", "", false, ["enter"];
+    LaunchClose => Launch, "cancel", "cancel", "Close the dialog", "", false, ["escape"];
 
     // Text boxes
     InputSubmit => Input, "submit", "done", "Submit", "", false, ["enter"];

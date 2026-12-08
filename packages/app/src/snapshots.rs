@@ -215,3 +215,30 @@ fn snapshot_model_picker() {
     let _ = app.open_model_picker();
     check("model_picker", &mut app);
 }
+
+#[test]
+fn snapshot_launch_dialog() {
+    use bdag_client::models::PartitionState::{Failed as F, Materialized as M, Missing as X};
+    let mut app = app_with_data("staging");
+    let _ = app.go(Target::Asset {
+        key: "silver/eu/orders/orders_daily".to_owned(),
+    });
+    let _ = app.on_event(&ch('m'));
+    let states: Vec<_> = (0..28)
+        .map(|i| match i % 9 {
+            3 => F,
+            5 | 6 => X,
+            _ => M,
+        })
+        .collect();
+    let request = app.launch_requests;
+    let _ = app.partition_spaces_loaded(
+        request,
+        Ok(vec![crate::tests::daily_space(
+            "silver/eu/orders/orders_daily",
+            &states,
+        )]),
+    );
+    let _ = app.on_event(&ch('b'));
+    check("launch_dialog", &mut app);
+}

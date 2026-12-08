@@ -12,6 +12,8 @@
 //!   projection of Bcode's session snapshots, so the UI never depends on
 //!   Bcode's wire types.
 
+use std::collections::BTreeMap;
+
 use bdag_client_models::AssetKey;
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
@@ -109,6 +111,15 @@ pub struct ScreenSummary {
     pub facts: Vec<String>,
 }
 
+/// An inclusive partition key range.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyRange {
+    /// First key.
+    pub start: String,
+    /// Last key.
+    pub end: String,
+}
+
 /// A write the assistant asks the app to perform. The app previews it,
 /// shows its confirm modal, and runs it through the same code path as its
 /// own keys; the user can always decline.
@@ -122,14 +133,45 @@ pub enum AppAction {
         /// One partition key.
         #[serde(default)]
         partition: Option<String>,
+        /// Tags on the run.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        tags: BTreeMap<String, String>,
+        /// Run config YAML.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        config: Option<String>,
     },
-    /// Launch a backfill over partitions.
+    /// Launch an asset backfill. With `ranges`, every partitioned asset
+    /// gets those inclusive key ranges; with `partitions`, the most
+    /// upstream partitioned assets get those keys and Dagster derives the
+    /// rest; with neither, every partition. Unpartitioned assets run once.
     Backfill {
         /// Slash-joined keys.
         assets: Vec<String>,
-        /// Partition keys; empty means all partitions.
+        /// Partition keys.
         #[serde(default)]
         partitions: Vec<String>,
+        /// Inclusive key ranges (one scheme of time windows).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        ranges: Vec<KeyRange>,
+        /// Tags on every run.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        tags: BTreeMap<String, String>,
+        /// Shown on the Backfills page.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// Run config YAML.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        config: Option<String>,
+    },
+    /// Add a key to a dynamic partitions set.
+    AddDynamicPartition {
+        /// An asset partitioned by the set (slash key; locates its code
+        /// location).
+        asset: String,
+        /// The dynamic partitions set.
+        set: String,
+        /// The new key.
+        key: String,
     },
     /// Re-execute a run.
     Reexecute {
@@ -194,6 +236,33 @@ pub enum AppAction {
         #[serde(default)]
         cursor: Option<String>,
     },
+}
+
+impl AppAction {
+    /// Materialize `assets` at `partition`, with no tags or config.
+    #[must_use]
+    pub const fn materialize(assets: Vec<String>, partition: Option<String>) -> Self {
+        Self::Materialize {
+            assets,
+            partition,
+            tags: BTreeMap::new(),
+            config: None,
+        }
+    }
+
+    /// Backfill `partitions` of `assets` (empty: every partition), with no
+    /// ranges, tags, title or config.
+    #[must_use]
+    pub const fn backfill(assets: Vec<String>, partitions: Vec<String>) -> Self {
+        Self::Backfill {
+            assets,
+            partitions,
+            ranges: Vec::new(),
+            tags: BTreeMap::new(),
+            title: None,
+            config: None,
+        }
+    }
 }
 
 /// A question an assistant tool asks the app.

@@ -2,8 +2,8 @@
 
 use bdag_assistant_models::{AppAction, Screen, Target};
 use bdag_client::models::{
-    AssetKey, AssetNode, InstigationStatus, InstigationType, Instigator, LogsPage, RepoAddress,
-    RunEvent, RunStatus, RunSummary,
+    AssetKey, AssetNode, InstigationStatus, InstigationType, Instigator, LogsPage, PartitionState,
+    PartitionStatus, RepoAddress, RunEvent, RunStatus, RunSummary,
 };
 use bdag_config::{Config, default_envs};
 use bmux_keyboard::{KeyCode, KeyStroke, Modifiers};
@@ -271,15 +271,108 @@ fn lineage_tab_shows_neighbors() {
     assert!(text.contains("bronze/eu/orders/orders_raw"), "{text}");
 }
 
+/// A daily partition space for `key` with these states.
+pub fn daily_space(
+    key: &str,
+    states: &[PartitionState],
+) -> bdag_client::models::partition_pick::PartitionSpace {
+    use bdag_client::models::partition_pick::{Dimension, PartitionKind, PartitionSpace};
+    let keys: Vec<String> = (1..=states.len())
+        .map(|d| format!("2026-11-{d:02}"))
+        .collect();
+    PartitionSpace {
+        asset: AssetKey::parse(key),
+        kind: PartitionKind::TimeWindow,
+        description: "Daily, starting 2026-11-01 UTC.".to_owned(),
+        dimensions: vec![Dimension {
+            name: "default".to_owned(),
+            kind: PartitionKind::TimeWindow,
+            dynamic_set: None,
+            keys: keys.clone(),
+        }],
+        partitions: keys
+            .into_iter()
+            .zip(states)
+            .map(|(key, state)| PartitionStatus { key, state: *state })
+            .collect(),
+        policy: None,
+    }
+}
+
+/// Answer the open launch dialog's load.
+fn load_launch(app: &mut App, spaces: Vec<bdag_client::models::partition_pick::PartitionSpace>) {
+    let request = app.launch_requests;
+    let _ = app.partition_spaces_loaded(request, Ok(spaces));
+}
+
 #[test]
-fn partitioned_materialize_needs_a_partition() {
+fn materializing_a_partitioned_asset_opens_the_launch_dialog() {
+    use PartitionState::{Failed as F, Materialized as M, Missing as X};
     let mut app = app_with_data("staging");
     let _ = app.go(Target::Asset {
         key: "silver/eu/orders/orders_daily".to_owned(),
     });
     let _ = app.on_event(&ch('m'));
-    assert!(app.modal.is_none());
-    assert_eq!(app.assets.tab, AssetTab::Partitions);
+    assert!(
+        matches!(app.modal, Some(Modal::Launch(_))),
+        "{:?}",
+        app.modal
+    );
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("loading partitions"), "{frame}");
+    load_launch(
+        &mut app,
+        vec![daily_space(
+            "silver/eu/orders/orders_daily",
+            &[M, F, X, M, X],
+        )],
+    );
+    let frame = screen(&mut app, 160, 44);
+    assert!(
+        frame.contains("Failed 1") && frame.contains("Missing 2"),
+        "{frame}"
+    );
+    // It starts on the latest partition: one run.
+    assert!(frame.contains("→ 1 run of 2026-11-05"), "{frame}");
+    let _ = app.on_event(&key(KeyCode::Enter));
+    match &app.modal {
+        Some(Modal::Confirm(c)) => {
+            assert!(
+                c.lines.iter().any(|l| l == "partition: 2026-11-05"),
+                "{:?}",
+                c.lines
+            );
+        }
+        other => panic!("expected a confirmation, got {other:?}"),
+    }
+    // Declining goes back to the dialog as it was.
+    let _ = app.on_event(&key(KeyCode::Escape));
+    assert!(
+        matches!(app.modal, Some(Modal::Launch(_))),
+        "{:?}",
+        app.modal
+    );
+    // Failed and missing: a backfill, sent as ranges.
+    let _ = app.on_event(&ch('b'));
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("→ backfill · 3 partitions"), "{frame}");
+    let _ = app.on_event(&key(KeyCode::Enter));
+    match &app.modal {
+        Some(Modal::Confirm(c)) => match &c.action {
+            AppAction::Backfill { ranges, .. } => {
+                let spans: Vec<(&str, &str)> = ranges
+                    .iter()
+                    .map(|r| (r.start.as_str(), r.end.as_str()))
+                    .collect();
+                assert_eq!(
+                    spans,
+                    [("2026-11-02", "2026-11-03"), ("2026-11-05", "2026-11-05")]
+                );
+            }
+            other => panic!("expected a backfill, got {other:?}"),
+        },
+        other => panic!("expected a confirmation, got {other:?}"),
+    }
 }
 
 #[test]
@@ -393,10 +486,10 @@ fn assistant_host_requests_preview_and_screen() {
     assert_eq!(screen["env"], "staging");
     let (tx, mut rx) = tokio::sync::oneshot::channel();
     let _ = app.answer_host(bdag_assistant_models::HostRequest {
-        query: bdag_assistant_models::HostQuery::Preview(AppAction::Materialize {
-            assets: vec!["silver/eu/orders/orders_daily".to_owned()],
-            partition: None,
-        }),
+        query: bdag_assistant_models::HostQuery::Preview(AppAction::materialize(
+            vec!["silver/eu/orders/orders_daily".to_owned()],
+            None,
+        )),
         reply: tx,
     });
     let err = rx.try_recv().unwrap().unwrap_err();
@@ -1459,28 +1552,51 @@ fn materializing_a_selection_confirms_one_run() {
 }
 
 #[test]
-fn partitioned_selections_ask_for_the_partition() {
+fn partitioned_selections_choose_partitions_in_the_dialog() {
+    use PartitionState::{Materialized as M, Missing as X};
     let mut app = app_with_big_graph();
-    app.assets
-        .marked
-        .insert(graph_index(&app, "silver/eu/orders"));
-    app.assets
-        .marked
-        .insert(graph_index(&app, "silver/eu/payments"));
+    for key in ["silver/eu/orders", "silver/eu/payments", "dims/calendar"] {
+        app.assets.marked.insert(graph_index(&app, key));
+    }
     let _ = screen(&mut app, 160, 44);
     let _ = app.on_event(&ch('m'));
-    assert!(matches!(app.modal, Some(Modal::Prompt { .. })));
-    let text = screen(&mut app, 160, 44);
-    assert!(text.contains("partition ›"), "{text}");
-    for c in "2026-12-01".chars() {
+    assert!(matches!(app.modal, Some(Modal::Launch(_))));
+    load_launch(
+        &mut app,
+        vec![
+            daily_space("silver/eu/orders", &[M, M, X, X]),
+            daily_space("silver/eu/payments", &[M, X, M, M]),
+        ],
+    );
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("1 asset is unpartitioned"), "{frame}");
+    // Type a range; Enter applies it, Enter again launches.
+    let _ = app.on_event(&ch('/'));
+    for c in "2026-11-02..".chars() {
         let _ = app.on_event(&ch(c));
     }
+    let _ = app.on_event(&key(KeyCode::Enter));
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("3 chosen"), "{frame}");
+    // Missing in either asset counts.
+    assert!(frame.contains("→ backfill · 3 partitions"), "{frame}");
     let _ = app.on_event(&key(KeyCode::Enter));
     let Some(Modal::Confirm(confirm)) = &app.modal else {
         panic!("confirm: {:?}", app.toasts);
     };
     assert!(
-        confirm.lines.iter().any(|l| l == "partition: 2026-12-01"),
+        confirm
+            .lines
+            .iter()
+            .any(|l| l.contains("2026-11-02 … 2026-11-04")),
+        "{:?}",
+        confirm.lines
+    );
+    assert!(
+        confirm
+            .lines
+            .iter()
+            .any(|l| l.contains("1 asset runs once")),
         "{:?}",
         confirm.lines
     );
@@ -2429,7 +2545,8 @@ fn sensor_cursors_and_partition_ranges_are_confirmed_writes() {
     }
     app.modal = None;
 
-    // b on the Partitions tab asks for a range from the cursor.
+    // b on the Partitions tab opens the dialog on the cursor's partition,
+    // typing.
     let _ = app.on_event(&ch('1'));
     let key_ = AssetKey::parse("bronze/eu/orders/orders_raw");
     let _ = app.go(Target::Asset {
@@ -2437,24 +2554,37 @@ fn sensor_cursors_and_partition_ranges_are_confirmed_writes() {
     });
     app.assets.tab = AssetTab::Partitions;
     app.focus = Focus::Detail;
-    let parts: Vec<PartitionStatus> = ["2026-12-01", "2026-12-02", "2026-12-03"]
+    let parts: Vec<PartitionStatus> = ["2026-11-01", "2026-11-02", "2026-11-03"]
         .iter()
         .map(|k| PartitionStatus {
             key: (*k).to_owned(),
             state: PartitionState::Missing,
         })
         .collect();
-    let _ = app.on_message(Msg::AssetPartitions(key_, Ok(parts)));
+    let _ = app.on_message(Msg::AssetPartitions(key_.clone(), Ok(parts)));
     app.assets.partition_cursor = 1;
     let _ = app.on_event(&ch('b'));
-    for c in "2026-12-03".chars() {
+    load_launch(
+        &mut app,
+        vec![daily_space(&key_.to_slash(), &[PartitionState::Missing; 3])],
+    );
+    match &app.modal {
+        Some(Modal::Launch(l)) => {
+            assert_eq!(l.focus, crate::launch::Section::Choice);
+            assert_eq!(l.positions(), [1], "the cursor's partition");
+        }
+        other => panic!("expected the launch dialog, got {other:?}"),
+    }
+    for c in "2026-11-02..2026-11-03".chars() {
         let _ = app.on_event(&ch(c));
     }
     let _ = app.on_event(&key(KeyCode::Enter));
+    let _ = app.on_event(&key(KeyCode::Enter));
     match &app.modal {
         Some(Modal::Confirm(c)) => match &c.action {
-            AppAction::Backfill { partitions, .. } => {
-                assert_eq!(partitions, &["2026-12-02", "2026-12-03"]);
+            AppAction::Backfill { ranges, .. } => {
+                assert_eq!(ranges[0].start, "2026-11-02");
+                assert_eq!(ranges[0].end, "2026-11-03");
             }
             other => panic!("expected a backfill, got {other:?}"),
         },
@@ -2702,7 +2832,6 @@ fn jobs_launch_from_the_palette_with_a_preset_or_a_config_file() {
 
 #[test]
 fn multi_partitions_show_as_a_matrix() {
-    use bdag_client::models::{PartitionState, PartitionStatus};
     let mut app = app_with_data("staging");
     let asset = AssetKey::parse("bronze/eu/orders/orders_raw");
     let _ = app.go(Target::Asset {
@@ -3409,4 +3538,97 @@ async fn live_partition_spaces() {
                 .product::<usize>()
         );
     }
+}
+
+#[test]
+fn two_dimensions_dynamic_keys_and_the_preview() {
+    use bdag_client::models::partition_pick::{Dimension, PartitionKind, PartitionSpace};
+    let mut app = app_with_big_graph();
+    let asset = "silver/eu/orders";
+    let _ = app.go(Target::Asset {
+        key: asset.to_owned(),
+    });
+    let _ = app.on_event(&ch('m'));
+    let dates = ["2026-11-01", "2026-11-02", "2026-11-03"];
+    let regions = ["eu", "us"];
+    let space = PartitionSpace {
+        asset: AssetKey::parse(asset),
+        kind: PartitionKind::Multi,
+        description: "Multi-partitioned".to_owned(),
+        dimensions: vec![
+            Dimension {
+                name: "date".to_owned(),
+                kind: PartitionKind::TimeWindow,
+                dynamic_set: None,
+                keys: dates.iter().map(|d| (*d).to_owned()).collect(),
+            },
+            Dimension {
+                name: "region".to_owned(),
+                kind: PartitionKind::Dynamic,
+                dynamic_set: Some("regions".to_owned()),
+                keys: regions.iter().map(|r| (*r).to_owned()).collect(),
+            },
+        ],
+        partitions: dates
+            .iter()
+            .flat_map(|d| regions.iter().map(move |r| format!("{d}|{r}")))
+            .map(|key| PartitionStatus {
+                key,
+                state: PartitionState::Missing,
+            })
+            .collect(),
+        policy: None,
+    };
+    load_launch(&mut app, vec![space]);
+    let frame = screen(&mut app, 160, 44);
+    assert!(
+        frame.contains("date · 3") && frame.contains("region · 2"),
+        "{frame}"
+    );
+    // The latest date with every region: two partitions, sent as keys.
+    let positions = match &app.modal {
+        Some(Modal::Launch(l)) => l.positions(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(positions, [4, 5]);
+    // Only "us": over to the region list, unchoose "eu".
+    let _ = app.on_event(&key(KeyCode::Right));
+    let _ = app.on_event(&ch(' '));
+    let _ = app.on_event(&key(KeyCode::Enter));
+    match &app.modal {
+        Some(Modal::Confirm(c)) => match &c.action {
+            AppAction::Materialize { partition, .. } => {
+                assert_eq!(partition.as_deref(), Some("2026-11-03|us"));
+            }
+            other => panic!("one partition is a run, got {other:?}"),
+        },
+        other => panic!("{other:?}"),
+    }
+    let _ = app.on_event(&key(KeyCode::Escape));
+    // The preview lists what each asset gets.
+    let _ = app.on_event(&ch('p'));
+    let frame = screen(&mut app, 160, 44);
+    assert!(
+        frame.contains("partitions") && frame.contains(asset),
+        "{frame}"
+    );
+    let _ = app.on_event(&ch('p'));
+    // A new dynamic key goes through its own confirmation, then back.
+    let _ = app.on_event(&key(KeyCode::Right));
+    let _ = app.on_event(&ch('+'));
+    for c in "apac".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    let _ = app.on_event(&key(KeyCode::Enter));
+    match &app.modal {
+        Some(Modal::Confirm(c)) => match &c.action {
+            AppAction::AddDynamicPartition { set, key, .. } => {
+                assert_eq!((set.as_str(), key.as_str()), ("regions", "apac"));
+            }
+            other => panic!("expected adding a key, got {other:?}"),
+        },
+        other => panic!("{other:?}"),
+    }
+    let _ = app.on_event(&key(KeyCode::Escape));
+    assert!(matches!(app.modal, Some(Modal::Launch(_))));
 }
