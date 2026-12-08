@@ -169,6 +169,20 @@ pub enum AppAction {
         /// Name.
         name: String,
     },
+    /// Launch a job: with a run config (YAML), a preset, or its default.
+    LaunchJob {
+        /// The job.
+        job: String,
+        /// Code location (optional when unique).
+        #[serde(default)]
+        location: Option<String>,
+        /// A preset of the job.
+        #[serde(default)]
+        preset: Option<String>,
+        /// A run config, as YAML.
+        #[serde(default)]
+        config: Option<String>,
+    },
     /// Set a sensor's cursor, or clear it.
     SetSensorCursor {
         /// The sensor.

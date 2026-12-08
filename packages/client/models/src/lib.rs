@@ -321,6 +321,30 @@ pub struct AssetLatestInfo {
     pub health: Option<AssetHealth>,
 }
 
+/// A job that can be launched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobInfo {
+    /// The job.
+    pub name: String,
+    /// Description.
+    pub description: Option<String>,
+    /// Where it is defined.
+    pub address: RepoAddress,
+    /// It is an asset job (`define_asset_job`).
+    pub is_asset_job: bool,
+    /// Named run configs.
+    pub presets: Vec<JobPreset>,
+}
+
+/// A named run config of a job.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobPreset {
+    /// Its name.
+    pub name: String,
+    /// The run config.
+    pub run_config_yaml: String,
+}
+
 /// One evaluation of an asset's automation condition.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

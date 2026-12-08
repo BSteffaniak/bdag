@@ -2596,3 +2596,90 @@ fn a_run_compares_with_the_one_before() {
     let _ = app.on_message(Msg::PreviousRun("aaaaaaaa-1111".to_owned(), Ok(None)));
     assert!(app.toasts.iter().any(|t| t.text.contains("No earlier")));
 }
+
+#[test]
+fn jobs_launch_from_the_palette_with_a_preset_or_a_config_file() {
+    use bdag_client::models::{JobInfo, JobPreset};
+    let mut app = app_with_data("staging");
+    let job = JobInfo {
+        name: "nightly_export".to_owned(),
+        description: Some("Exports the warehouse".to_owned()),
+        address: RepoAddress {
+            location: "analytics".to_owned(),
+            repository: "__repository__".to_owned(),
+        },
+        is_asset_job: false,
+        presets: vec![JobPreset {
+            name: "full".to_owned(),
+            run_config_yaml: "ops: {}".to_owned(),
+        }],
+    };
+    let _ = app.on_message(Msg::Jobs(Ok(vec![job])));
+    let launch = |app: &mut App, answer: &str| {
+        let _ = app.on_event(&ch(':'));
+        for c in "launch nightly".chars() {
+            let _ = app.on_event(&ch(c));
+        }
+        let _ = app.on_event(&key(KeyCode::Enter));
+        assert!(
+            matches!(app.modal, Some(Modal::Prompt { .. })),
+            "{:?}",
+            app.modal
+        );
+        for c in answer.chars() {
+            let _ = app.on_event(&ch(c));
+        }
+        let _ = app.on_event(&key(KeyCode::Enter));
+        match app.modal.take() {
+            Some(Modal::Confirm(c)) => c,
+            other => panic!("expected a confirmation, got {other:?}"),
+        }
+    };
+    let confirm = launch(&mut app, "full");
+    assert!(
+        confirm.lines.iter().any(|l| l == "config: preset full"),
+        "{:?}",
+        confirm.lines
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("run.yaml");
+    std::fs::write(
+        &file,
+        "ops:\n  export:\n    config:\n      day: 2026-12-01\n",
+    )
+    .unwrap();
+    let confirm = launch(&mut app, &format!("@{}", file.display()));
+    match &confirm.action {
+        AppAction::LaunchJob {
+            config: Some(c),
+            preset: None,
+            ..
+        } => assert!(c.contains("day: 2026-12-01")),
+        other => panic!("{other:?}"),
+    }
+    assert!(
+        confirm.lines.iter().any(|l| l == "config: 4 lines"),
+        "{:?}",
+        confirm.lines
+    );
+
+    // The location shows its jobs.
+    let _ = app.on_message(Msg::Locations(Ok(vec![
+        bdag_client::models::LocationStatus {
+            name: "analytics".to_owned(),
+            loading: false,
+            error: None,
+            updated: 1.0e9,
+            version_key: "v1".to_owned(),
+            repositories: vec!["__repository__".to_owned()],
+            libraries: Vec::new(),
+        },
+    ])));
+    let _ = app.on_event(&ch('5'));
+    let text = screen(&mut app, 160, 40);
+    assert!(
+        text.contains("▶ nightly_export  Exports the warehouse"),
+        "{text}"
+    );
+}

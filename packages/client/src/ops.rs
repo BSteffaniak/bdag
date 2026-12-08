@@ -600,6 +600,35 @@ mutation StartSensor($selector: SensorSelector!) {
 }
 ";
 
+/// Every job, with its presets.
+pub const JOBS: &str = r"
+query Jobs {
+  repositoriesOrError {
+    __typename
+    ... on RepositoryConnection {
+      nodes {
+        name
+        location {
+          name
+        }
+        jobs {
+          name
+          description
+          isAssetJob
+          presets {
+            name
+            runConfigYaml
+          }
+        }
+      }
+    }
+    ... on PythonError {
+      ...PythonErrorFields
+    }
+  }
+}
+";
+
 /// An asset's recent automation condition evaluations.
 pub const CONDITION_EVALUATIONS: &str = r"
 query ConditionEvaluations($key: AssetKeyInput!, $limit: Int!) {
@@ -733,7 +762,8 @@ mutation ReloadLocation($name: String!) {
 ";
 
 /// Every operation, for validation.
-pub const ALL: [&str; 31] = [
+pub const ALL: [&str; 32] = [
+    JOBS,
     CONDITION_EVALUATIONS,
     INSTANCE,
     SET_SENSOR_CURSOR,

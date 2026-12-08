@@ -68,6 +68,8 @@ pub enum Msg {
     Ticks(String, Result<Vec<Tick>, String>),
     /// Backfills.
     Backfills(Result<Vec<Backfill>, String>),
+    /// Every job.
+    Jobs(Result<Vec<bdag_client::models::JobInfo>, String>),
     /// The instance's daemons, queue and pools.
     Instance(Result<bdag_client::models::InstanceInfo, String>),
     /// A write finished: `Ok(id or message)`.

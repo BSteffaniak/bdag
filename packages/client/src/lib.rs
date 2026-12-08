@@ -1073,6 +1073,95 @@ impl Client {
         expect_type(&data[field], ok)
     }
 
+    /// Every job but the implicit asset jobs, by location then name.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn jobs(&self) -> Result<Vec<models::JobInfo>, ClientError> {
+        let data = self.run(ops::JOBS, json!({})).await?;
+        let repos = union_ok(&data["repositoriesOrError"], "RepositoryConnection")?;
+        let mut jobs = Vec::new();
+        for repo in repos["nodes"].as_array().into_iter().flatten() {
+            let address = RepoAddress {
+                location: repo["location"]["name"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+                repository: repo["name"].as_str().unwrap_or_default().to_owned(),
+            };
+            for job in repo["jobs"].as_array().into_iter().flatten() {
+                let Some(name) = job["name"].as_str().filter(|n| !n.starts_with("__")) else {
+                    continue;
+                };
+                jobs.push(models::JobInfo {
+                    name: name.to_owned(),
+                    description: job["description"]
+                        .as_str()
+                        .filter(|d| !d.is_empty())
+                        .map(str::to_owned),
+                    address: address.clone(),
+                    is_asset_job: job["isAssetJob"].as_bool().unwrap_or_default(),
+                    presets: job["presets"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|p| {
+                            Some(models::JobPreset {
+                                name: p["name"].as_str()?.to_owned(),
+                                run_config_yaml: p["runConfigYaml"]
+                                    .as_str()
+                                    .unwrap_or_default()
+                                    .to_owned(),
+                            })
+                        })
+                        .collect(),
+                });
+            }
+        }
+        jobs.sort_by(|a, b| (&a.address.location, &a.name).cmp(&(&b.address.location, &b.name)));
+        Ok(jobs)
+    }
+
+    /// Launch `job` with a run config (YAML) or a preset, else its default
+    /// config. Returns the run id.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::Refused`] if Dagster rejects the run (an invalid
+    ///   config, among others)
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn launch_job(
+        &self,
+        job: &models::JobInfo,
+        run_config: Option<&str>,
+        preset: Option<&str>,
+        tags: &[(String, String)],
+    ) -> Result<String, ClientError> {
+        let tags: Vec<Value> = tags
+            .iter()
+            .map(|(k, v)| json!({"key": k, "value": v}))
+            .collect();
+        let mut params = json!({
+            "selector": {
+                "jobName": job.name,
+                "repositoryName": job.address.repository,
+                "repositoryLocationName": job.address.location,
+            },
+            "executionMetadata": { "tags": tags },
+        });
+        if let Some(config) = run_config {
+            params["runConfigData"] = json!(config);
+        }
+        if let Some(preset) = preset {
+            params["preset"] = json!(preset);
+        }
+        let data = self
+            .run(ops::LAUNCH_RUN, json!({ "params": params }))
+            .await?;
+        run_id_from(&data["launchRun"])
+    }
+
     /// An asset's latest `limit` automation condition evaluations, newest
     /// first (empty when the instance has none or needs a migration).
     ///

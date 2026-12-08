@@ -51,7 +51,9 @@ impl App {
     /// Reload the code locations.
     pub fn reload_locations(&mut self) -> Update<Msg> {
         self.locations.start();
+        // Jobs change with the code locations.
         self.with_client(tasks::locations)
+            .merge(self.with_client(tasks::jobs))
     }
 
     /// Reload the asset graph.

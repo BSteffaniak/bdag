@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::{ToolEnv, ToolError, ToolSpec, run, schema, tool_error};
 
-pub(super) const SPECS: [ToolSpec; 9] = [
+pub(super) const SPECS: [ToolSpec; 10] = [
     ToolSpec {
         name: "materialize",
         description: "Materialize assets (one partition, or none for unpartitioned assets) \
@@ -55,6 +55,13 @@ pub(super) const SPECS: [ToolSpec; 9] = [
         description: "Start or stop a sensor or schedule after the user confirms in bdag.",
         read_only: false,
         schema: schema::<SetInstigatorInput>,
+    },
+    ToolSpec {
+        name: "launch_job",
+        description: "Launch a job after the user confirms in bdag: with its default config, \
+                      one of its presets, or a run config given as YAML.",
+        read_only: false,
+        schema: schema::<LaunchJobInput>,
     },
     ToolSpec {
         name: "set_sensor_cursor",
@@ -141,6 +148,17 @@ pub(super) async fn call(
                     name: input.name,
                     location: input.location,
                     running: input.running,
+                }))
+            })
+            .await
+        }
+        "launch_job" => {
+            run(arguments, |input: LaunchJobInput| {
+                action(Ok(AppAction::LaunchJob {
+                    job: input.job,
+                    location: input.location,
+                    preset: input.preset,
+                    config: input.config,
                 }))
             })
             .await
@@ -236,6 +254,18 @@ struct SetInstigatorInput {
     location: Option<String>,
     /// Start (true) or stop (false).
     running: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct LaunchJobInput {
+    /// Job name.
+    job: String,
+    /// Its code location (when the name is not unique).
+    location: Option<String>,
+    /// One of the job's presets.
+    preset: Option<String>,
+    /// A run config, as YAML (omit for the default or a preset).
+    config: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

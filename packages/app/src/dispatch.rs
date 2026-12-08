@@ -964,6 +964,9 @@ impl App {
                             Some(PaletteTarget::Open(target)) => self.open_target(target),
                             Some(PaletteTarget::Env(name)) => self.switch_env(&name),
                             Some(PaletteTarget::Find(index)) => self.go_to_asset(index),
+                            Some(PaletteTarget::LaunchJob { job, location }) => {
+                                self.prompt_launch_job(job, location)
+                            }
                             None => Update::redraw(),
                         }
                     }

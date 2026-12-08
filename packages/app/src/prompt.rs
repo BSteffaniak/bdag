@@ -62,6 +62,15 @@ impl App {
         Update::redraw()
     }
 
+    /// Ask how to configure a job's run.
+    pub(crate) fn prompt_launch_job(&mut self, job: String, location: String) -> Update<Msg> {
+        self.modal = Some(Modal::Prompt {
+            field: TextField::new("default config"),
+            purpose: PromptFor::LaunchJob { job, location },
+        });
+        Update::redraw()
+    }
+
     /// Turn the prompt's answer into its write.
     pub(crate) fn submit_prompt(&mut self) -> Update<Msg> {
         let Some(Modal::Prompt { field, purpose }) = self.modal.as_ref() else {
@@ -95,6 +104,20 @@ impl App {
                     }
                 }
             }
+            PromptFor::LaunchJob { job, location } => {
+                match self.launch_config(&job, &location, &answer) {
+                    Ok((preset, config)) => AppAction::LaunchJob {
+                        job,
+                        location: Some(location),
+                        preset,
+                        config,
+                    },
+                    Err(e) => {
+                        self.toast(Tone::Error, e);
+                        return Update::redraw();
+                    }
+                }
+            }
             PromptFor::SensorCursor { name, location } => AppAction::SetSensorCursor {
                 name,
                 location: Some(location),
@@ -103,6 +126,47 @@ impl App {
         };
         self.modal = None;
         self.request_action(action, None)
+    }
+}
+
+impl App {
+    /// A job prompt's answer as `(preset, config)`: empty is the default,
+    /// a preset's name that preset, `@path` the YAML in that file, and
+    /// anything else the run config itself.
+    fn launch_config(
+        &self,
+        job: &str,
+        location: &str,
+        answer: &str,
+    ) -> Result<(Option<String>, Option<String>), String> {
+        if answer.is_empty() {
+            return Ok((None, None));
+        }
+        if let Some(path) = answer.strip_prefix('@') {
+            let path = path.trim();
+            let expanded = path.strip_prefix("~/").map_or_else(
+                || std::path::PathBuf::from(path),
+                |rest| {
+                    std::env::var_os("HOME").map_or_else(
+                        || std::path::PathBuf::from(path),
+                        |h| std::path::Path::new(&h).join(rest),
+                    )
+                },
+            );
+            return std::fs::read_to_string(&expanded)
+                .map(|text| (None, Some(text)))
+                .map_err(|e| format!("{path}: {e}"));
+        }
+        let is_preset = self.jobs.data.iter().flatten().any(|j| {
+            j.name == job
+                && j.address.location == location
+                && j.presets.iter().any(|p| p.name == answer)
+        });
+        Ok(if is_preset {
+            (Some(answer.to_owned()), None)
+        } else {
+            (None, Some(answer.to_owned()))
+        })
     }
 }
 

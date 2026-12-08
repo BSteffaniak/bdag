@@ -614,6 +614,13 @@ pub enum PaletteTarget {
     Env(String),
     /// Go to an asset on screen (graph index).
     Find(usize),
+    /// Launch a job (asks for its config first).
+    LaunchJob {
+        /// The job.
+        job: String,
+        /// Its code location.
+        location: String,
+    },
 }
 
 /// What a one-line prompt's answer is for (each leads to a confirmed write).
@@ -629,6 +636,14 @@ pub enum PromptFor {
     BackfillRange {
         /// The assets.
         assets: Vec<String>,
+    },
+    /// Launch a job: empty for its default config, a preset name, or
+    /// `@file.yaml`.
+    LaunchJob {
+        /// The job.
+        job: String,
+        /// Its code location.
+        location: String,
     },
     /// Set a sensor's cursor (empty clears it).
     SensorCursor {
@@ -844,6 +859,8 @@ pub struct App {
     pub theme: Theme,
     /// The instance: daemons, the run queue, concurrency pools.
     pub instance: Loadable<bdag_client::models::InstanceInfo>,
+    /// Every job that can be launched.
+    pub jobs: Loadable<Vec<bdag_client::models::JobInfo>>,
     /// How the terminal shows frames (colors, glyphs).
     pub output: crate::output::Output,
     /// Where the config came from (watched for changes).
@@ -947,6 +964,7 @@ impl App {
             client_error,
             theme,
             instance: Loadable::default(),
+            jobs: Loadable::default(),
             output: crate::output::Output::default(),
             config_source: launch.config_source,
             watched: BTreeMap::new(),

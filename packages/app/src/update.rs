@@ -214,6 +214,16 @@ impl App {
                 Update::redraw()
             }
             Msg::Locations(result) if unchanged(&mut self.locations, &result) => Update::none(),
+            Msg::Jobs(result) if unchanged(&mut self.jobs, &result) => Update::none(),
+            Msg::Jobs(result) => {
+                // Errors just leave jobs out of the palette.
+                if result.is_ok() {
+                    self.jobs.finish(result);
+                } else {
+                    self.jobs.loading = false;
+                }
+                Update::redraw()
+            }
             Msg::Instance(result) if unchanged(&mut self.instance, &result) => Update::none(),
             Msg::Instance(result) => {
                 // Errors (an older server, no permission) just leave it out.
@@ -1433,6 +1443,19 @@ fn palette_items(app: &App, query: &str) -> Vec<PaletteItem> {
                     ),
                 );
             }
+        }
+        for job in app.jobs.data.iter().flatten() {
+            push(
+                fuzzy_score(q, &format!("launch {}", job.name)),
+                PaletteItem::open(
+                    PaletteTarget::LaunchJob {
+                        job: job.name.clone(),
+                        location: job.address.location.clone(),
+                    },
+                    format!("Launch job {}", job.name),
+                    format!("job · {}", job.address.location),
+                ),
+            );
         }
         for i in app.automation.list.data.iter().flatten() {
             push(

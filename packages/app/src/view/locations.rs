@@ -127,16 +127,48 @@ pub(super) fn detail(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             theme.muted().bg(bg),
         );
     }
+    // Jobs defined here (launch one from the command palette).
+    let jobs: Vec<&bdag_client::models::JobInfo> = app
+        .jobs
+        .data
+        .iter()
+        .flatten()
+        .filter(|j| j.address.location == l.name)
+        .collect();
+    if !jobs.is_empty() {
+        y += 1;
+        put(
+            cx,
+            &mut y,
+            format!("jobs ({})", jobs.len()),
+            theme.muted().bg(bg),
+        );
+        for job in jobs {
+            let about = job
+                .description
+                .as_deref()
+                .and_then(|d| d.lines().next())
+                .map_or_default(|d| format!("  {d}"));
+            put(
+                cx,
+                &mut y,
+                format!("  ▶ {}{about}", job.name),
+                theme.text().bg(bg),
+            );
+        }
+    }
     if let Some(error) = &l.error {
         y += 1;
         for line in ui::wrap(&error.full_message(), usize::from(w)) {
             put(cx, &mut y, line, theme.tone_text(Tone::Error).bg(bg));
         }
-        put(
-            cx,
-            &mut y,
-            "enter shows the stack trace".to_owned(),
-            theme.muted().bg(bg),
-        );
+        if let Some(key) = app.keymap.key(crate::keymap::Action::Open) {
+            put(
+                cx,
+                &mut y,
+                format!("{key} shows the stack trace"),
+                theme.muted().bg(bg),
+            );
+        }
     }
 }

@@ -322,6 +322,7 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
                         PaletteTarget::Command(_) => "› ",
                         PaletteTarget::Env(_) => "⇄ ",
                         PaletteTarget::Open(_) | PaletteTarget::Find(_) => "◇ ",
+                        PaletteTarget::LaunchJob { .. } => "▶ ",
                     };
                     ui::put(
                         cx,
@@ -541,6 +542,25 @@ fn prompt(app: &App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
             "A range `first..last` (inclusive), or keys separated by commas.".to_owned(),
             "partitions",
         ),
+        PromptFor::LaunchJob { job, location } => {
+            let presets: Vec<String> = app
+                .jobs
+                .data
+                .iter()
+                .flatten()
+                .filter(|j| &j.name == job && &j.address.location == location)
+                .flat_map(|j| j.presets.iter().map(|p| p.name.clone()))
+                .collect();
+            let note = if presets.is_empty() {
+                "Empty for the default config, or @path/to/config.yaml.".to_owned()
+            } else {
+                format!(
+                    "Empty for the default, @config.yaml, or a preset: {}",
+                    presets.join(", ")
+                )
+            };
+            (format!(" Launch {job} "), note, "config")
+        }
         PromptFor::SensorCursor { name, .. } => (
             format!(" Cursor of {name} "),
             "The sensor resumes from this cursor; leave it empty to clear it.".to_owned(),

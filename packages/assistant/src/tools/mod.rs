@@ -482,11 +482,12 @@ mod tests {
             "bdag.cancel_backfill",
             "bdag.set_instigator",
             "bdag.set_sensor_cursor",
+            "bdag.launch_job",
             "bdag.reload_location",
         ] {
             assert_eq!(class(write), Some(ToolPolicy::Mutating), "{write}");
         }
-        assert_eq!(descriptors.len(), 30);
+        assert_eq!(descriptors.len(), 31);
     }
 
     /// Strict providers (`OpenAI`'s structured outputs) reject a turn whose

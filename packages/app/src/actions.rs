@@ -52,6 +52,34 @@ pub fn find_instigator<'a>(
     }
 }
 
+/// The job named `name` (in `location`, when given).
+///
+/// # Errors
+///
+/// A message when no job, or more than one, matches.
+pub fn find_job<'a>(
+    all: &'a [bdag_client::models::JobInfo],
+    name: &str,
+    location: Option<&str>,
+) -> Result<&'a bdag_client::models::JobInfo, String> {
+    let matches: Vec<_> = all
+        .iter()
+        .filter(|j| j.name == name && location.is_none_or(|l| j.address.location == l))
+        .collect();
+    match matches.as_slice() {
+        [one] => Ok(one),
+        [] => Err(format!("no job named `{name}` is loaded")),
+        many => Err(format!(
+            "`{name}` exists in {} locations; say which ({})",
+            many.len(),
+            many.iter()
+                .map(|j| j.address.location.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+}
+
 /// Validate and describe a write.
 ///
 /// # Errors
@@ -222,6 +250,39 @@ pub fn preview(app: &App, action: &AppAction) -> Result<Preview, String> {
                 ],
             })
         }
+        AppAction::LaunchJob {
+            job,
+            location,
+            preset,
+            config,
+        } => {
+            let all = app.jobs.data.as_deref().ok_or("jobs are still loading")?;
+            let found = find_job(all, job, location.as_deref())?;
+            if let Some(p) = preset
+                && !found.presets.iter().any(|x| &x.name == p)
+            {
+                return Err(format!("`{job}` has no preset `{p}`"));
+            }
+            let mut lines = vec![
+                env_line,
+                format!("job: {job}  ({})", found.address.location),
+            ];
+            match (preset, config) {
+                (Some(p), _) => lines.push(format!("config: preset {p}")),
+                (None, Some(c)) => {
+                    lines.push(format!(
+                        "config: {}",
+                        bdag_client::models::format::plural(c.lines().count(), "line", "lines")
+                    ));
+                    lines.extend(c.lines().take(8).map(|l| format!("  {l}")));
+                }
+                (None, None) => lines.push("config: the job's default".to_owned()),
+            }
+            Ok(Preview {
+                title: "Launch job".to_owned(),
+                lines,
+            })
+        }
         AppAction::SetSensorCursor {
             name,
             location,
@@ -335,11 +396,14 @@ impl App {
             return Update::none();
         };
         self.toast(Tone::Info, format!("{}…", confirm.title));
-        let instigators = self.automation.list.data.clone().unwrap_or_default();
+        let known = crate::tasks::Known {
+            instigators: self.automation.list.data.clone().unwrap_or_default(),
+            jobs: self.jobs.data.clone().unwrap_or_default(),
+        };
         Update::redraw().with_command(crate::tasks::execute(
             &client,
             self.graph().cloned(),
-            instigators,
+            known,
             confirm.action,
             confirm.reply,
         ))

@@ -412,6 +412,16 @@ pub fn backfills(client: &Client) -> Command<Msg> {
     })
 }
 
+/// Every job.
+pub fn jobs(client: &Client) -> Command<Msg> {
+    let client = client.clone();
+    Command::replace(CommandKey::new("jobs"), async move {
+        on_tokio(async move { Some(Msg::Jobs(tracked(client.jobs().await))) })
+            .await
+            .flatten()
+    })
+}
+
 /// The instance: daemons, the run queue, concurrency pools.
 pub fn instance(client: &Client) -> Command<Msg> {
     let client = client.clone();
@@ -435,7 +445,7 @@ fn tags(source: &str) -> Vec<(String, String)> {
 pub fn execute(
     client: &Client,
     graph: Option<Arc<AssetGraph>>,
-    instigators: Vec<bdag_client::models::Instigator>,
+    known: Known,
     action: AppAction,
     reply: Option<Reply>,
 ) -> Command<Msg> {
@@ -443,7 +453,7 @@ pub fn execute(
     let source = if reply.is_some() { "assistant" } else { "tui" };
     Command::concurrent(async move {
         on_tokio(async move {
-            let result = run_action(&client, graph.as_deref(), &instigators, &action, source).await;
+            let result = run_action(&client, graph.as_deref(), &known, &action, source).await;
             Some(Msg::ActionDone {
                 action,
                 result,
@@ -455,13 +465,24 @@ pub fn execute(
     })
 }
 
+/// What a write may need to look up: sensors and schedules, jobs.
+#[derive(Debug, Clone, Default)]
+pub struct Known {
+    /// Sensors and schedules.
+    pub instigators: Vec<bdag_client::models::Instigator>,
+    /// Jobs.
+    pub jobs: Vec<bdag_client::models::JobInfo>,
+}
+
+#[allow(clippy::too_many_lines)] // one arm per write
 async fn run_action(
     client: &Client,
     graph: Option<&AssetGraph>,
-    instigators: &[bdag_client::models::Instigator],
+    known: &Known,
     action: &AppAction,
     source: &str,
 ) -> Result<String, String> {
+    let instigators = known.instigators.as_slice();
     let tags = tags(source);
     match action {
         AppAction::Materialize { assets, partition } => {
@@ -532,6 +553,19 @@ async fn run_action(
                 .set_instigator(instigator, *running)
                 .await
                 .map(|()| format!("{} {name}", if *running { "started" } else { "stopped" }))
+                .map_err(failed)
+        }
+        AppAction::LaunchJob {
+            job,
+            location,
+            preset,
+            config,
+        } => {
+            let job = crate::actions::find_job(&known.jobs, job, location.as_deref())?;
+            client
+                .launch_job(job, config.as_deref(), preset.as_deref(), &tags)
+                .await
+                .map(|run| format!("run {run}"))
                 .map_err(failed)
         }
         AppAction::SetSensorCursor {
