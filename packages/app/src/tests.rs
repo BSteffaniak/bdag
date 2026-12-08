@@ -3687,3 +3687,63 @@ fn assistant_launches_open_the_dialog_prefilled_and_report_back() {
     let answer = rx.try_recv().expect("declined");
     assert!(answer.unwrap_err().contains("declined"));
 }
+
+#[test]
+fn edges_meet_their_arrowheads_at_any_camera_offset() {
+    // The arrowhead: three dots tall on the left, its tip on dot row 1.
+    const ARROW: char = '⠗';
+    // Dots of each row of a braille cell, both columns.
+    const ROWS: [u32; 4] = [0x01 | 0x08, 0x02 | 0x10, 0x04 | 0x20, 0x40 | 0x80];
+    let mut app = app_with_big_graph();
+    let _ = app.go(Target::Asset {
+        key: "gold/revenue".to_owned(),
+    });
+    let _ = app.on_event(&ch('V'));
+    let _ = screen(&mut app, 160, 44);
+    // Close enough for pills and arrowheads.
+    let node_h = app
+        .assets
+        .graph
+        .layout
+        .as_ref()
+        .unwrap()
+        .options
+        .node_height;
+    let zoom = 1.0 / node_h;
+    let (mut arrows, mut straight) = (0, 0);
+    for step in 0..8 {
+        app.assets.graph.target.zoom = zoom;
+        app.assets.graph.target.y += 0.37 / zoom;
+        app.assets.graph.settle();
+        let frame = screen(&mut app, 160, 44);
+        assert!(!frame.contains('▸'), "arrowheads are dots now\n{frame}");
+        for line in frame.lines() {
+            let chars: Vec<char> = line.chars().collect();
+            for (i, c) in chars.iter().enumerate() {
+                if *c != ARROW || i < 2 {
+                    continue;
+                }
+                arrows += 1;
+                // A straight run into the arrow (two cells on one dot row;
+                // converging curves still bend there) lies on the tip's row.
+                let row_of = |c: char| {
+                    let bits = (c as u32).wrapping_sub(0x2800);
+                    ROWS.iter()
+                        .position(|r| bits != 0 && bits <= 0xff && bits & !r == 0)
+                };
+                let (near, far) = (row_of(chars[i - 1]), row_of(chars[i - 2]));
+                if let Some(row) = near.filter(|_| near == far) {
+                    straight += 1;
+                    assert_eq!(
+                        row, 1,
+                        "step {step}: a straight edge on dot row {row} meets ▸ on row 1\n{frame}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(
+        arrows > 10 && straight > 5,
+        "{arrows} arrowheads, {straight} straight runs checked"
+    );
+}

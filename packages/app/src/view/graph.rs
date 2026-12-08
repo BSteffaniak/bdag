@@ -93,6 +93,20 @@ impl Braille {
         }
     }
 
+    /// An arrowhead filling cell `(cx, cy)`: three dots tall on the left,
+    /// its tip on dot row 1 on the right, so it points along an edge that
+    /// arrives on dot row 1 (see `edge_end_y`). Drawn with dots rather than
+    /// a `▸` glyph, it shares the edge's grid and lines up with it exactly.
+    fn arrow(&mut self, cx: i64, cy: i64, rgb: Rgb) {
+        if cx < 0 || cy < 0 || cx >= self.w || cy >= self.h {
+            return;
+        }
+        #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)] // bounds-checked above
+        let i = (cy * self.w + cx) as usize;
+        self.bits[i] = DOTS[0][0] | DOTS[0][1] | DOTS[0][2] | DOTS[1][1];
+        self.ink[i] = (u8::MAX, rgb);
+    }
+
     /// A straight line in sub-cell coordinates, clipped to the canvas first
     /// so a line mostly off screen costs only its visible part.
     #[allow(clippy::many_single_char_names)] // a, b, w, h: line-clipping geometry
@@ -460,20 +474,21 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     cx.with_child(0, 0, LocalRect::terminal(canvas), |cx| {
         draw_regions(&scene, cx, canvas);
         let mut braille = Braille::new(canvas.width, canvas.height);
-        draw_edges(&scene, &mut braille, canvas);
         let zoom = view.camera.zoom;
         let o = layout.options;
         let node_h = o.node_height * zoom;
+        draw_edges(&scene, &mut braille, canvas, node_h >= PILL_HEIGHT);
         let visible = view.visible_nodes();
         // Dots go on the braille layer under labels; pills and cards on top.
         if node_h < PILL_HEIGHT {
             for i in &visible {
                 draw_dot(&scene, &mut braille, canvas, *i);
             }
+        } else {
+            draw_arrowheads(&scene, &mut braille, canvas);
         }
         braille.blit(cx, (canvas.x, canvas.y));
         if node_h >= PILL_HEIGHT {
-            draw_arrowheads(&scene, cx, canvas);
             // Paint the selection last so it sits on top.
             let mut order = visible.clone();
             order.sort_by_key(|i| std::cmp::Reverse(scene.role(*i)));
@@ -568,7 +583,31 @@ fn edge_ink(scene: &Scene<'_>, from: usize, to: usize) -> (u8, Rgb) {
     (1, scene.fade(base, faded))
 }
 
-fn draw_edges(scene: &Scene<'_>, braille: &mut Braille, canvas: Rect) {
+/// The text row a node's arrowhead and one-row pill sit on: the row
+/// holding its vertical middle.
+fn mid_row(scene: &Scene<'_>, node: usize) -> i64 {
+    let o = scene.layout.options;
+    let n = &scene.layout.nodes[node];
+    let (_, sy) = scene.view.to_screen(n.x, n.y + o.node_height / 2.0);
+    #[allow(clippy::cast_possible_truncation)] // screen coordinates are small
+    let row = sy.floor() as i64;
+    row
+}
+
+/// Where an edge meets its nodes, in braille dots: dot row 1 of the node's
+/// middle text row, the dot row nearest the middle of the `▸` drawn there.
+/// Without this an edge ends wherever the exact middle falls within the
+/// row (any of its four dot rows), so lines and arrowheads drift apart as
+/// the camera moves.
+fn edge_end_y(scene: &Scene<'_>, node: usize, canvas: Rect) -> f64 {
+    #[allow(clippy::cast_precision_loss)] // screen coordinates are small
+    let row = (mid_row(scene, node) - i64::from(canvas.y)) as f64;
+    row.mul_add(4.0, 1.5)
+}
+
+/// `snap`: end edges on their nodes' arrowhead rows (when arrowheads are
+/// drawn).
+fn draw_edges(scene: &Scene<'_>, braille: &mut Braille, canvas: Rect, snap: bool) {
     let view = scene.view;
     let (ox, oy) = (f64::from(canvas.x), f64::from(canvas.y));
     let (w, h) = (f64::from(canvas.width), f64::from(canvas.height));
@@ -586,7 +625,7 @@ fn draw_edges(scene: &Scene<'_>, braille: &mut Braille, canvas: Rect) {
         if edge.points.len() < 2 {
             continue;
         }
-        let pts: Vec<(f64, f64)> = edge
+        let mut pts: Vec<(f64, f64)> = edge
             .points
             .iter()
             .map(|(x, y)| {
@@ -594,6 +633,11 @@ fn draw_edges(scene: &Scene<'_>, braille: &mut Braille, canvas: Rect) {
                 ((sx - ox) * 2.0, (sy - oy) * 4.0)
             })
             .collect();
+        if snap {
+            let last = pts.len() - 1;
+            pts[0].1 = edge_end_y(scene, edge.from, canvas);
+            pts[last].1 = edge_end_y(scene, edge.to, canvas);
+        }
         // Cull edges entirely outside the canvas.
         let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
         for (x, y) in &pts {
@@ -775,22 +819,17 @@ fn draw_dot(scene: &Scene<'_>, braille: &mut Braille, canvas: Rect, i: usize) {
     }
 }
 
-fn draw_arrowheads(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, canvas: Rect) {
+fn draw_arrowheads(scene: &Scene<'_>, braille: &mut Braille, canvas: Rect) {
     let o = scene.layout.options;
     for edge in &scene.layout.edges {
         let n = &scene.layout.nodes[edge.to];
-        let (sx, sy) = scene.view.to_screen(n.x, n.y + o.node_height / 2.0);
-        let (x, y) = (cell(sx) - 1, cell(sy - 0.5));
-        if x < i64::from(canvas.x)
-            || y < i64::from(canvas.y)
-            || x >= i64::from(canvas.right())
-            || y >= i64::from(canvas.bottom())
-        {
-            continue;
-        }
+        let (sx, _) = scene.view.to_screen(n.x, n.y + o.node_height / 2.0);
         let (_, rgb) = edge_ink(scene, edge.from, edge.to);
-        #[allow(clippy::cast_possible_truncation)] // inside the canvas
-        cx.set_cell(x as i32, y, "▸", Style::new().fg(color(rgb)));
+        braille.arrow(
+            cell(sx) - 1 - i64::from(canvas.x),
+            mid_row(scene, edge.to) - i64::from(canvas.y),
+            rgb,
+        );
     }
 }
 
