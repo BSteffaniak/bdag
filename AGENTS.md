@@ -44,10 +44,14 @@ building.
 | `bdag_cli` | clap, dispatch, scriptable output | contain logic the TUI also needs |
 | `bdag` | `main()` only | anything else |
 
-- Every user-facing key has an entry in `bdag_app::commands` (id, label,
-  scope, key, availability); the palette, help, and clickable hints come from
-  it. Anything clickable records its rectangle in `Regions` while drawing
-  (`view::list_region`, `view::pane_region`, `pointer::action`).
+- NEVER hardcode a key binding or a key hint. Every key is an `Action` in
+  `bdag_app::keymap` (scope, name, hint, description, defaults), dispatched
+  by `dispatch::run_action`; hints use `chrome::action_hints` and any other
+  key text uses `app.keymap.key(action)`, so `[keys]` in `config.toml`
+  rebinds everything. Palette availability lives in `commands.rs`.
+- Anything clickable records its rectangle in `Regions` while drawing
+  (`view::list_region`, `view::pane_region`, `pointer::action`); key hints
+  and buttons record the action they run.
 - Panels are panes (`bdag_app::panes`): a screen's panes come from
   `screen_panes`, are laid out by BMUX `panel_group`/`panel_window`, and are
   painted by `view::panes`; a view paints only inside the rectangle it gets.

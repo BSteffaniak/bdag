@@ -52,6 +52,7 @@ switchy_http = { version = "0.5.0", default-features = false, git = "https://git
 # Upstream bcode (git master; Cargo.lock pins revisions)
 bcode_bundled_plugins         = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
 bcode_config_layers           = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_keymap                  = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
 bcode_openai_responses        = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
 bcode_session_bridge          = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
 bcode_session_bridge_embedded = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }

@@ -557,6 +557,11 @@ fn config_command(ctx: &Ctx, command: &ConfigCommand) -> Result<()> {
             }
             println!("{}", serde_json::to_string_pretty(&ctx.loaded.config)?);
         }
+        ConfigCommand::Keys => {
+            let keymap = bdag_app::keymap::Keymap::new(&ctx.loaded.config.keys)
+                .map_err(|e| anyhow::anyhow!("key bindings: {e}"))?;
+            print!("{}", keymap.reference());
+        }
     }
     Ok(())
 }

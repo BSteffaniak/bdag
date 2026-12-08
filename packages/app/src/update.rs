@@ -1,72 +1,22 @@
 //! Input handling and message application.
 
 use bdag_assistant_models::{AppAction, Screen, Target};
-use bdag_client::models::{InstigationStatus, PartitionState, RunStatus};
+use bdag_client::models::{PartitionState, RunStatus};
 use bdag_graph::{AssetGraph, fuzzy_score};
 use bdag_theme::{Theme, Tone};
-use bmux_keyboard::{KeyCode, KeyStroke};
 use bmux_tui::event::Event;
 use bmux_tui_runtime::Update;
 
-use crate::commands::Command;
-use crate::field::FieldOutcome;
+use crate::keymap::Action;
 use crate::msg::Msg;
-use crate::state::{
-    App, AssetTab, Focus, Modal, PaletteItem, PaletteTarget, RunPane, Scope, Stream, TABS,
-};
+use crate::state::{App, AssetTab, Focus, Modal, PaletteItem, PaletteTarget, RunPane};
 use crate::view;
 
 /// Ticks per second (the ticker runs every 125 ms).
 pub const TICKS_PER_SEC: u64 = 8;
 
-fn ctrl(key: KeyStroke, c: char) -> bool {
-    key.modifiers.ctrl && key.key == KeyCode::Char(c)
-}
-
-/// The stroke with Shift+letter as the uppercase character (Ctrl and Alt
-/// chords stay canonical).
-const fn typed(key: KeyStroke) -> KeyStroke {
-    match key.key {
-        KeyCode::Char(c)
-            if key.modifiers.shift
-                && !key.modifiers.ctrl
-                && !key.modifiers.alt
-                && c.is_ascii_lowercase() =>
-        {
-            KeyStroke {
-                key: KeyCode::Char(c.to_ascii_uppercase()),
-                ..key
-            }
-        }
-        _ => key,
-    }
-}
-
-fn plain(key: KeyStroke, c: char) -> bool {
-    !key.modifiers.ctrl && !key.modifiers.alt && key.key == KeyCode::Char(c)
-}
-
-/// Movement keys → row delta (`None` for non-movement keys).
-fn movement(key: KeyStroke, page: usize) -> Option<isize> {
-    let page = isize::try_from(page.max(1)).unwrap_or(10);
-    match key.key {
-        KeyCode::Down => Some(1),
-        KeyCode::Up => Some(-1),
-        KeyCode::Char('j') if !key.modifiers.ctrl && !key.modifiers.alt => Some(1),
-        KeyCode::Char('k') if !key.modifiers.ctrl && !key.modifiers.alt => Some(-1),
-        KeyCode::PageDown => Some(page),
-        KeyCode::PageUp => Some(-page),
-        KeyCode::Char('d') if key.modifiers.ctrl => Some(page / 2),
-        KeyCode::Char('u') if key.modifiers.ctrl => Some(-page / 2),
-        KeyCode::Char('g') if !key.modifiers.ctrl && !key.modifiers.alt => Some(isize::MIN / 2),
-        KeyCode::Home => Some(isize::MIN / 2),
-        KeyCode::End | KeyCode::Char('G') => Some(isize::MAX / 2),
-        _ => None,
-    }
-}
-
 /// Move a plain cursor within `len`.
-fn step_cursor(cursor: &mut usize, delta: isize, len: usize) {
+pub fn step_cursor(cursor: &mut usize, delta: isize, len: usize) {
     if len == 0 {
         *cursor = 0;
         return;
@@ -381,7 +331,7 @@ impl App {
         }
     }
 
-    fn active_field(&mut self) -> Option<&mut crate::field::TextField> {
+    pub(crate) fn active_field(&mut self) -> Option<&mut crate::field::TextField> {
         match &mut self.modal {
             Some(Modal::Palette { query, .. }) => return Some(query),
             Some(Modal::Confirm(confirm)) => return confirm.typed.as_mut(),
@@ -407,7 +357,7 @@ impl App {
     }
 
     /// React to a filter or search edit.
-    fn after_field_change(&mut self) -> Update<Msg> {
+    pub(crate) fn after_field_change(&mut self) -> Update<Msg> {
         if matches!(self.modal, Some(Modal::Palette { .. })) {
             self.refresh_palette();
             return Update::redraw();
@@ -430,128 +380,7 @@ impl App {
         }
     }
 
-    /// Handle a key as if typed (commands, clicks on key hints).
-    pub fn dispatch_key(&mut self, stroke: KeyStroke) -> Update<Msg> {
-        self.on_key(stroke).unwrap_or_else(Update::exit)
-    }
-
-    #[allow(clippy::too_many_lines)] // the global dispatch table reads best in one place
-    fn on_key(&mut self, stroke: KeyStroke) -> Option<Update<Msg>> {
-        // bmux reports Shift+letter as the lowercase letter with Shift; the
-        // bindings and text fields here want the character typed. The
-        // assistant gets the canonical stroke, which Bcode expects.
-        let key = typed(stroke);
-        if ctrl(key, 'c') {
-            return None;
-        }
-        if self.modal.is_some() {
-            return Some(self.on_modal_key(key));
-        }
-        if ctrl(key, 'k') {
-            return Some(self.toggle_assistant());
-        }
-        if self.focus == Focus::Assistant
-            && self.assistant.open
-            && let Some(update) = self.on_assistant_key(stroke)
-        {
-            return Some(update);
-        }
-        if let Some(update) = self.on_editing_key(key) {
-            return Some(update);
-        }
-        // `ctrl+w` chords: window commands on the focused pane.
-        if self.panes.chord {
-            return Some(self.window_chord(key));
-        }
-        if ctrl(key, 'w') {
-            self.panes.chord = true;
-            return Some(Update::redraw());
-        }
-
-        // Global keys.
-        match key.key {
-            KeyCode::Char('q') if !key.modifiers.ctrl => return None,
-            KeyCode::Char(c @ '1'..='5') if !key.modifiers.ctrl && !key.modifiers.alt => {
-                let index = (c as usize) - ('1' as usize);
-                let screen = TABS[index];
-                return Some(self.switch_tab(screen));
-            }
-            KeyCode::Char(':') => return Some(self.open_palette()),
-            KeyCode::Char('p') if key.modifiers.ctrl => return Some(self.open_palette()),
-            KeyCode::Char('?') => {
-                self.modal = Some(Modal::Help { scroll: 0 });
-                return Some(Update::redraw());
-            }
-            KeyCode::Char('E') => {
-                let current = self
-                    .config
-                    .env
-                    .keys()
-                    .position(|k| *k == self.env_name)
-                    .unwrap_or(0);
-                let rows = bmux_tui_components::uniform_list::UniformListState {
-                    selected: current,
-                    ..Default::default()
-                };
-                self.modal = Some(Modal::Env { rows });
-                return Some(Update::redraw());
-            }
-            KeyCode::Char('T') => return Some(self.open_appearance()),
-            KeyCode::Char('r') if !key.modifiers.ctrl => {
-                self.toast(Tone::Info, "Refreshing…");
-                return Some(self.reload_current());
-            }
-            KeyCode::Char('R') if self.tab == Screen::Assets => {
-                self.toast(Tone::Info, "Reloading the asset graph…");
-                return Some(self.reload_graph().merge(self.reload_locations()));
-            }
-            KeyCode::Char('o') if key.modifiers.ctrl => return Some(self.go_back()),
-            KeyCode::Char('[') => return Some(self.go_back()),
-            KeyCode::Char(']') => return Some(self.go_forward()),
-            KeyCode::Char('o') if !key.modifiers.alt => return Some(self.open_in_browser()),
-            KeyCode::Char('y') => return Some(self.yank()),
-            KeyCode::Tab => return Some(self.cycle_focus(!key.modifiers.shift)),
-            _ => {}
-        }
-
-        Some(match self.tab {
-            Screen::Assets => self.on_assets_key(key),
-            Screen::Runs => self.on_runs_key(key),
-            Screen::Automation => self.on_automation_key(key),
-            Screen::Backfills => self.on_backfills_key(key),
-            Screen::Locations => self.on_locations_key(key),
-        })
-    }
-
-    /// Keys while a filter or search field is focused.
-    fn on_editing_key(&mut self, key: KeyStroke) -> Option<Update<Msg>> {
-        if !self.editing() || self.focus == Focus::Assistant {
-            return None;
-        }
-        match key.key {
-            KeyCode::Escape => {
-                if let Some(field) = self.active_field() {
-                    field.clear();
-                }
-                let update = self.after_field_change();
-                self.stop_editing();
-                Some(update.merge(Update::redraw()))
-            }
-            KeyCode::Enter | KeyCode::Down => {
-                self.stop_editing();
-                Some(Update::redraw())
-            }
-            _ => {
-                let field = self.active_field()?;
-                match field.handle_key(key) {
-                    FieldOutcome::Changed => Some(self.after_field_change()),
-                    FieldOutcome::Ignored => Some(Update::none()),
-                }
-            }
-        }
-    }
-
-    const fn stop_editing(&mut self) {
+    pub(crate) const fn stop_editing(&mut self) {
         self.assets.filter_editing = false;
         self.runs.filter_editing = false;
         self.automation.filter_editing = false;
@@ -586,7 +415,7 @@ impl App {
         }
     }
 
-    fn cycle_focus(&mut self, forward: bool) -> Update<Msg> {
+    pub(crate) fn cycle_focus(&mut self, forward: bool) -> Update<Msg> {
         let mut order = Vec::new();
         if self.tab == Screen::Assets && self.layout_has_sidebar() {
             order.push(Focus::Sidebar);
@@ -690,111 +519,7 @@ impl App {
 
     // -- Assets -----------------------------------------------------------
 
-    fn on_assets_key(&mut self, key: KeyStroke) -> Update<Msg> {
-        if plain(key, 'V') {
-            return self.toggle_graph();
-        }
-        // The multi-selection, from the list or the graph.
-        if self.focus != Focus::Detail && self.focus != Focus::Sidebar {
-            match key.key {
-                KeyCode::Char(' ') => return self.toggle_mark_cursor(),
-                KeyCode::Char('S') => return self.mark_range_cursor(),
-                KeyCode::Char('{') => return self.mark_lineage(true),
-                KeyCode::Char('}') => return self.mark_lineage(false),
-                KeyCode::Char('O') if !self.assets.marked.is_empty() => {
-                    return self.show_only_marked();
-                }
-                KeyCode::Escape
-                    if !self.assets.marked.is_empty() && !self.assets.graph.detail_open =>
-                {
-                    return self.clear_marks();
-                }
-                _ => {}
-            }
-        }
-        if let Some(update) = self.on_graph_key(key) {
-            return update;
-        }
-        if let Some(delta) = movement(key, self.viewport_rows) {
-            return self.move_focused(delta);
-        }
-        if plain(key, '/') {
-            self.assets.filter_editing = true;
-            self.focus = Focus::List;
-            return Update::redraw();
-        }
-        match self.focus {
-            Focus::Sidebar => match key.key {
-                KeyCode::Enter | KeyCode::Char(' ' | 'l') | KeyCode::Right => {
-                    let entries = view::assets::sidebar_entries(self);
-                    if let Some(entry) = entries.get(self.assets.sidebar.selected) {
-                        self.assets.scope = entry.scope.clone();
-                        self.assets.rows.selected = 0;
-                        if key.key == KeyCode::Enter || key.key == KeyCode::Right {
-                            self.focus = Focus::List;
-                        }
-                        return self.recompute_assets();
-                    }
-                    Update::none()
-                }
-                KeyCode::Escape => {
-                    self.assets.scope = Scope::All;
-                    self.recompute_assets()
-                }
-                _ => Update::none(),
-            },
-            Focus::List | Focus::Assistant => match key.key {
-                KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => {
-                    self.focus = Focus::Detail;
-                    Update::redraw()
-                }
-                KeyCode::Left | KeyCode::Char('h') if self.layout_has_sidebar() => {
-                    self.focus = Focus::Sidebar;
-                    Update::redraw()
-                }
-                KeyCode::Escape => {
-                    if !self.assets.filter.is_empty() || self.assets.scope != Scope::All {
-                        self.assets.filter.clear();
-                        self.assets.scope = Scope::All;
-                        return self.recompute_assets();
-                    }
-                    Update::none()
-                }
-                _ => self.asset_action_key(key),
-            },
-            Focus::Detail => match key.key {
-                KeyCode::Escape => {
-                    self.focus = Focus::List;
-                    Update::redraw()
-                }
-                KeyCode::Left | KeyCode::Char('h') if self.assets.tab != AssetTab::Partitions => {
-                    if self.assets.tab == AssetTab::Lineage && key.key == KeyCode::Char('h') {
-                        return self.lineage_collapse();
-                    }
-                    self.cycle_asset_tab(false)
-                }
-                KeyCode::Right | KeyCode::Char('l') if self.assets.tab != AssetTab::Partitions => {
-                    if self.assets.tab == AssetTab::Lineage && key.key == KeyCode::Char('l') {
-                        return self.lineage_expand();
-                    }
-                    self.cycle_asset_tab(true)
-                }
-                KeyCode::Char('<') => self.cycle_asset_tab(false),
-                KeyCode::Char('>') => self.cycle_asset_tab(true),
-                KeyCode::Left | KeyCode::Char('h') if self.assets.tab == AssetTab::Partitions => {
-                    self.move_partition(-1)
-                }
-                KeyCode::Right | KeyCode::Char('l') if self.assets.tab == AssetTab::Partitions => {
-                    self.move_partition(1)
-                }
-                KeyCode::Enter => self.asset_detail_enter(),
-                KeyCode::Char(' ') if self.assets.tab == AssetTab::Lineage => self.lineage_toggle(),
-                _ => self.asset_action_key(key),
-            },
-        }
-    }
-
-    fn cycle_asset_tab(&mut self, forward: bool) -> Update<Msg> {
+    pub(crate) fn cycle_asset_tab(&mut self, forward: bool) -> Update<Msg> {
         let i = AssetTab::ALL
             .iter()
             .position(|t| *t == self.assets.tab)
@@ -820,48 +545,8 @@ impl App {
         Update::redraw()
     }
 
-    /// Keys that act on the selected asset from list or detail.
-    fn asset_action_key(&mut self, key: KeyStroke) -> Update<Msg> {
-        match key.key {
-            KeyCode::Char('i') => self.set_asset_tab(AssetTab::Overview),
-            KeyCode::Char('L') => self.set_asset_tab(AssetTab::Lineage),
-            KeyCode::Char('P') => self.set_asset_tab(AssetTab::Partitions),
-            KeyCode::Char('v') => self.set_asset_tab(AssetTab::Events),
-            KeyCode::Char('m') if !self.assets.marked.is_empty() => self.materialize_marked(),
-            KeyCode::Char('m') => self.materialize_selected(),
-            KeyCode::Char('f') if self.assets.tab == AssetTab::Partitions => {
-                self.backfill_partitions(&[PartitionState::Failed])
-            }
-            KeyCode::Char('B') if self.assets.tab == AssetTab::Partitions => {
-                self.backfill_partitions(&[PartitionState::Failed, PartitionState::Missing])
-            }
-            KeyCode::Char('u') => {
-                // Upstream-of selection.
-                self.selected_asset()
-                    .cloned()
-                    .map_or_else(Update::none, |k| {
-                        self.go(Target::Screen {
-                            screen: Screen::Assets,
-                            filter: Some(format!("*key:{}", k.to_slash())),
-                        })
-                    })
-            }
-            KeyCode::Char('D') => self
-                .selected_asset()
-                .cloned()
-                .map_or_else(Update::none, |k| {
-                    self.go(Target::Screen {
-                        screen: Screen::Assets,
-                        filter: Some(format!("key:{}+*", k.to_slash())),
-                    })
-                }),
-            KeyCode::Char('n') => self.asset_runs(),
-            _ => Update::none(),
-        }
-    }
-
     /// Runs that materialized the selected asset.
-    fn asset_runs(&mut self) -> Update<Msg> {
+    pub(crate) fn asset_runs(&mut self) -> Update<Msg> {
         let Some(key) = self.selected_asset().cloned() else {
             return Update::none();
         };
@@ -887,7 +572,7 @@ impl App {
         update
     }
 
-    fn materialize_selected(&mut self) -> Update<Msg> {
+    pub(crate) fn materialize_selected(&mut self) -> Update<Msg> {
         let Some(key) = self.selected_asset().cloned() else {
             return Update::none();
         };
@@ -922,7 +607,7 @@ impl App {
         )
     }
 
-    fn backfill_partitions(&mut self, states: &[PartitionState]) -> Update<Msg> {
+    pub(crate) fn backfill_partitions(&mut self, states: &[PartitionState]) -> Update<Msg> {
         let Some(key) = self.selected_asset().cloned() else {
             return Update::none();
         };
@@ -947,7 +632,7 @@ impl App {
         )
     }
 
-    fn move_asset_detail(&mut self, delta: isize) -> Update<Msg> {
+    pub(crate) fn move_asset_detail(&mut self, delta: isize) -> Update<Msg> {
         match self.assets.tab {
             AssetTab::Overview => Update::none(),
             AssetTab::Lineage => {
@@ -973,13 +658,13 @@ impl App {
         }
     }
 
-    fn move_partition(&mut self, delta: isize) -> Update<Msg> {
+    pub(crate) fn move_partition(&mut self, delta: isize) -> Update<Msg> {
         let len = self.assets.partitions.data.as_ref().map_or(0, Vec::len);
         step_cursor(&mut self.assets.partition_cursor, delta, len);
         Update::redraw()
     }
 
-    fn asset_detail_enter(&mut self) -> Update<Msg> {
+    pub(crate) fn asset_detail_enter(&mut self) -> Update<Msg> {
         match self.assets.tab {
             AssetTab::Lineage => {
                 let rows = view::assets::lineage_rows(self);
@@ -1020,7 +705,7 @@ impl App {
         }
     }
 
-    fn lineage_toggle(&mut self) -> Update<Msg> {
+    pub(crate) fn lineage_toggle(&mut self) -> Update<Msg> {
         let rows = view::assets::lineage_rows(self);
         let Some(row) = rows.get(self.assets.lineage_cursor) else {
             return Update::none();
@@ -1036,7 +721,7 @@ impl App {
         self.request_latest_window().merge(Update::redraw())
     }
 
-    fn lineage_expand(&mut self) -> Update<Msg> {
+    pub(crate) fn lineage_expand(&mut self) -> Update<Msg> {
         let rows = view::assets::lineage_rows(self);
         if let Some(row) = rows.get(self.assets.lineage_cursor)
             && let Some(key) = &row.key
@@ -1049,7 +734,7 @@ impl App {
         self.request_latest_window().merge(Update::redraw())
     }
 
-    fn lineage_collapse(&mut self) -> Update<Msg> {
+    pub(crate) fn lineage_collapse(&mut self) -> Update<Msg> {
         let rows = view::assets::lineage_rows(self);
         let Some(row) = rows.get(self.assets.lineage_cursor) else {
             return Update::none();
@@ -1071,72 +756,7 @@ impl App {
 
     // -- Runs -------------------------------------------------------------
 
-    fn on_runs_key(&mut self, key: KeyStroke) -> Update<Msg> {
-        if self.runs.page.is_some() {
-            return self.on_run_page_key(key);
-        }
-        if let Some(delta) = movement(key, self.viewport_rows) {
-            return self.move_focused(delta);
-        }
-        match key.key {
-            KeyCode::Char('/') => {
-                self.runs.filter_editing = true;
-                Update::redraw()
-            }
-            KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => self
-                .selected_run()
-                .map(|r| r.run_id.clone())
-                .map_or_else(Update::none, |run_id| {
-                    self.open_target(Target::Run { run_id })
-                }),
-            KeyCode::Char('f') => {
-                let text = self.runs.filter.value().to_owned();
-                let next = if text.split_whitespace().any(|w| w == "failure") {
-                    text.split_whitespace()
-                        .filter(|w| *w != "failure")
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                } else {
-                    format!("{text} failure").trim().to_owned()
-                };
-                self.runs.filter.set(&next);
-                self.runs.rows.selected = 0;
-                self.reload_runs()
-            }
-            KeyCode::Escape if !self.runs.filter.is_empty() => {
-                self.runs.filter.clear();
-                self.runs.rows.selected = 0;
-                self.reload_runs()
-            }
-            _ => self.run_action_key(key, self.selected_run().map(|r| r.run_id.clone())),
-        }
-    }
-
-    fn run_action_key(&mut self, key: KeyStroke, run_id: Option<String>) -> Update<Msg> {
-        let Some(run_id) = run_id else {
-            return Update::none();
-        };
-        match key.key {
-            KeyCode::Char('R') => self.request_action(
-                AppAction::Reexecute {
-                    run_id,
-                    all_steps: false,
-                },
-                None,
-            ),
-            KeyCode::Char('A') => self.request_action(
-                AppAction::Reexecute {
-                    run_id,
-                    all_steps: true,
-                },
-                None,
-            ),
-            KeyCode::Char('X') => self.request_action(AppAction::Terminate { run_id }, None),
-            _ => Update::none(),
-        }
-    }
-
-    fn move_run_page(&mut self, delta: isize) {
+    pub(crate) fn move_run_page(&mut self, delta: isize) {
         let Some(page) = self.runs.page.as_mut() else {
             return;
         };
@@ -1173,195 +793,9 @@ impl App {
         }
     }
 
-    #[allow(clippy::too_many_lines)] // the run page's key table reads best in one place
-    fn on_run_page_key(&mut self, key: KeyStroke) -> Update<Msg> {
-        if let Some(delta) = movement(key, self.runs.page.as_ref().map_or(10, |p| p.log_rows)) {
-            self.move_run_page(delta);
-            return Update::redraw();
-        }
-        let run_id = self.runs.page.as_ref().map(|p| p.run_id.clone());
-        let Some(page) = self.runs.page.as_mut() else {
-            return Update::none();
-        };
-        match key.key {
-            KeyCode::Escape => {
-                if page.compute.is_some() {
-                    page.compute = None;
-                    return Update::redraw();
-                }
-                if !page.search.is_empty() {
-                    page.search.clear();
-                    return Update::redraw();
-                }
-                self.runs.page = None;
-                self.focus = Focus::List;
-                self.after_run_selection()
-            }
-            KeyCode::Char('/') => {
-                page.search_editing = true;
-                Update::redraw()
-            }
-            KeyCode::Char('F') => {
-                page.follow = !page.follow;
-                if page.follow {
-                    page.log_cursor = page.filtered().len().saturating_sub(1);
-                }
-                Update::redraw()
-            }
-            KeyCode::Char('e') => {
-                page.errors_only = !page.errors_only;
-                page.log_cursor = 0;
-                Update::redraw()
-            }
-            KeyCode::Char('-') => {
-                use bdag_client::models::LogLevel;
-                page.level = match page.level {
-                    LogLevel::Debug => LogLevel::Info,
-                    LogLevel::Info => LogLevel::Warning,
-                    LogLevel::Warning => LogLevel::Error,
-                    _ => LogLevel::Debug,
-                };
-                page.log_cursor = 0;
-                Update::redraw()
-            }
-            KeyCode::Char('s') => {
-                page.stream = match page.stream {
-                    Stream::Stdout => Stream::Stderr,
-                    Stream::Stderr => Stream::Stdout,
-                };
-                page.compute_scroll = 0;
-                Update::redraw()
-            }
-            KeyCode::Char('c') => self.load_compute(),
-            KeyCode::Char('h') | KeyCode::Left => {
-                page.pane = RunPane::Steps;
-                Update::redraw()
-            }
-            KeyCode::Char('l') | KeyCode::Right => {
-                page.pane = RunPane::Logs;
-                Update::redraw()
-            }
-            KeyCode::Enter => {
-                if page.pane == RunPane::Steps {
-                    page.pane = RunPane::Logs;
-                    return Update::redraw();
-                }
-                let filtered = page.filtered();
-                let Some(index) = filtered.get(page.log_cursor).copied() else {
-                    return Update::none();
-                };
-                let event = page.events[index].clone();
-                let mut lines: Vec<String> = event.message.lines().map(str::to_owned).collect();
-                if let Some(error) = &event.error {
-                    lines.push(String::new());
-                    lines.extend(error.message.lines().map(str::to_owned));
-                    for frame in &error.stack {
-                        lines.extend(frame.trim_end().lines().map(str::to_owned));
-                    }
-                    for link in &error.error_chain {
-                        lines.push(String::new());
-                        lines.push("The above exception was caused by:".to_owned());
-                        lines.extend(link.error.message.lines().map(str::to_owned));
-                        for frame in &link.error.stack {
-                            lines.extend(frame.trim_end().lines().map(str::to_owned));
-                        }
-                    }
-                }
-                self.modal = Some(Modal::Text {
-                    title: format!(
-                        "{} · {}",
-                        event.kind(),
-                        event.step_key.as_deref().unwrap_or("run")
-                    ),
-                    lines,
-                    scroll: 0,
-                });
-                Update::redraw()
-            }
-            KeyCode::Char('C') => {
-                let yaml = page
-                    .detail
-                    .data
-                    .as_ref()
-                    .map_or_default(|d| d.run_config_yaml.clone());
-                self.modal = Some(Modal::Text {
-                    title: "Run config".to_owned(),
-                    lines: yaml.lines().map(str::to_owned).collect(),
-                    scroll: 0,
-                });
-                Update::redraw()
-            }
-            KeyCode::Char('p') => {
-                // Parent run.
-                let parent = page
-                    .detail
-                    .data
-                    .as_ref()
-                    .and_then(|d| d.summary.parent_run_id.clone());
-                parent.map_or_else(Update::none, |run_id| {
-                    self.open_target(Target::Run { run_id })
-                })
-            }
-            _ => self.run_action_key(key, run_id),
-        }
-    }
-
     // -- Automation, backfills, locations ---------------------------------
 
-    fn on_automation_key(&mut self, key: KeyStroke) -> Update<Msg> {
-        if let Some(delta) = movement(key, self.viewport_rows) {
-            return self.move_focused(delta);
-        }
-        match key.key {
-            KeyCode::Char('/') => {
-                self.automation.filter_editing = true;
-                self.focus = Focus::List;
-                Update::redraw()
-            }
-            KeyCode::Escape | KeyCode::Left | KeyCode::Char('h') if self.focus == Focus::Detail => {
-                self.focus = Focus::List;
-                Update::redraw()
-            }
-            KeyCode::Escape if !self.automation.filter.is_empty() => {
-                self.automation.filter.clear();
-                self.after_instigator_selection()
-            }
-            KeyCode::Right | KeyCode::Char('l') | KeyCode::Enter if self.focus == Focus::List => {
-                self.focus = Focus::Detail;
-                Update::redraw()
-            }
-            KeyCode::Enter => self.open_tick(),
-            KeyCode::Char(' ') => {
-                let Some(i) = self.selected_instigator() else {
-                    return Update::none();
-                };
-                let action = AppAction::SetInstigator {
-                    name: i.name.clone(),
-                    location: Some(i.address.location.clone()),
-                    running: i.status != InstigationStatus::Running,
-                };
-                self.request_action(action, None)
-            }
-            KeyCode::Char('n') => {
-                // Runs launched by this instigator.
-                let Some(i) = self.selected_instigator() else {
-                    return Update::none();
-                };
-                let tag = match i.kind {
-                    bdag_client::models::InstigationType::Schedule => "dagster/schedule_name",
-                    _ => "dagster/sensor_name",
-                };
-                let filter = format!("tag:{tag}={}", i.name);
-                self.go(Target::Screen {
-                    screen: Screen::Runs,
-                    filter: Some(filter),
-                })
-            }
-            _ => Update::none(),
-        }
-    }
-
-    fn open_tick(&mut self) -> Update<Msg> {
+    pub(crate) fn open_tick(&mut self) -> Update<Msg> {
         let Some(i) = self.selected_instigator() else {
             return Update::none();
         };
@@ -1419,198 +853,9 @@ impl App {
         Update::redraw()
     }
 
-    fn on_backfills_key(&mut self, key: KeyStroke) -> Update<Msg> {
-        if let Some(delta) = movement(key, self.viewport_rows) {
-            return self.move_focused(delta);
-        }
-        let Some(id) = self.selected_backfill().map(|b| b.id.clone()) else {
-            return Update::none();
-        };
-        match key.key {
-            KeyCode::Enter => self.go(Target::Screen {
-                screen: Screen::Runs,
-                filter: Some(format!("tag:dagster/backfill={id}")),
-            }),
-            KeyCode::Char('R') => self.request_action(AppAction::RetryBackfill { id }, None),
-            KeyCode::Char('X') => self.request_action(AppAction::CancelBackfill { id }, None),
-            _ => Update::none(),
-        }
-    }
-
-    fn on_locations_key(&mut self, key: KeyStroke) -> Update<Msg> {
-        if let Some(delta) = movement(key, self.viewport_rows) {
-            return self.move_focused(delta);
-        }
-        let Some(location) = self.selected_location().cloned() else {
-            return Update::none();
-        };
-        match key.key {
-            KeyCode::Enter => {
-                if let Some(error) = &location.error {
-                    let mut lines: Vec<String> =
-                        error.full_message().lines().map(str::to_owned).collect();
-                    for frame in &error.stack {
-                        lines.extend(frame.trim_end().lines().map(str::to_owned));
-                    }
-                    self.modal = Some(Modal::Text {
-                        title: format!("{} failed to load", location.name),
-                        lines,
-                        scroll: 0,
-                    });
-                    return Update::redraw();
-                }
-                self.go(Target::Screen {
-                    screen: Screen::Assets,
-                    filter: Some(format!("code_location:{}", location.name)),
-                })
-            }
-            KeyCode::Char('L') => self.request_action(
-                AppAction::ReloadLocation {
-                    name: location.name,
-                },
-                None,
-            ),
-            _ => Update::none(),
-        }
-    }
-
     // -- Modals -----------------------------------------------------------
 
-    #[allow(clippy::too_many_lines)] // one table for every modal
-    fn on_modal_key(&mut self, key: KeyStroke) -> Update<Msg> {
-        let layout_items = if matches!(self.modal, Some(Modal::Layout { .. })) {
-            self.layout_rows()
-        } else {
-            Vec::new()
-        };
-        let Some(modal) = self.modal.as_mut() else {
-            return Update::none();
-        };
-        match modal {
-            Modal::Appearance(_) => self.appearance_key(key),
-            Modal::Partition { .. } => self.partition_key(key),
-            Modal::Layout { rows } => {
-                let items = layout_items;
-                if let Some(delta) = movement(key, 10) {
-                    rows.move_by(delta, items.len(), 10);
-                    return Update::redraw();
-                }
-                match key.key {
-                    KeyCode::Enter | KeyCode::Char(' ') => {
-                        let row = items.get(rows.selected).copied();
-                        row.map_or_else(Update::none, |row| self.layout_row(row))
-                    }
-                    _ => {
-                        self.modal = None;
-                        Update::redraw()
-                    }
-                }
-            }
-            Modal::Help { scroll } => {
-                if let Some(delta) = movement(key, 20) {
-                    step_cursor(scroll, delta, view::modals::help_lines().len());
-                    return Update::redraw();
-                }
-                self.modal = None;
-                Update::redraw()
-            }
-            Modal::Text { lines, scroll, .. } => {
-                let len = lines.len();
-                if let Some(delta) = movement(key, 20) {
-                    step_cursor(scroll, delta, len);
-                    return Update::redraw();
-                }
-                if plain(key, 'y') {
-                    let text = lines.join("\n");
-                    match bmux_clipboard::copy_text(&text) {
-                        Ok(()) => self.toast(Tone::Success, "Copied"),
-                        Err(e) => self.toast(Tone::Error, format!("Clipboard: {e}")),
-                    }
-                    return Update::redraw();
-                }
-                self.modal = None;
-                Update::redraw()
-            }
-            Modal::Env { rows } => {
-                let len = self.config.env.len();
-                if let Some(delta) = movement(key, 10) {
-                    rows.move_by(delta, len, 10);
-                    return Update::redraw();
-                }
-                if key.key == KeyCode::Enter {
-                    let name = self.config.env.keys().nth(rows.selected).cloned();
-                    self.modal = None;
-                    name.map_or_else(Update::redraw, |n| {
-                        if n == self.env_name {
-                            Update::redraw()
-                        } else {
-                            self.switch_env(&n)
-                        }
-                    })
-                } else {
-                    self.modal = None;
-                    Update::redraw()
-                }
-            }
-            Modal::Palette { query, items, rows } => match key.key {
-                KeyCode::Escape => {
-                    self.modal = None;
-                    Update::redraw()
-                }
-                KeyCode::Up => {
-                    rows.move_by(-1, items.len(), 12);
-                    Update::redraw()
-                }
-                KeyCode::Down => {
-                    rows.move_by(1, items.len(), 12);
-                    Update::redraw()
-                }
-                KeyCode::Char('p' | 'k') if key.modifiers.ctrl => {
-                    rows.move_by(-1, items.len(), 12);
-                    Update::redraw()
-                }
-                KeyCode::Char('n' | 'j') if key.modifiers.ctrl => {
-                    rows.move_by(1, items.len(), 12);
-                    Update::redraw()
-                }
-                KeyCode::Enter => {
-                    let item = items.get(rows.selected).cloned();
-                    self.modal = None;
-                    match item.map(|i| i.target) {
-                        Some(PaletteTarget::Command(command)) => self.run_command(command),
-                        Some(PaletteTarget::Open(target)) => self.open_target(target),
-                        Some(PaletteTarget::Env(name)) => self.switch_env(&name),
-                        None => Update::redraw(),
-                    }
-                }
-                _ => {
-                    if query.handle_key(key) == FieldOutcome::Changed {
-                        self.refresh_palette();
-                    }
-                    Update::redraw()
-                }
-            },
-            Modal::Confirm(confirm) => {
-                if let Some(typed) = confirm.typed.as_mut() {
-                    return match key.key {
-                        KeyCode::Escape => self.cancel_action(),
-                        KeyCode::Enter => self.confirm_action(),
-                        _ => {
-                            typed.handle_key(key);
-                            Update::redraw()
-                        }
-                    };
-                }
-                match key.key {
-                    KeyCode::Char('y' | 'Y') | KeyCode::Enter => self.confirm_action(),
-                    KeyCode::Char('n' | 'N' | 'q') | KeyCode::Escape => self.cancel_action(),
-                    _ => Update::none(),
-                }
-            }
-        }
-    }
-
-    fn open_palette(&mut self) -> Update<Msg> {
+    pub(crate) fn open_palette(&mut self) -> Update<Msg> {
         self.modal = Some(Modal::Palette {
             query: crate::field::TextField::new(
                 "run a command, or jump to an asset, run, sensor, backfill…",
@@ -1638,7 +883,7 @@ impl App {
         }
     }
 
-    fn open_in_browser(&mut self) -> Update<Msg> {
+    pub(crate) fn open_in_browser(&mut self) -> Update<Msg> {
         let base = self.env.web_base();
         let path = match self.current_target() {
             Some(Target::Asset { key }) => format!("/assets/{key}"),
@@ -1677,7 +922,7 @@ impl App {
         Update::redraw()
     }
 
-    fn yank(&mut self) -> Update<Msg> {
+    pub(crate) fn yank(&mut self) -> Update<Msg> {
         if self.tab == Screen::Assets && !self.assets.marked.is_empty() {
             return self.copy_marked();
         }
@@ -1712,34 +957,35 @@ fn palette_items(app: &App, query: &str) -> Vec<PaletteItem> {
     };
     let q = query.trim();
 
-    // Commands: what works here, matched on label, keywords, and id; the
+    // Actions: what works here, matched on label, keywords, and name; the
     // current screen's first.
-    for command in Command::ALL {
-        if !command.available(app) {
+    for action in Action::ALL {
+        if !action.in_palette() || !action.available(app) {
             continue;
         }
-        let contextual = command.contextual(app);
+        let contextual = action.contextual(app);
         let score = if q.is_empty() {
             Some(if contextual { 2_000 } else { 1_000 })
         } else {
-            // The label decides; keywords and the id only catch synonyms.
+            // The label decides; keywords and the name only catch synonyms.
             [
-                fuzzy_score(q, command.label()).map(|s| s + 40),
-                fuzzy_score(q, command.id()).map(|s| s + 15),
-                fuzzy_score(q, command.keywords()).map(|s| s - 20),
+                fuzzy_score(q, action.label()).map(|s| s + 40),
+                fuzzy_score(q, action.name()).map(|s| s + 15),
+                fuzzy_score(q, action.keywords()).map(|s| s - 20),
             ]
             .into_iter()
             .flatten()
             .max()
-            .map(|s| s + if contextual { 10 } else { 0 })
+            // A nudge only: a better label match wins across screens.
+            .map(|s| s + i64::from(contextual) * 3)
         };
         push(
             score,
             PaletteItem {
-                target: PaletteTarget::Command(*command),
-                label: command.label().to_owned(),
-                hint: command.scope().label().to_lowercase(),
-                key: Some(command.key()),
+                target: PaletteTarget::Command(*action),
+                label: action.label().to_owned(),
+                hint: action.scope().label().to_lowercase(),
+                key: app.keymap.key(*action),
             },
         );
     }

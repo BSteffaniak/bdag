@@ -274,36 +274,23 @@ impl App {
         Update::redraw()
     }
 
-    /// The partition prompt's keys.
-    pub fn partition_key(&mut self, key: bmux_keyboard::KeyStroke) -> Update<Msg> {
-        use bmux_keyboard::KeyCode;
+    /// Materialize at the partition typed in the prompt.
+    pub(crate) fn submit_partition(&mut self) -> Update<Msg> {
         let Some(Modal::Partition { field, assets }) = self.modal.as_mut() else {
             return Update::none();
         };
-        match key.key {
-            KeyCode::Escape => {
-                self.modal = None;
-                Update::redraw()
-            }
-            KeyCode::Enter => {
-                let partition = field.value().trim().to_owned();
-                if partition.is_empty() {
-                    return Update::none();
-                }
-                let assets = std::mem::take(assets);
-                self.modal = None;
-                self.request_action(
-                    AppAction::Materialize {
-                        assets,
-                        partition: Some(partition),
-                    },
-                    None,
-                )
-            }
-            _ => {
-                field.handle_key(key);
-                Update::redraw()
-            }
+        let partition = field.value().trim().to_owned();
+        if partition.is_empty() {
+            return Update::none();
         }
+        let assets = std::mem::take(assets);
+        self.modal = None;
+        self.request_action(
+            AppAction::Materialize {
+                assets,
+                partition: Some(partition),
+            },
+            None,
+        )
     }
 }

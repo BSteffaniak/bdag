@@ -70,6 +70,19 @@ pasted web UI link. Only commands that work on the current screen are
 offered, with their keys alongside. `?` lists every key. `^K` opens the
 assistant.
 
+**Keys.** Every key is configurable and nothing is hard-wired: the hints,
+the help screen and the palette all show what is bound. `bdag config keys`
+prints every scope and action with its keys. In `config.toml`:
+
+```toml
+[keys.assets]
+x = "materialize"          # x materializes; m no longer does
+V = ""                     # unbind V (uppercase means shift)
+
+[keys.global]
+"ctrl+w m" = "pane-maximize"
+```
+
 **Selecting several assets.** In the list or the graph: ctrl+click adds or
 removes an asset, ctrl+drag toggles everything in a region (rows in the list,
 a box in the graph), alt+click selects a range from the last asset you

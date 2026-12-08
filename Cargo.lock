@@ -3464,6 +3464,7 @@ name = "bdag_app"
 version = "0.1.0"
 dependencies = [
  "bcode_config_layers",
+ "bcode_keymap",
  "bcode_tui_theme",
  "bdag_assistant",
  "bdag_assistant_models",

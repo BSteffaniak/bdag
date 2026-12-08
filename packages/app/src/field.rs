@@ -1,13 +1,13 @@
 //! A small single-line text field with a cursor.
 
-use bmux_keyboard::{KeyCode, KeyStroke};
+use crate::keymap::Action;
 
 /// What a key press did to a field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldOutcome {
     /// The text or cursor changed.
     Changed,
-    /// The key is not a field key.
+    /// The action is not an editing action.
     Ignored,
 }
 
@@ -123,23 +123,28 @@ impl TextField {
         }
     }
 
-    /// Handle an editing key.
-    pub fn handle_key(&mut self, key: KeyStroke) -> FieldOutcome {
+    /// Type a character at the cursor.
+    pub fn type_char(&mut self, c: char) {
+        self.insert(c);
+    }
+
+    /// Apply an editing action ([`Scope::Input`](crate::keymap::Scope::Input)).
+    /// Submit and cancel are the caller's; they are [`FieldOutcome::Ignored`].
+    pub fn edit(&mut self, action: Action) -> FieldOutcome {
         let len = self.text.chars().count();
-        let ctrl = key.modifiers.ctrl;
-        match key.key {
-            KeyCode::Char('a') if ctrl => self.cursor = 0,
-            KeyCode::Char('e') if ctrl => self.cursor = len,
-            KeyCode::Char('u') if ctrl => {
+        match action {
+            Action::InputStart => self.cursor = 0,
+            Action::InputEnd => self.cursor = len,
+            Action::InputDeleteToStart => {
                 let at = self.byte_index(self.cursor);
                 self.text.replace_range(..at, "");
                 self.cursor = 0;
             }
-            KeyCode::Char('k') if ctrl => {
+            Action::InputDeleteToEnd => {
                 let at = self.byte_index(self.cursor);
                 self.text.truncate(at);
             }
-            KeyCode::Char('w') if ctrl => {
+            Action::InputDeleteWord => {
                 let chars: Vec<char> = self.text.chars().collect();
                 let mut start = self.cursor;
                 while start > 0 && chars[start - 1].is_whitespace() {
@@ -152,28 +157,27 @@ impl TextField {
                 self.text.replace_range(a..b, "");
                 self.cursor = start;
             }
-            KeyCode::Char(c) if !ctrl && !key.modifiers.alt => self.insert(c),
-            KeyCode::Space => self.insert(' '),
-            KeyCode::Backspace if self.cursor > 0 => {
-                let (a, b) = (
-                    self.byte_index(self.cursor - 1),
-                    self.byte_index(self.cursor),
-                );
-                self.text.replace_range(a..b, "");
-                self.cursor -= 1;
+            Action::InputBackspace => {
+                if self.cursor > 0 {
+                    let (a, b) = (
+                        self.byte_index(self.cursor - 1),
+                        self.byte_index(self.cursor),
+                    );
+                    self.text.replace_range(a..b, "");
+                    self.cursor -= 1;
+                }
             }
-            KeyCode::Delete if self.cursor < len => {
-                let (a, b) = (
-                    self.byte_index(self.cursor),
-                    self.byte_index(self.cursor + 1),
-                );
-                self.text.replace_range(a..b, "");
+            Action::InputDelete => {
+                if self.cursor < len {
+                    let (a, b) = (
+                        self.byte_index(self.cursor),
+                        self.byte_index(self.cursor + 1),
+                    );
+                    self.text.replace_range(a..b, "");
+                }
             }
-            KeyCode::Left if self.cursor > 0 => self.cursor -= 1,
-            KeyCode::Right if self.cursor < len => self.cursor += 1,
-            KeyCode::Home => self.cursor = 0,
-            KeyCode::End => self.cursor = len,
-            KeyCode::Backspace | KeyCode::Delete | KeyCode::Left | KeyCode::Right => {}
+            Action::InputLeft => self.cursor = self.cursor.saturating_sub(1),
+            Action::InputRight => self.cursor = (self.cursor + 1).min(len),
             _ => return FieldOutcome::Ignored,
         }
         FieldOutcome::Changed
@@ -182,33 +186,29 @@ impl TextField {
 
 #[cfg(test)]
 mod tests {
-    use bmux_keyboard::Modifiers;
-
     use super::*;
-
-    fn key(code: KeyCode) -> KeyStroke {
-        KeyStroke {
-            key: code,
-            modifiers: Modifiers::NONE,
-        }
-    }
 
     #[test]
     fn editing() {
         let mut f = TextField::new("x");
         for c in "helo".chars() {
-            f.handle_key(key(KeyCode::Char(c)));
+            f.type_char(c);
         }
-        f.handle_key(key(KeyCode::Left));
-        f.handle_key(key(KeyCode::Char('l')));
+        f.edit(Action::InputLeft);
+        f.type_char('l');
         assert_eq!(f.value(), "hello");
-        f.handle_key(key(KeyCode::Home));
-        f.handle_key(key(KeyCode::Delete));
+        f.edit(Action::InputStart);
+        f.edit(Action::InputDelete);
         assert_eq!(f.value(), "ello");
-        f.handle_key(key(KeyCode::End));
-        f.handle_key(key(KeyCode::Backspace));
+        f.edit(Action::InputEnd);
+        f.edit(Action::InputBackspace);
         assert_eq!(f.value(), "ell");
-        assert_eq!(f.take(), "ell");
+        f.type_char(' ');
+        f.type_char('x');
+        f.edit(Action::InputDeleteWord);
+        assert_eq!(f.value(), "ell ");
+        assert_eq!(f.edit(Action::InputSubmit), FieldOutcome::Ignored);
+        assert_eq!(f.take(), "ell ");
         assert!(f.is_empty());
     }
 
@@ -217,7 +217,7 @@ mod tests {
         let mut f = TextField::secret("secret");
         f.insert_str("pä55");
         assert_eq!(f.display(), "••••");
-        f.handle_key(key(KeyCode::Backspace));
+        f.edit(Action::InputBackspace);
         assert_eq!(f.value(), "pä5");
     }
 }

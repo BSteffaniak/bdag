@@ -36,7 +36,6 @@ use bcode_tui_theme::picker::LiveAppearance;
 use bcode_tui_theme::picker::app::{AppContrastOutcome, AppPicker};
 use bcode_tui_theme::picker::contrast::{ContrastKey, ContrastRow};
 use bdag_theme::Theme;
-use bmux_keyboard::{KeyCode, KeyStroke};
 use bmux_tui::capabilities::{TerminalBackground, TerminalCapabilities};
 
 use bmux_tui_runtime::Update;
@@ -271,8 +270,33 @@ impl App {
         Update::redraw()
     }
 
-    /// Keys in the open picker.
-    pub fn appearance_key(&mut self, key: KeyStroke) -> Update<Msg> {
+    /// Move the picker's cursor, or the focused contrast row.
+    pub(crate) fn appearance_menu_step(&mut self, delta: isize) -> Update<Msg> {
+        let Some(live) = self.appearance.as_ref().map(|a| Arc::clone(&a.live)) else {
+            return Update::none();
+        };
+        let Some(Modal::Appearance(picker)) = self.modal.as_mut() else {
+            return Update::none();
+        };
+        if picker.model.contrast().focus().is_some() && delta.abs() == 1 {
+            let key = if delta < 0 {
+                ContrastKey::Up
+            } else {
+                ContrastKey::Down
+            };
+            if let AppContrastOutcome::Preview(preview) = picker.model.contrast_key(key, &live) {
+                self.present(&preview);
+            }
+            return Update::redraw();
+        }
+        if let Some(preview) = picker.model.step(delta, &live) {
+            self.present(&preview);
+        }
+        Update::redraw()
+    }
+
+    /// Close the picker, restoring what was presented.
+    pub(crate) fn cancel_appearance(&mut self) -> Update<Msg> {
         let Some(live) = self.appearance.as_ref().map(|a| Arc::clone(&a.live)) else {
             self.modal = None;
             return Update::redraw();
@@ -280,52 +304,38 @@ impl App {
         let Some(Modal::Appearance(picker)) = self.modal.as_mut() else {
             return Update::none();
         };
-        let none = key.modifiers.is_empty();
-        let shift = bmux_keyboard::Modifiers {
-            shift: true,
-            ..bmux_keyboard::Modifiers::NONE
+        let restored = picker.model.cancel(&live, |_| {});
+        self.modal = None;
+        self.present(&restored);
+        Update::redraw()
+    }
+
+    /// The picker's own actions: follow Bcode, and the contrast controls.
+    pub(crate) fn appearance_action(&mut self, action: crate::keymap::Action) -> Update<Msg> {
+        use crate::keymap::Action;
+        let Some(live) = self.appearance.as_ref().map(|a| Arc::clone(&a.live)) else {
+            return Update::none();
         };
-        // Contrast rows: tab reaches them; while one has focus the
-        // horizontal keys adjust it.
-        let contrast = match (key.key, key.modifiers) {
-            (KeyCode::Tab, m) if m.is_empty() => Some(ContrastKey::Next),
-            (KeyCode::Tab, m) if m == shift => Some(ContrastKey::Previous),
-            _ if picker.model.contrast().focus().is_some() && none => match key.key {
-                KeyCode::Up | KeyCode::Char('k') => Some(ContrastKey::Up),
-                KeyCode::Down | KeyCode::Char('j') => Some(ContrastKey::Down),
-                KeyCode::Left | KeyCode::Char('h') => Some(ContrastKey::Lower),
-                KeyCode::Right | KeyCode::Char('l') => Some(ContrastKey::Raise),
-                KeyCode::Char('0') => Some(ContrastKey::Reset),
-                _ => None,
-            },
-            _ => None,
+        let Some(Modal::Appearance(picker)) = self.modal.as_mut() else {
+            return Update::none();
         };
-        if let Some(contrast) = contrast {
-            if let AppContrastOutcome::Preview(preview) = picker.model.contrast_key(contrast, &live)
-            {
-                self.present(&preview);
-            }
-            return Update::redraw();
-        }
-        let ctrl = key.modifiers.ctrl;
-        let preview = match key.key {
-            KeyCode::Escape | KeyCode::Char('q') => {
-                let restored = picker.model.cancel(&live, |_| {});
-                self.modal = None;
-                self.present(&restored);
+        let key = match action {
+            Action::FollowBcode => {
+                if let Some(preview) = picker.model.select(0, &live) {
+                    self.present(&preview);
+                }
                 return Update::redraw();
             }
-            KeyCode::Enter => return self.apply_appearance(),
-            KeyCode::Up | KeyCode::Char('k') if !ctrl => picker.model.step(-1, &live),
-            KeyCode::Down | KeyCode::Char('j') if !ctrl => picker.model.step(1, &live),
-            KeyCode::Char('p') if ctrl => picker.model.step(-1, &live),
-            KeyCode::Char('n') if ctrl => picker.model.step(1, &live),
-            KeyCode::PageUp => picker.model.step(-10, &live),
-            KeyCode::PageDown => picker.model.step(10, &live),
-            KeyCode::Char('f') if none => picker.model.select(0, &live),
-            _ => None,
+            Action::ContrastNext => ContrastKey::Next,
+            Action::ContrastPrevious => ContrastKey::Previous,
+            // Adjusting needs a focused control.
+            _ if picker.model.contrast().focus().is_none() => return Update::none(),
+            Action::ContrastLower => ContrastKey::Lower,
+            Action::ContrastRaise => ContrastKey::Raise,
+            Action::ContrastReset => ContrastKey::Reset,
+            _ => return Update::none(),
         };
-        if let Some(preview) = preview {
+        if let AppContrastOutcome::Preview(preview) = picker.model.contrast_key(key, &live) {
             self.present(&preview);
         }
         Update::redraw()
@@ -385,7 +395,7 @@ impl App {
     }
 
     /// Save the previewed choice and close the picker.
-    fn apply_appearance(&mut self) -> Update<Msg> {
+    pub(crate) fn apply_appearance(&mut self) -> Update<Msg> {
         let Some((live, state_file)) = self
             .appearance
             .as_ref()

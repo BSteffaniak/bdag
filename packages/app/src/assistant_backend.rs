@@ -1,100 +1,15 @@
-//! Panel keys and the calls into `bdag_assistant` (feature `assistant`).
+//! The calls into `bdag_assistant` (feature `assistant`); its keys are
+//! actions (see `dispatch`).
 
+#[cfg(not(feature = "assistant"))]
 use bdag_theme::Tone;
-use bmux_keyboard::{KeyCode, KeyStroke};
+#[cfg(not(feature = "assistant"))]
 use bmux_tui_runtime::Update;
 
-use crate::field::FieldOutcome;
+#[cfg(not(feature = "assistant"))]
 use crate::msg::Msg;
-use crate::state::{App, Focus};
-
-impl App {
-    /// Keys while the panel has focus. `None` passes the key on.
-    pub fn on_assistant_key(&mut self, key: KeyStroke) -> Option<Update<Msg>> {
-        if let Some(request_id) = self.assistant.pending_permission() {
-            let answer = match key.key {
-                KeyCode::Char('y') | KeyCode::Enter => Some((true, false)),
-                KeyCode::Char('a') => Some((true, true)),
-                KeyCode::Char('n') | KeyCode::Escape => Some((false, false)),
-                KeyCode::Char('d') => Some((false, true)),
-                _ => None,
-            };
-            if let Some((approve, remember)) = answer {
-                return Some(self.assistant_resolve(request_id, approve, remember));
-            }
-            return match key.key {
-                KeyCode::Tab => None,
-                _ => Some(Update::none()),
-            };
-        }
-        if key.modifiers.alt {
-            return match key.key {
-                KeyCode::Char('n') => Some(self.assistant_new()),
-                KeyCode::Char('h') => Some(self.assistant_history()),
-                KeyCode::Char('m') => {
-                    let n = self.assistant.models.len();
-                    if n > 0 {
-                        self.assistant.model = match self.assistant.model {
-                            None => Some(0),
-                            Some(i) if i + 1 < n => Some(i + 1),
-                            Some(_) => None,
-                        };
-                        let label = self
-                            .assistant
-                            .model_choice()
-                            .map_or_else(|| "default model".to_owned(), |m| m.label);
-                        self.toast(Tone::Info, format!("Model: {label}"));
-                    }
-                    Some(Update::redraw())
-                }
-                KeyCode::Char('o') => {
-                    let id = self.assistant.composer.take();
-                    Some(self.assistant_open(id.trim().to_owned()))
-                }
-                KeyCode::Left => {
-                    self.assistant.width = self.assistant.width.saturating_add(4).min(140);
-                    Some(Update::redraw())
-                }
-                KeyCode::Right => {
-                    self.assistant.width = self.assistant.width.saturating_sub(4).max(36);
-                    Some(Update::redraw())
-                }
-                _ => Some(Update::none()),
-            };
-        }
-        match key.key {
-            KeyCode::Tab => None,
-            KeyCode::Escape => {
-                if self.assistant.busy() && self.assistant.composer.is_empty() {
-                    return Some(self.assistant_cancel());
-                }
-                self.focus = Focus::List;
-                Some(Update::redraw())
-            }
-            KeyCode::Enter => {
-                let text = self.assistant.composer.value().trim().to_owned();
-                if text.is_empty() {
-                    return Some(Update::none());
-                }
-                self.assistant.composer.clear();
-                self.assistant.scroll = 0;
-                Some(self.assistant_submit(text))
-            }
-            KeyCode::PageUp => {
-                self.assistant.scroll += 10;
-                Some(Update::redraw())
-            }
-            KeyCode::PageDown => {
-                self.assistant.scroll = self.assistant.scroll.saturating_sub(10);
-                Some(Update::redraw())
-            }
-            _ => match self.assistant.composer.handle_key(key) {
-                FieldOutcome::Changed => Some(Update::redraw()),
-                FieldOutcome::Ignored => Some(Update::none()),
-            },
-        }
-    }
-}
+#[cfg(not(feature = "assistant"))]
+use crate::state::App;
 
 #[cfg(not(feature = "assistant"))]
 impl App {
@@ -114,27 +29,32 @@ impl App {
         Update::redraw()
     }
 
-    fn assistant_submit(&mut self, _text: String) -> Update<Msg> {
+    pub(crate) fn assistant_submit(&mut self, _text: String) -> Update<Msg> {
         self.unavailable()
     }
 
-    fn assistant_cancel(&mut self) -> Update<Msg> {
+    pub(crate) fn assistant_cancel(&mut self) -> Update<Msg> {
         self.unavailable()
     }
 
-    fn assistant_resolve(&mut self, _id: String, _approve: bool, _remember: bool) -> Update<Msg> {
+    pub(crate) fn assistant_resolve(
+        &mut self,
+        _id: String,
+        _approve: bool,
+        _remember: bool,
+    ) -> Update<Msg> {
         self.unavailable()
     }
 
-    fn assistant_new(&mut self) -> Update<Msg> {
+    pub(crate) fn assistant_new(&mut self) -> Update<Msg> {
         self.unavailable()
     }
 
-    fn assistant_history(&mut self) -> Update<Msg> {
+    pub(crate) fn assistant_history(&mut self) -> Update<Msg> {
         self.unavailable()
     }
 
-    fn assistant_open(&mut self, _id: String) -> Update<Msg> {
+    pub(crate) fn assistant_open(&mut self, _id: String) -> Update<Msg> {
         self.unavailable()
     }
 }

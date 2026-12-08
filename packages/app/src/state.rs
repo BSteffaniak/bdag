@@ -501,8 +501,8 @@ pub struct PaletteItem {
     pub label: String,
     /// Dim text after the label.
     pub hint: String,
-    /// The key that does the same (commands).
-    pub key: Option<&'static str>,
+    /// The key bound to the same action (commands).
+    pub key: Option<String>,
 }
 
 impl PaletteItem {
@@ -521,8 +521,8 @@ impl PaletteItem {
 /// What a palette entry does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PaletteTarget {
-    /// Run a command.
-    Command(crate::commands::Command),
+    /// Run an action.
+    Command(crate::keymap::Action),
     /// Navigate.
     Open(Target),
     /// Switch environment.
@@ -652,8 +652,8 @@ pub struct ListRegion {
 pub struct Regions {
     /// Top-level tabs.
     pub tabs: Vec<(Screen, Rect)>,
-    /// Buttons that press a key (key hints, header buttons, confirm).
-    pub keys: Vec<(bmux_keyboard::KeyStroke, Rect)>,
+    /// Buttons that run an action (key hints, header buttons, confirm).
+    pub keys: Vec<(crate::keymap::Action, Rect)>,
     /// Focusable panes.
     pub panes: Vec<(Focus, Rect)>,
     /// Lists with one item per row.
@@ -787,6 +787,8 @@ pub struct App {
     pub appearance: Option<crate::appearance::Appearance>,
     /// Pane layout and window state.
     pub panes: crate::panes::Panes,
+    /// Key bindings (defaults under the `[keys]` table).
+    pub keymap: crate::keymap::Keymap,
 }
 
 impl App {
@@ -844,7 +846,15 @@ impl App {
             last_click: None,
             appearance: None,
             panes: launch.panes.unwrap_or_default(),
+            keymap: crate::keymap::Keymap::default(),
         };
+        match crate::keymap::Keymap::new(&app.config.keys) {
+            Ok(keymap) => app.keymap = keymap,
+            Err(error) => app.toast(
+                Tone::Warning,
+                format!("Key bindings: {error} (using the defaults)"),
+            ),
+        }
         if let Some((screen, filter)) = launch.filter {
             app.tab = screen;
             match screen {

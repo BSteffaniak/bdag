@@ -2,10 +2,10 @@
 
 use std::time::{Duration, Instant};
 
+use crate::keymap::Action;
 use bdag_assistant_models::Screen;
 use bdag_client::models::AssetKey;
 use bdag_graph::Bounds;
-use bmux_keyboard::{KeyCode, KeyStroke};
 use bmux_tui::event::{MouseButton, MouseEvent, MouseEventKind};
 use bmux_tui_runtime::{TimerId, Update};
 
@@ -201,75 +201,48 @@ impl App {
             .collect()
     }
 
-    /// Keys on the graph canvas. `None` lets the assets tab handle the key.
-    pub fn on_graph_key(&mut self, key: KeyStroke) -> Option<Update<Msg>> {
+    /// Camera and graph actions (pan, zoom, fit, focus, trace, details).
+    pub(crate) fn graph_action(&mut self, action: Action) -> Update<Msg> {
         if !self.graph_active() {
-            return None;
-        }
-        if self.focus == Focus::Detail {
-            if key.key == KeyCode::Escape {
-                self.assets.graph.detail_open = false;
-                self.focus = Focus::List;
-                return Some(Update::redraw());
-            }
-            return None;
-        }
-        let m = key.modifiers;
-        if m.ctrl || m.alt {
-            return None;
+            return Update::none();
         }
         let view = &self.assets.graph;
         let (vw, vh) = (
             f64::from(view.viewport.width),
             f64::from(view.viewport.height),
         );
-        let heading = match key.key {
-            KeyCode::Left | KeyCode::Char('h') if !m.shift => Some(Heading::Left),
-            KeyCode::Right | KeyCode::Char('l') if !m.shift => Some(Heading::Right),
-            KeyCode::Up | KeyCode::Char('k') if !m.shift => Some(Heading::Up),
-            KeyCode::Down | KeyCode::Char('j') if !m.shift => Some(Heading::Down),
-            _ => None,
-        };
-        if let Some(heading) = heading {
-            return Some(self.graph_move(heading));
-        }
-        let update = match key.key {
-            KeyCode::Char('H') | KeyCode::Left => self.graph_pan(-vw / 3.0, 0.0),
-            KeyCode::Char('L') | KeyCode::Right => self.graph_pan(vw / 3.0, 0.0),
-            KeyCode::Char('K') | KeyCode::Up | KeyCode::PageUp => self.graph_pan(0.0, -vh / 2.0),
-            KeyCode::Char('J') | KeyCode::Down | KeyCode::PageDown => self.graph_pan(0.0, vh / 2.0),
-            KeyCode::Char('+' | '=') => self.graph_zoom_key(KEY_ZOOM),
-            KeyCode::Char('-' | '_') => self.graph_zoom_key(1.0 / KEY_ZOOM),
-            KeyCode::Char('0') => {
+        match action {
+            Action::PanLeft => self.graph_pan(-vw / 3.0, 0.0),
+            Action::PanRight => self.graph_pan(vw / 3.0, 0.0),
+            Action::PanUp => self.graph_pan(0.0, -vh / 2.0),
+            Action::PanDown => self.graph_pan(0.0, vh / 2.0),
+            Action::ZoomIn => self.graph_zoom_key(KEY_ZOOM),
+            Action::ZoomOut => self.graph_zoom_key(1.0 / KEY_ZOOM),
+            Action::GraphFit => {
                 if let Some(bounds) = self.assets.graph.layout.as_ref().map(|l| l.bounds) {
                     self.assets.graph.frame(bounds);
                 }
                 self.kick()
             }
-            KeyCode::Char('.') => self.graph_focus_selected(),
-            KeyCode::Char('F') => self.graph_frame_lineage(),
-            KeyCode::Char('t') => {
+            Action::GraphFocus => self.graph_focus_selected(),
+            Action::GraphLineage => self.graph_frame_lineage(),
+            Action::GraphTrace => {
                 self.assets.graph.trace = !self.assets.graph.trace;
                 Update::redraw()
             }
-            KeyCode::Enter => {
+            Action::GraphDetails => {
                 if self.selected_asset().is_none() {
-                    return Some(Update::none());
+                    return Update::none();
                 }
                 self.assets.graph.detail_open = true;
                 self.focus = Focus::Detail;
                 Update::redraw()
             }
-            KeyCode::Escape if self.assets.graph.detail_open => {
-                self.assets.graph.detail_open = false;
-                Update::redraw()
-            }
-            _ => return None,
-        };
-        Some(update)
+            _ => Update::none(),
+        }
     }
 
-    fn graph_move(&mut self, heading: Heading) -> Update<Msg> {
+    pub(crate) fn graph_move(&mut self, heading: Heading) -> Update<Msg> {
         let view = &self.assets.graph;
         let next = self.graph_selected().map_or_else(
             // Nothing selected yet: start nearest the middle of the screen.

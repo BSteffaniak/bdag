@@ -65,6 +65,7 @@ pub fn render(app: &App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
     rows(app, cx, list, overlay);
     if wide {
         sample(
+            app,
             &theme,
             cx,
             Rect::new(
@@ -81,27 +82,22 @@ pub fn render(app: &App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         ui::put_str(cx, inner.x, y, inner.width, text, *style);
         y += 1;
     }
-    let hints = ui::key_hints(
-        cx,
-        Rect::new(inner.x.saturating_sub(1), y, inner.width, 1),
-        &[
-            ("enter", "apply"),
-            ("esc", "cancel"),
-            ("f", "follow Bcode"),
-            ("tab", "contrast & color"),
-            ("←→", "adjust"),
-            ("0", "reset"),
-        ],
-        &theme,
-        overlay,
-    );
     {
-        let mut regions = app.regions.borrow_mut();
-        for ((key, _), rect) in [("enter", ""), ("esc", ""), ("f", "")].iter().zip(hints) {
-            if let Some(stroke) = crate::commands::parse_key(key) {
-                regions.keys.push((stroke, rect));
-            }
-        }
+        use crate::keymap::Action;
+        super::chrome::action_hints(
+            app,
+            cx,
+            Rect::new(inner.x.saturating_sub(1), y, inner.width, 1),
+            &[
+                (Action::MenuConfirm, "apply"),
+                (Action::MenuClose, "cancel"),
+                (Action::FollowBcode, "follow Bcode"),
+                (Action::ContrastNext, "contrast & color"),
+                (Action::ContrastRaise, "adjust"),
+                (Action::ContrastReset, "reset"),
+            ],
+            overlay,
+        );
     }
     if contrast_h > 0 {
         let rows_area = Rect::new(
@@ -207,7 +203,7 @@ fn rows(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect, overlay: bmux_tui::styl
 
 /// A small sample of bdag in `theme`'s colors.
 #[allow(clippy::too_many_lines)] // a still life, line by line
-fn sample(theme: &Theme, cx: &mut PaintCx<'_, '_>, area: Rect) {
+fn sample(app: &App, theme: &Theme, cx: &mut PaintCx<'_, '_>, area: Rect) {
     if area.width < 30 || area.height < 14 {
         return;
     }
@@ -355,12 +351,15 @@ fn sample(theme: &Theme, cx: &mut PaintCx<'_, '_>, area: Rect) {
         );
     }
     if y + 1 < area.bottom() {
-        ui::key_hints(
-            cx,
-            Rect::new(area.x, y + 1, w, 1),
-            &[("m", "materialize"), (":", "commands")],
-            theme,
-            bg,
-        );
+        // The sample's hints, with the keys as bound (not clickable: a still life).
+        let hints: Vec<(String, &str)> = [
+            (crate::keymap::Action::Materialize, "materialize"),
+            (crate::keymap::Action::Palette, "commands"),
+        ]
+        .iter()
+        .filter_map(|(a, label)| app.keymap.key(*a).map(|k| (k, *label)))
+        .collect();
+        let hints: Vec<(&str, &str)> = hints.iter().map(|(k, l)| (k.as_str(), *l)).collect();
+        ui::key_hints(cx, Rect::new(area.x, y + 1, w, 1), &hints, theme, bg);
     }
 }

@@ -47,7 +47,7 @@ pub fn header(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     );
     if app.config.env.len() > 1 {
         let rect = Rect::new(x + 1, top.y, ui::line_width(&badge_line), 1);
-        press(app, cx, "E", rect);
+        press(app, cx, crate::keymap::Action::Env, rect);
     }
     x += ui::line_width(&badge_line) + 2;
 
@@ -98,16 +98,15 @@ pub fn header(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         .to_owned();
     right.push(Span::styled(format!("{host} "), theme.muted().bg(raised)));
     // Buttons at the far right: the palette, then the assistant.
-    let mut buttons: Vec<(&str, String)> = vec![(":", " ☰ commands ".to_owned())];
+    let mut buttons: Vec<(crate::keymap::Action, String)> =
+        vec![(crate::keymap::Action::Palette, " ☰ commands ".to_owned())];
     if !matches!(app.assistant.status, crate::assistant::Status::Off(_)) {
-        buttons.push((
-            "^K",
-            if app.assistant.open {
-                " ✦ ask ".to_owned()
-            } else {
-                " ✦ ask ^K ".to_owned()
-            },
-        ));
+        let key = app
+            .keymap
+            .key(crate::keymap::Action::Assistant)
+            .filter(|_| !app.assistant.open)
+            .map_or_default(|k| format!("{k} "));
+        buttons.push((crate::keymap::Action::Assistant, format!(" ✦ ask {key}")));
     }
     let buttons_w: u16 = buttons.iter().map(|(_, t)| ui::width_of(t) + 1).sum();
     let right = Line::from_spans(right);
@@ -117,10 +116,10 @@ pub fn header(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     }
     if buttons_w + x < top.right() {
         let mut bx = top.right() - buttons_w;
-        for (key, text) in &buttons {
+        for (action, text) in &buttons {
             let w = ui::width_of(text);
             ui::put_str(cx, bx, top.y, w, text, theme.key());
-            press(app, cx, key, Rect::new(bx, top.y, w, 1));
+            press(app, cx, *action, Rect::new(bx, top.y, w, 1));
             bx += w + 1;
         }
     }
@@ -138,7 +137,7 @@ pub fn header(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         theme.border(),
     );
     let mut x = tabs_row.x + 1;
-    for (i, tab) in TABS.iter().enumerate() {
+    for tab in &TABS {
         let count = match tab {
             Screen::Assets => app.graph().map(|g| {
                 if app.assets.visible.len() == g.len() {
@@ -163,7 +162,7 @@ pub fn header(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         let is_active = *tab == app.tab;
         let label = format!(" {} {} ", tab_icon(*tab), tab_label(*tab));
         let mut spans = vec![Span::styled(
-            format!("{}", i + 1),
+            app.keymap.key(tab_action(*tab)).unwrap_or_default(),
             if is_active {
                 theme.accent()
             } else {
@@ -242,7 +241,12 @@ pub fn status(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                 Span::styled(format!(" {value}"), theme.text().bg(raised))
             };
             Line::from_spans(vec![
-                Span::styled(" / ", theme.key()),
+                Span::styled(
+                    app.keymap
+                        .key(crate::keymap::Action::Filter)
+                        .map_or_default(|k| format!(" {k} ")),
+                    theme.key(),
+                ),
                 shown,
                 Span::styled(
                     if editing { "▏" } else { "" }.to_owned(),
@@ -260,8 +264,12 @@ pub fn status(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
 
     let mut right = Vec::new();
     if !app.back.is_empty() {
+        let key = app
+            .keymap
+            .key(crate::keymap::Action::HistoryBack)
+            .map_or_default(|k| format!("{k} "));
         right.push(Span::styled(
-            format!("[ back ({})  ", app.back.len()),
+            format!("{key}back ({})  ", app.back.len()),
             theme.muted().bg(raised),
         ));
     }
@@ -274,194 +282,224 @@ pub fn status(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     if rw + ui::line_width(&left) + 2 < area.width {
         ui::put(cx, area.right() - rw, area.y, rw, &right);
         if !app.back.is_empty() {
-            let back_w = ui::width_of(&format!("[ back ({})", app.back.len()));
+            let key = app
+                .keymap
+                .key(crate::keymap::Action::HistoryBack)
+                .map_or_default(|k| format!("{k} "));
+            let back_w = ui::width_of(&format!("{key}back ({})", app.back.len()));
             press(
                 app,
                 cx,
-                "[",
+                crate::keymap::Action::HistoryBack,
                 Rect::new(area.right() - rw, area.y, back_w, 1),
             );
         }
     }
 }
 
-/// Register a button that presses `key`.
-fn press(app: &App, cx: &mut PaintCx<'_, '_>, key: &str, rect: Rect) {
-    if let Some(stroke) = crate::commands::parse_key(key) {
-        app.regions.borrow_mut().keys.push((stroke, rect));
-        pointer::action(cx, rect);
+/// The action that switches to a tab.
+const fn tab_action(screen: Screen) -> crate::keymap::Action {
+    use crate::keymap::Action;
+    match screen {
+        Screen::Assets => Action::TabAssets,
+        Screen::Runs => Action::TabRuns,
+        Screen::Automation => Action::TabAutomation,
+        Screen::Backfills => Action::TabBackfills,
+        Screen::Locations => Action::TabLocations,
     }
+}
+
+/// Register a button that runs `action`.
+fn press(app: &App, cx: &mut PaintCx<'_, '_>, action: crate::keymap::Action, rect: Rect) {
+    app.regions.borrow_mut().keys.push((action, rect));
+    pointer::action(cx, rect);
 }
 
 #[allow(clippy::too_many_lines)] // the hint table for every screen
 pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+    use crate::keymap::Action as A;
     let theme = app.theme;
     let bg = color(theme.bg);
-    let hints: Vec<(&str, &str)> = if app.panes.chord {
-        vec![
-            ("o", "maximize"),
-            ("z", "minimize"),
-            ("c", "close"),
-            ("r", "layout"),
-            ("=", "reset"),
-            ("<", "narrower"),
-            (">", "wider"),
-            ("h", "focus left"),
-            ("l", "focus right"),
-            ("esc", "cancel"),
-        ]
-    } else if app.modal.is_some() {
-        vec![("esc", "close")]
+    // While a sequence (ctrl+w …) waits, show how it can continue.
+    if app.keymap.is_pending() {
+        let continuations = app.keymap.continuations(&app.scopes());
+        let hints: Vec<(&str, &str)> = continuations
+            .iter()
+            .map(|(key, action)| (key.as_str(), action.hint()))
+            .collect();
+        ui::key_hints(cx, area, &hints, &theme, bg);
+        return;
+    }
+    let actions: Vec<(A, &str)> = if app.modal.is_some() {
+        Vec::new()
     } else if app.focus == Focus::Assistant && app.assistant.open {
         if app.assistant.pending_permission().is_some() {
             vec![
-                ("y", "allow"),
-                ("a", "always"),
-                ("n", "deny"),
-                ("d", "never"),
-                ("tab", "focus"),
+                (A::PermissionAllow, "allow"),
+                (A::PermissionAlways, "always"),
+                (A::PermissionDeny, "deny"),
+                (A::PermissionNever, "never"),
+                (A::NextPane, "focus"),
             ]
         } else {
             vec![
-                ("enter", "send"),
+                (A::AssistantSend, "send"),
                 (
-                    "esc",
+                    A::AssistantEscape,
                     if app.assistant.busy() {
                         "stop"
                     } else {
                         "leave"
                     },
                 ),
-                ("alt+n", "new"),
-                ("alt+h", "history"),
-                ("alt+m", "model"),
-                ("pgup", "scroll"),
-                ("^K", "close"),
+                (A::AssistantNew, "new"),
+                (A::AssistantHistory, "history"),
+                (A::AssistantModel, "model"),
+                (A::AssistantScrollUp, "scroll"),
+                (A::Assistant, "close"),
             ]
         }
     } else if app.editing() {
-        vec![("enter", "done"), ("esc", "clear")]
+        vec![(A::InputSubmit, "done"), (A::InputCancel, "clear")]
     } else {
         match app.tab {
             Screen::Assets => match app.focus {
                 Focus::Sidebar => vec![
-                    ("enter", "scope"),
-                    ("esc", "all"),
-                    ("tab", "focus"),
-                    (":", "commands"),
-                    ("?", "help"),
+                    (A::Open, "scope"),
+                    (A::SidebarClear, "all"),
+                    (A::NextPane, "focus"),
+                    (A::Palette, "commands"),
+                    (A::Help, "help"),
                 ],
                 Focus::Detail => match app.assets.tab {
                     AssetTab::Lineage => vec![
-                        ("enter", "go"),
-                        ("space", "expand"),
-                        ("h/l", "fold"),
-                        ("<>", "tabs"),
-                        ("m", "materialize"),
-                        ("esc", "back"),
+                        (A::Open, "go"),
+                        (A::LineageFold, "fold"),
+                        (A::NextDetailTab, "tabs"),
+                        (A::Materialize, "materialize"),
+                        (A::Escape, "back"),
                     ],
                     AssetTab::Partitions => vec![
-                        ("←↑↓→", "move"),
-                        ("m", "materialize"),
-                        ("f", "backfill failed"),
-                        ("B", "backfill missing"),
-                        ("n", "runs"),
-                        ("esc", "back"),
+                        (A::Materialize, "materialize"),
+                        (A::BackfillFailed, "backfill failed"),
+                        (A::BackfillMissing, "backfill missing"),
+                        (A::AssetRuns, "runs"),
+                        (A::Escape, "back"),
                     ],
-                    AssetTab::Events => vec![("enter", "run"), ("<>", "tabs"), ("esc", "back")],
+                    AssetTab::Events => vec![
+                        (A::Open, "run"),
+                        (A::NextDetailTab, "tabs"),
+                        (A::Escape, "back"),
+                    ],
                     AssetTab::Overview => vec![
-                        ("enter", "latest run"),
-                        ("←→", "tabs"),
-                        ("m", "materialize"),
-                        ("n", "runs"),
-                        ("esc", "back"),
+                        (A::Open, "latest run"),
+                        (A::NextDetailTab, "tabs"),
+                        (A::Materialize, "materialize"),
+                        (A::AssetRuns, "runs"),
+                        (A::Escape, "back"),
                     ],
                 },
                 _ if !app.assets.marked.is_empty() => vec![
-                    ("m", "materialize selection"),
-                    ("space", "toggle"),
-                    ("S", "range"),
-                    ("O", "only these"),
-                    ("y", "copy keys"),
-                    ("esc", "clear"),
-                    (":", "commands"),
+                    (A::Materialize, "materialize selection"),
+                    (A::MarkToggle, "toggle"),
+                    (A::MarkRange, "range"),
+                    (A::ShowMarked, "only these"),
+                    (A::Copy, "copy keys"),
+                    (A::Escape, "clear"),
+                    (A::Palette, "commands"),
                 ],
                 _ if app.graph_active() => vec![
-                    ("hjkl", "move"),
-                    ("scroll ±", "zoom"),
-                    ("drag", "pan"),
-                    ("0", "fit"),
-                    (".", "focus"),
-                    ("F", "lineage"),
-                    ("t", "trace"),
-                    ("enter", "detail"),
-                    ("m", "materialize"),
-                    ("V", "list"),
+                    (A::GraphFit, "fit"),
+                    (A::GraphFocus, "focus"),
+                    (A::GraphLineage, "lineage"),
+                    (A::GraphTrace, "trace"),
+                    (A::GraphDetails, "detail"),
+                    (A::Materialize, "materialize"),
+                    (A::ToggleGraph, "list"),
+                    (A::Palette, "commands"),
                 ],
                 _ => vec![
-                    ("/", "filter"),
-                    ("enter", "detail"),
-                    ("V", "graph"),
-                    ("m", "materialize"),
-                    ("L", "lineage"),
-                    ("P", "partitions"),
-                    (":", "commands"),
-                    ("^K", "ask"),
-                    ("?", "help"),
+                    (A::Filter, "filter"),
+                    (A::Open, "detail"),
+                    (A::ToggleGraph, "graph"),
+                    (A::Materialize, "materialize"),
+                    (A::AssetLineage, "lineage"),
+                    (A::AssetPartitions, "partitions"),
+                    (A::Palette, "commands"),
+                    (A::Assistant, "ask"),
+                    (A::Help, "help"),
                 ],
             },
             Screen::Runs => match &app.runs.page {
                 Some(page) if page.pane == RunPane::Steps => vec![
-                    ("j/k", "step"),
-                    ("enter", "logs"),
-                    ("c", "stdout/err"),
-                    ("R", "re-execute"),
-                    ("X", "terminate"),
-                    ("esc", "back"),
+                    (A::Open, "logs"),
+                    (A::Compute, "stdout/err"),
+                    (A::Reexecute, "re-execute"),
+                    (A::Terminate, "terminate"),
+                    (A::Escape, "back"),
                 ],
                 Some(_) => vec![
-                    ("/", "search"),
-                    ("e", "errors"),
-                    ("-", "level"),
-                    ("F", "follow"),
-                    ("enter", "detail"),
-                    ("c", "compute"),
-                    ("R", "re-exec"),
-                    ("esc", "back"),
+                    (A::Filter, "search"),
+                    (A::ErrorsOnly, "errors"),
+                    (A::LogLevel, "level"),
+                    (A::Follow, "follow"),
+                    (A::Open, "detail"),
+                    (A::Compute, "compute"),
+                    (A::Reexecute, "re-exec"),
+                    (A::Escape, "back"),
                 ],
                 None => vec![
-                    ("/", "filter"),
-                    ("f", "failures"),
-                    ("enter", "open"),
-                    ("R", "re-execute"),
-                    ("X", "terminate"),
-                    (":", "commands"),
-                    ("?", "help"),
+                    (A::Filter, "filter"),
+                    (A::RunFailures, "failures"),
+                    (A::Open, "open"),
+                    (A::Reexecute, "re-execute"),
+                    (A::Terminate, "terminate"),
+                    (A::Palette, "commands"),
+                    (A::Help, "help"),
                 ],
             },
             Screen::Automation => vec![
-                ("/", "filter"),
-                ("space", "start/stop"),
-                ("enter", "ticks"),
-                ("n", "runs"),
-                ("?", "help"),
+                (A::Filter, "filter"),
+                (A::ToggleInstigator, "start/stop"),
+                (A::Open, "ticks"),
+                (A::InstigatorRuns, "runs"),
+                (A::Help, "help"),
             ],
             Screen::Backfills => vec![
-                ("enter", "runs"),
-                ("R", "retry failed"),
-                ("X", "cancel"),
-                ("?", "help"),
+                (A::Open, "runs"),
+                (A::RetryBackfill, "retry failed"),
+                (A::CancelBackfill, "cancel"),
+                (A::Help, "help"),
             ],
-            Screen::Locations => vec![("enter", "assets/error"), ("L", "reload"), ("?", "help")],
+            Screen::Locations => vec![
+                (A::Open, "assets/error"),
+                (A::ReloadLocation, "reload"),
+                (A::Help, "help"),
+            ],
         }
     };
-    let rects = ui::key_hints(cx, area, &hints, &theme, bg);
+    action_hints(app, cx, area, &actions, bg);
+}
+
+/// Key hints for `actions` with the keys bound to them (unbound actions are
+/// left out); each hint runs its action when clicked.
+pub fn action_hints(
+    app: &App,
+    cx: &mut PaintCx<'_, '_>,
+    area: Rect,
+    actions: &[(crate::keymap::Action, &str)],
+    bg: bmux_tui::style::Color,
+) {
+    let bound: Vec<(String, &str, crate::keymap::Action)> = actions
+        .iter()
+        .filter_map(|(action, label)| app.keymap.key(*action).map(|key| (key, *label, *action)))
+        .collect();
+    let hints: Vec<(&str, &str)> = bound.iter().map(|(k, l, _)| (k.as_str(), *l)).collect();
+    let rects = ui::key_hints(cx, area, &hints, &app.theme, bg);
     let mut regions = app.regions.borrow_mut();
-    for ((key, _), rect) in hints.iter().zip(rects) {
-        if let Some(stroke) = crate::commands::parse_key(key) {
-            regions.keys.push((stroke, rect));
-            pointer::action(cx, rect);
-        }
+    for ((_, _, action), rect) in bound.iter().zip(rects) {
+        regions.keys.push((*action, rect));
+        pointer::action(cx, rect);
     }
 }
 

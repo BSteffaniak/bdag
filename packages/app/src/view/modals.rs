@@ -8,20 +8,14 @@ use bmux_tui::text::{Line, Span};
 use bmux_tui_components::uniform_list::UniformList;
 
 use super::strong;
-use crate::commands::{Command, Scope};
+use crate::keymap::{Action, Keymap, Scope, display_key};
 use crate::state::{App, ListKind, ListRegion, Modal, PaletteTarget};
 use crate::ui;
 use crate::view::pointer;
 
-/// Help notes for keys that are not commands (movement, mouse, syntax),
-/// appended to their scope's section.
+/// Help notes for what is not a key binding (the mouse, filter syntax),
+/// shown at the top of their scope's section.
 const NOTES: &[(Scope, &str, &str)] = &[
-    (
-        Scope::Global,
-        "j k ↑ ↓",
-        "move · g G top / bottom · ^D ^U half a page",
-    ),
-    (Scope::Global, "enter  esc", "open · back or clear"),
     (
         Scope::Global,
         "click",
@@ -29,13 +23,13 @@ const NOTES: &[(Scope, &str, &str)] = &[
     ),
     (
         Scope::Global,
-        ": / ^P",
-        "this palette: commands, assets, runs, sensors, links",
+        "panes",
+        "drag a divider to resize · ┤ ▾ ⤢ × ├ on a title · double-click a title",
     ),
     (
         Scope::Global,
-        "panes",
-        "drag a divider to resize · ┤ ▾ ⤢ × ├ on a title · double-click a title",
+        "config",
+        "rebind any key in config.toml under [keys.<scope>]; `bdag config keys` lists them",
     ),
     (
         Scope::Assets,
@@ -49,17 +43,12 @@ const NOTES: &[(Scope, &str, &str)] = &[
     ),
     (
         Scope::Graph,
-        "h j k l",
-        "move to the nearest asset that way",
-    ),
-    (
-        Scope::Graph,
         "scroll",
         "zoom around the pointer (shift: pan sideways)",
     ),
     (
         Scope::Graph,
-        "drag  HJKL",
+        "drag",
         "pan · click selects, again opens details",
     ),
     (
@@ -67,42 +56,53 @@ const NOTES: &[(Scope, &str, &str)] = &[
         "filter",
         "failure running job:x tag:k=v partition:AR <text>",
     ),
-    (
-        Scope::RunPage,
-        "h l",
-        "steps / log · enter on an event shows it whole",
-    ),
 ];
 
 /// One line of the help screen: a section title, or keys and a description.
 pub enum HelpLine {
     /// A section title.
     Section(&'static str),
-    /// Keys and what they do.
-    Row(&'static str, &'static str),
+    /// Keys (as bound) and what they do.
+    Row(String, &'static str),
     /// Space between sections.
     Gap,
 }
 
-/// The help screen, generated from the command registry.
+/// The help screen: every scope's actions with the keys bound to them.
 #[must_use]
-pub fn help_lines() -> Vec<HelpLine> {
+pub fn help_lines(keymap: &Keymap) -> Vec<HelpLine> {
     let mut lines = Vec::new();
-    let mut scopes: Vec<Scope> = Command::ALL.iter().map(|c| c.scope()).collect();
-    scopes.dedup();
-    for scope in scopes {
+    for scope in Scope::ALL {
         if !lines.is_empty() {
             lines.push(HelpLine::Gap);
         }
         lines.push(HelpLine::Section(scope.label()));
-        for (_, keys, what) in NOTES.iter().filter(|(s, _, _)| *s == scope) {
-            lines.push(HelpLine::Row(keys, what));
+        for (_, what, note) in NOTES.iter().filter(|(s, _, _)| *s == scope) {
+            let _ = what;
+            lines.push(HelpLine::Row((*what).to_owned(), note));
         }
-        for command in Command::ALL.iter().filter(|c| c.scope() == scope) {
-            lines.push(HelpLine::Row(command.key(), command.label()));
+        for action in Action::ALL.iter().filter(|a| a.scope() == scope) {
+            let keys: Vec<String> = keymap
+                .keys(*action)
+                .iter()
+                .map(|k| display_key(k))
+                .collect();
+            let keys = if keys.is_empty() {
+                "—".to_owned()
+            } else {
+                keys.join("  ")
+            };
+            lines.push(HelpLine::Row(keys, action.label()));
         }
     }
     lines
+}
+
+/// A footer row: action hints and, at the right, a note.
+struct Footer {
+    area: Rect,
+    actions: Vec<(Action, &'static str)>,
+    note: String,
 }
 
 /// Render the open modal.
@@ -129,6 +129,8 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         .iter()
         .map(|(n, e)| (n.clone(), e.url.clone(), e.protected))
         .collect();
+    let help = help_lines(&app.keymap);
+    let mut footer: Option<Footer> = None;
     let Some(modal) = app.modal.as_mut() else {
         return;
     };
@@ -136,13 +138,13 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
     match modal {
         Modal::Appearance(_) | Modal::Layout { .. } | Modal::Partition { .. } => {}
         Modal::Help { scroll } => {
-            let lines = help_lines();
+            let lines = &help;
             let h = u16::try_from(lines.len() + 3)
                 .unwrap_or(40)
                 .min(stage.height);
             let w = 96.min(stage.width.saturating_sub(4));
             let area = ui::center(stage, w, h);
-            let inner = frame(cx, area, &theme, " Keys · : runs any of these by name ");
+            let inner = frame(cx, area, &theme, " Keys ");
             app.regions.borrow_mut().modal = Some(area);
             let height = usize::from(inner.height.saturating_sub(1));
             *scroll = (*scroll).min(lines.len().saturating_sub(height));
@@ -158,27 +160,22 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
                         y,
                         inner.width,
                         &Line::from_spans(vec![
-                            Span::styled(format!(" {keys:<11} "), theme.key()),
+                            Span::styled(format!(" {:<11} ", ui::ellipsize(keys, 11)), theme.key()),
                             Span::styled(format!(" {what}"), theme.text().bg(overlay)),
                         ]),
                     ),
                     HelpLine::Gap => {}
                 }
             }
-            if lines.len() > height {
-                ui::put_str(
-                    cx,
-                    inner.x,
-                    inner.bottom() - 1,
-                    inner.width,
-                    &format!(
-                        "j/k or wheel to scroll · any other key closes   {}/{}",
-                        (*scroll + height).min(lines.len()),
-                        lines.len()
-                    ),
-                    theme.muted().bg(overlay).add_modifier(Modifier::ITALIC),
-                );
-            }
+            footer = Some(Footer {
+                area: ui::row(inner, inner.height - 1),
+                actions: vec![
+                    (Action::ScrollDown, "scroll"),
+                    (Action::ScrollPageDown, "page"),
+                    (Action::PagerClose, "close"),
+                ],
+                note: format!("{}/{}", (*scroll + height).min(lines.len()), lines.len()),
+            });
         }
         Modal::Text {
             title,
@@ -200,18 +197,19 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
                 let y = inner.y + u16::try_from(i).unwrap_or(0);
                 ui::put_str(cx, inner.x, y, inner.width, line, theme.text().bg(overlay));
             }
-            ui::put_str(
-                cx,
-                inner.x,
-                inner.bottom() - 1,
-                inner.width,
-                &format!(
-                    "j/k scroll · y copy · esc close   {}/{}",
+            footer = Some(Footer {
+                area: ui::row(inner, inner.height - 1),
+                actions: vec![
+                    (Action::ScrollDown, "scroll"),
+                    (Action::PagerCopy, "copy"),
+                    (Action::PagerClose, "close"),
+                ],
+                note: format!(
+                    "{}/{}",
                     (*scroll + height).min(wrapped.len()),
                     wrapped.len()
                 ),
-                theme.muted().bg(overlay).add_modifier(Modifier::ITALIC),
-            );
+            });
         }
         Modal::Env { rows } => {
             let h = u16::try_from(envs.len() + 4)
@@ -302,7 +300,10 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
                         overlay
                     };
                     ui::fill(cx, r, Style::new().bg(bg));
-                    let key = item.key.map_or_else(String::new, |k| format!(" {k} "));
+                    let key = item
+                        .key
+                        .as_ref()
+                        .map_or_else(String::new, |k| format!(" {k} "));
                     let key_w = ui::width_of(&key);
                     let hint_w = usize::from(ui::width_of(&item.hint)) + 2;
                     let label_w =
@@ -396,28 +397,18 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
                 ""
             };
             let (yes, no) = if protected {
-                ("enter", "esc")
+                (Action::InputSubmit, Action::InputCancel)
             } else {
-                ("y", "n")
+                (Action::ConfirmYes, Action::ConfirmNo)
             };
             let by = y.min(inner.bottom().saturating_sub(1));
-            let rects = ui::key_hints(
-                cx,
-                Rect::new(inner.x.saturating_sub(1), by, inner.width, 1),
-                &[(yes, "confirm"), (no, "cancel")],
-                &theme,
-                overlay,
-            );
-            {
-                let mut regions = app.regions.borrow_mut();
-                for (key, rect) in [yes, no].iter().zip(rects) {
-                    if let Some(stroke) = crate::commands::parse_key(key) {
-                        regions.keys.push((stroke, rect));
-                        pointer::action(cx, rect);
-                    }
-                }
-            }
-            let used = ui::width_of(&format!(" {yes}  confirm    {no}  cancel  "));
+            let row = Rect::new(inner.x.saturating_sub(1), by, inner.width, 1);
+            footer = Some(Footer {
+                area: row,
+                actions: vec![(yes, "confirm"), (no, "cancel")],
+                note: String::new(),
+            });
+            let used = inner.width / 2;
             ui::put_str(
                 cx,
                 inner.x + used,
@@ -425,6 +416,22 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
                 inner.width.saturating_sub(used),
                 from,
                 theme.tone_text(Tone::Special).bg(overlay),
+            );
+        }
+    }
+    if let Some(footer) = footer {
+        let overlay = color(app.theme.overlay);
+        ui::fill(cx, footer.area, Style::new().bg(overlay));
+        super::chrome::action_hints(app, cx, footer.area, &footer.actions, overlay);
+        let w = ui::width_of(&footer.note);
+        if w > 0 && footer.area.width > w {
+            ui::put_str(
+                cx,
+                footer.area.right() - w,
+                footer.area.y,
+                w,
+                &footer.note,
+                app.theme.muted().bg(overlay).add_modifier(Modifier::ITALIC),
             );
         }
     }
@@ -489,13 +496,20 @@ fn layout(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         first,
         len: rows.len(),
     });
-    ui::put_str(
+    super::chrome::action_hints(
+        app,
         cx,
-        inner.x,
-        inner.bottom().saturating_sub(1),
-        inner.width,
-        "enter show / hide · esc close",
-        theme.muted().bg(overlay).add_modifier(Modifier::ITALIC),
+        Rect::new(
+            inner.x.saturating_sub(1),
+            inner.bottom().saturating_sub(1),
+            inner.width,
+            1,
+        ),
+        &[
+            (Action::MenuConfirm, "show / hide"),
+            (Action::MenuClose, "close"),
+        ],
+        overlay,
     );
 }
 
@@ -543,7 +557,8 @@ fn partition(app: &App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
             Span::styled("▏", theme.accent().bg(overlay)),
         ]),
     );
-    let rects = ui::key_hints(
+    super::chrome::action_hints(
+        app,
         cx,
         Rect::new(
             inner.x.saturating_sub(1),
@@ -551,16 +566,12 @@ fn partition(app: &App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
             inner.width,
             1,
         ),
-        &[("enter", "review"), ("esc", "cancel")],
-        &theme,
+        &[
+            (Action::InputSubmit, "review"),
+            (Action::InputCancel, "cancel"),
+        ],
         overlay,
     );
-    let mut regions = app.regions.borrow_mut();
-    for (key, rect) in ["enter", "esc"].iter().zip(rects) {
-        if let Some(stroke) = crate::commands::parse_key(key) {
-            regions.keys.push((stroke, rect));
-        }
-    }
 }
 
 /// A modal frame with a title; returns the inner area.

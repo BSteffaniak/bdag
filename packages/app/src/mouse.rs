@@ -10,7 +10,7 @@
 
 use std::time::{Duration, Instant};
 
-use bmux_keyboard::{KeyCode, KeyStroke, Modifiers};
+use crate::keymap::Action;
 use bmux_tui::event::{MouseButton, MouseEvent, MouseEventKind};
 use bmux_tui::geometry::Rect;
 use bmux_tui_runtime::Update;
@@ -25,13 +25,6 @@ const WHEEL_ROWS: isize = 3;
 
 const fn contains(r: Rect, x: u16, y: u16) -> bool {
     x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
-}
-
-const fn key(code: KeyCode) -> KeyStroke {
-    KeyStroke {
-        key: code,
-        modifiers: Modifiers::NONE,
-    }
 }
 
 impl App {
@@ -186,8 +179,8 @@ impl App {
         if let Some((screen, _)) = regions.tabs.iter().find(|(_, r)| contains(*r, x, y)) {
             return self.switch_tab(*screen);
         }
-        if let Some((stroke, _)) = regions.keys.iter().find(|(_, r)| contains(*r, x, y)) {
-            return self.dispatch_key(*stroke);
+        if let Some((action, _)) = regions.keys.iter().find(|(_, r)| contains(*r, x, y)) {
+            return self.dispatch_action(*action);
         }
         if let Some((tab, _)) = regions.asset_tabs.iter().find(|(_, r)| contains(*r, x, y)) {
             self.focus = Focus::Detail;
@@ -221,10 +214,10 @@ impl App {
     fn modal_click(&mut self, x: u16, y: u16, double: bool) -> Update<Msg> {
         let regions = self.regions.borrow().clone();
         if !regions.modal.is_some_and(|r| contains(r, x, y)) {
-            return self.dispatch_key(key(KeyCode::Escape));
+            return self.close_modal();
         }
-        if let Some((stroke, _)) = regions.keys.iter().find(|(_, r)| contains(*r, x, y)) {
-            return self.dispatch_key(*stroke);
+        if let Some((action, _)) = regions.keys.iter().find(|(_, r)| contains(*r, x, y)) {
+            return self.dispatch_action(*action);
         }
         if let Some(list) = regions.lists.iter().rev().find(|l| contains(l.rect, x, y))
             && let Some(index) = row_at(list, y)
@@ -262,10 +255,14 @@ impl App {
                     })
                 }
                 _ => {
-                    let code = if delta < 0 { 'k' } else { 'j' };
+                    let action = if delta < 0 {
+                        Action::ScrollUp
+                    } else {
+                        Action::ScrollDown
+                    };
                     let mut update = Update::none();
                     for _ in 0..delta.unsigned_abs() {
-                        update = update.merge(self.dispatch_key(key(KeyCode::Char(code))));
+                        update = update.merge(self.run_action(action));
                     }
                     update
                 }
@@ -361,10 +358,15 @@ impl App {
             }
         };
         if activate {
-            update = update.merge(self.dispatch_key(key(KeyCode::Enter)));
+            let open = if matches!(kind, ListKind::Palette | ListKind::Envs | ListKind::Layout) {
+                Action::MenuConfirm
+            } else {
+                Action::Open
+            };
+            update = update.merge(self.run_action(open));
         } else if kind == ListKind::Sidebar {
             // A click on a location or group scopes the list to it.
-            update = update.merge(self.dispatch_key(key(KeyCode::Char(' '))));
+            update = update.merge(self.run_action(Action::SidebarApply));
         }
         update
     }

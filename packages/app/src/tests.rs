@@ -856,7 +856,7 @@ fn clicking_detail_tabs_and_key_hints() {
         .borrow()
         .keys
         .iter()
-        .find(|(k, _)| k.key == KeyCode::Char('V'))
+        .find(|(a, _)| *a == crate::keymap::Action::ToggleGraph)
         .map(|(_, r)| *r)
         .expect("a clickable V hint");
     click(&mut app, v);
@@ -889,14 +889,14 @@ fn palette_runs_commands_by_name() {
     // With no query: commands for this screen first.
     assert!(matches!(
         items[0].target,
-        crate::state::PaletteTarget::Command(c) if c.scope() == crate::commands::Scope::Assets
+        crate::state::PaletteTarget::Command(c) if c.scope() == crate::keymap::Scope::Assets
     ));
     for c in "lineage graph".chars() {
         let _ = app.on_event(&ch(c));
     }
     let text = screen(&mut app, 160, 44);
     assert!(
-        text.contains("Toggle the list and the lineage graph"),
+        text.contains("Switch between the list and the lineage graph"),
         "{text}"
     );
     let _ = app.on_event(&key(KeyCode::Enter));
@@ -911,7 +911,7 @@ fn palette_runs_commands_by_name() {
     let Some(Modal::Palette { items, .. }) = &app.modal else {
         panic!("palette");
     };
-    assert_eq!(items[0].label, "Filter the list");
+    assert_eq!(items[0].label, "Filter the list (search the log on a run)");
     let _ = app.on_event(&key(KeyCode::Escape));
 
     // A global command, from another context.
@@ -938,7 +938,7 @@ fn palette_runs_commands_by_name() {
     );
     assert!(!items.iter().any(|i| matches!(
         i.target,
-        crate::state::PaletteTarget::Command(crate::commands::Command::Terminate)
+        crate::state::PaletteTarget::Command(crate::keymap::Action::Terminate)
     )));
 }
 
@@ -975,11 +975,11 @@ fn clicking_palette_rows_and_outside_modals() {
 fn help_lists_every_command() {
     let mut app = app_with_data("staging");
     let _ = app.on_event(&ch('?'));
-    let lines = crate::view::modals::help_lines();
-    for command in crate::commands::Command::ALL {
+    let lines = crate::view::modals::help_lines(&app.keymap);
+    for action in crate::keymap::Action::ALL {
         assert!(lines.iter().any(|l| matches!(
             l,
-            crate::view::modals::HelpLine::Row(_, what) if *what == command.label()
+            crate::view::modals::HelpLine::Row(_, what) if *what == action.label()
         )));
     }
     let text = screen(&mut app, 160, 44);
@@ -1588,4 +1588,110 @@ fn graph_mouse_selection() {
     assert_eq!(app.assets.graph.camera, camera);
     let text = screen(&mut app, 160, 44);
     assert!(text.contains("✓ 1 selected"), "{text}");
+}
+
+/// An app whose `[keys]` table is `toml`.
+fn app_with_keys(toml_text: &str) -> App {
+    let mut l = launch("staging");
+    l.config.keys = toml::from_str(toml_text).unwrap();
+    let mut app = App::new(l);
+    app.client = None;
+    let nodes = with_reverse_edges(vec![
+        node("raw/orders", "sales", "analytics", &[], false),
+        node("gold/revenue", "sales", "analytics", &["raw/orders"], false),
+    ]);
+    let _ = app.on_message(Msg::Graph(Ok(nodes)));
+    app
+}
+
+#[test]
+fn configured_keys_rebind_unbind_and_show_everywhere() {
+    let mut app = app_with_keys(
+        r#"
+        [assets]
+        x = "materialize"
+        [global]
+        "ctrl+w m" = "pane-maximize"
+        "#,
+    );
+    let text = screen(&mut app, 160, 44);
+    assert!(
+        text.contains(" x  materialize"),
+        "the hint shows the bound key\n{text}"
+    );
+    let _ = app.on_event(&ch('m'));
+    assert!(app.modal.is_none(), "m no longer materializes");
+    let _ = app.on_event(&ch('x'));
+    assert!(matches!(app.modal, Some(Modal::Confirm(_))), "x does");
+    let _ = app.on_event(&key(KeyCode::Escape));
+
+    // Help and the palette show the binding.
+    let help = crate::view::modals::help_lines(&app.keymap);
+    assert!(help.iter().any(|l| matches!(
+        l,
+        crate::view::modals::HelpLine::Row(keys, what)
+            if keys == "x" && *what == crate::keymap::Action::Materialize.label()
+    )));
+    let _ = app.on_event(&ch(':'));
+    for c in "materialize".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    let Some(Modal::Palette { items, .. }) = &app.modal else {
+        panic!("palette");
+    };
+    assert_eq!(items[0].key.as_deref(), Some("x"));
+    let _ = app.on_event(&key(KeyCode::Escape));
+
+    // A configured sequence.
+    let _ = screen(&mut app, 160, 44);
+    let _ = app.on_event(&ctrl_key('w'));
+    let text = screen(&mut app, 160, 44);
+    assert!(
+        text.contains(" m  maximize"),
+        "pending sequences list their continuations\n{text}"
+    );
+    let _ = app.on_event(&ch('m'));
+    let _ = screen(&mut app, 160, 44);
+    assert_eq!(pane_width(&app, crate::panes::PaneId::Assets), 160);
+}
+
+#[test]
+fn unbinding_hides_the_hint_and_bad_tables_fall_back() {
+    let mut app = app_with_keys("[assets]\nV = \"\"\n");
+    let text = screen(&mut app, 160, 44);
+    assert!(
+        !text.contains("graph"),
+        "an unbound action has no hint\n{text}"
+    );
+    let _ = app.on_event(&ch('V'));
+    assert!(!app.graph_active());
+
+    let app = app_with_keys("[assets]\nx = \"fly\"\n");
+    assert!(
+        app.toasts.iter().any(|t| t.text.contains("no such action")),
+        "{:?}",
+        app.toasts.iter().map(|t| &t.text).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        app.keymap
+            .key(crate::keymap::Action::Materialize)
+            .as_deref(),
+        Some("m")
+    );
+}
+
+#[test]
+fn printable_keys_type_into_text_boxes_even_when_bound() {
+    let mut app = app_with_keys("");
+    let _ = screen(&mut app, 160, 44);
+    let _ = app.on_event(&ch('/'));
+    for c in "q1:r?".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    assert_eq!(app.assets.filter.value(), "q1:r?");
+    assert_eq!(app.tab, Screen::Assets);
+    // Editing actions still work there, and ctrl+c always quits.
+    let _ = app.on_event(&key(KeyCode::Backspace));
+    assert_eq!(app.assets.filter.value(), "q1:r");
+    assert!(app.on_event(&ctrl_key('c')).is_none());
 }

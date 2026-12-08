@@ -12,6 +12,7 @@ version.workspace    = true
 
 [dependencies]
 bcode_config_layers = { workspace = true }
+bcode_keymap = { workspace = true }
 bcode_tui_theme = { workspace = true, features = ["components"] }
 bdag_assistant = { workspace = true, optional = true }
 bdag_assistant_models = { workspace = true }
@@ -50,6 +51,7 @@ assistant = [
 
 fail-on-warnings = [
     "bcode_config_layers/fail-on-warnings",
+    "bcode_keymap/fail-on-warnings",
     "bcode_tui_theme/fail-on-warnings",
     "bdag_assistant?/fail-on-warnings",
     "bdag_assistant_models/fail-on-warnings",

@@ -480,7 +480,7 @@ pub const fn starter_config() -> &'static str {
 # filename order, and `bdag --config FILE` after those.
 
 default_env = "local"
-# theme = "vault"   # vault | midnight | aurora | paper
+# theme = "nord"   # pins a palette; otherwise bdag follows bcode's (`T` picks)
 
 # [env.staging]
 # url = "https://dagster.staging.example.com/graphql"
@@ -500,6 +500,13 @@ default_env = "local"
 # runtime = "auto"   # auto | installed | embedded
 # instructions = "What this deployment's groups and code locations mean."
 # instructions_file = "~/.config/bdag/assistant.md"
+
+# Every key is rebindable: `bdag config keys` lists the scopes, actions and
+# defaults. A key bound to an action replaces its defaults; "" unbinds.
+# [keys.assets]
+# x = "materialize"
+# [keys.global]
+# "ctrl+w m" = "pane-maximize"
 "#
 }
 

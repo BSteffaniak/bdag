@@ -26,6 +26,11 @@ use crate::ui;
 /// Render the whole UI.
 pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>) {
     *app.regions.borrow_mut() = crate::state::Regions::default();
+    let retry = app
+        .keymap
+        .key(crate::keymap::Action::Refresh)
+        .map_or_default(|k| format!("press {k} to retry"));
+    RETRY.with(|r| *r.borrow_mut() = retry);
     let full = cx.clip();
     let theme = app.theme;
     ui::fill(cx, full, theme.base());
@@ -176,6 +181,12 @@ pub const fn row_bg(theme: &Theme, selected: bool, focused: bool) -> Color {
     }
 }
 
+thread_local! {
+    /// "press r to retry" with the refresh key as bound, set each frame (the
+    /// placeholder is drawn by views that only have the theme).
+    static RETRY: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
 /// A centered loading / empty / error message inside a panel.
 pub fn placeholder(
     cx: &mut PaintCx<'_, '_>,
@@ -199,10 +210,10 @@ pub fn placeholder(
         for line in ui::wrap(error, usize::from(area.width.saturating_sub(4))) {
             lines.push((line, theme.tone_text(Tone::Error).bg(bg)));
         }
-        lines.push((
-            "press r to retry".to_owned(),
-            theme.muted().bg(bg).add_modifier(Modifier::ITALIC),
-        ));
+        let retry = RETRY.with(|r| r.borrow().clone());
+        if !retry.is_empty() {
+            lines.push((retry, theme.muted().bg(bg).add_modifier(Modifier::ITALIC)));
+        }
     } else {
         lines.push((empty.to_owned(), theme.muted().bg(bg)));
     }

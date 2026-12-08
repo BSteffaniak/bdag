@@ -27,6 +27,11 @@ pub struct Config {
     pub assistant: AssistantConfig,
     /// UI behavior.
     pub ui: UiConfig,
+    /// Key bindings by scope: `[keys.assets] x = "materialize"` binds `x`
+    /// to the assets scope's `materialize` action; `""` unbinds a key. A
+    /// key bound here replaces that action's default keys. `bdag config
+    /// keys` lists every scope, action and default.
+    pub keys: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl Default for Config {
@@ -38,6 +43,7 @@ impl Default for Config {
             source: SourceConfig::default(),
             assistant: AssistantConfig::default(),
             ui: UiConfig::default(),
+            keys: BTreeMap::new(),
         }
     }
 }

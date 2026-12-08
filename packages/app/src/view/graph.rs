@@ -29,6 +29,7 @@ use bmux_tui::text_width::display_width;
 
 use super::{asset_dot, panel_bg, placeholder};
 use crate::graph_view::{CARD_ZOOM, GraphView, MAX_ZOOM, MIN_ZOOM};
+use crate::keymap::Action;
 use crate::state::{App, Focus, Scope};
 use crate::ui;
 
@@ -423,7 +424,7 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         minimap = draw_minimap(&scene, cx, canvas);
         draw_zoom(&scene, cx, canvas);
         draw_region(&scene, cx, canvas);
-        draw_marked_chip(&scene, cx, canvas, app.assets.marked.len());
+        draw_marked_chip(app, &scene, cx, canvas, app.assets.marked.len());
         if !view.detail_open {
             draw_chip(app, &scene, cx, canvas);
         }
@@ -1339,7 +1340,13 @@ fn draw_zoom(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, canvas: Rect) {
 
 /// The selected asset, summarized in the bottom-left corner.
 /// The selection's count and its actions, above the cursor's chip.
-fn draw_marked_chip(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, canvas: Rect, total: usize) {
+fn draw_marked_chip(
+    app: &App,
+    scene: &Scene<'_>,
+    cx: &mut PaintCx<'_, '_>,
+    canvas: Rect,
+    total: usize,
+) {
     if total == 0 {
         return;
     }
@@ -1362,12 +1369,16 @@ fn draw_marked_chip(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, canvas: Rect, t
             Style::new().fg(color(t.muted)).bg(bg),
         ));
     }
-    for (key, label) in [
-        ("m", "materialize"),
-        ("O", "only these"),
-        ("y", "copy"),
-        ("esc", "clear"),
-    ] {
+    let actions = [
+        (Action::Materialize, "materialize"),
+        (Action::ShowMarked, "only these"),
+        (Action::Copy, "copy"),
+        (Action::Escape, "clear"),
+    ];
+    for (key, label) in actions
+        .iter()
+        .filter_map(|(a, label)| app.keymap.key(*a).map(|k| (k, *label)))
+    {
         spans.push(Span::styled("  ", Style::new().bg(bg)));
         spans.push(Span::styled(format!(" {key} "), t.key()));
         spans.push(Span::styled(
@@ -1435,9 +1446,15 @@ fn draw_chip(app: &App, scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, canvas: Rec
             format!("  ↑{up} ↓{down}  "),
             Style::new().fg(color(t.muted)).bg(bg),
         ),
-        Span::styled(" ⏎ ", t.key()),
-        Span::styled(" details ", Style::new().fg(color(t.muted)).bg(bg)),
     ]);
+    let mut line = line;
+    if let Some(key) = app.keymap.key(Action::GraphDetails) {
+        line.spans.push(Span::styled(format!(" {key} "), t.key()));
+        line.spans.push(Span::styled(
+            " details ",
+            Style::new().fg(color(t.muted)).bg(bg),
+        ));
+    }
     let w = ui::line_width(&line).min(canvas.width.saturating_sub(30));
     ui::put(cx, canvas.x + 1, canvas.bottom() - 1, w, &line);
 }

@@ -111,4 +111,7 @@ pub enum ConfigCommand {
     Init,
     /// Print the merged configuration and the files it came from.
     Show,
+    /// Print every key binding: scopes, actions, and the keys bound to them
+    /// (with your `[keys]` table applied).
+    Keys,
 }

@@ -337,6 +337,18 @@ pub(super) fn page(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
     let bg = panel_bg(&theme);
     let tick = app.tick;
     let focused = app.focus == Focus::Detail || app.focus == Focus::List;
+    let compute_help = {
+        use crate::keymap::Action;
+        let key = |a| app.keymap.key(a);
+        [
+            key(Action::Stream).map(|k| format!("{k} switches stream")),
+            key(Action::Escape).map(|k| format!("{k} closes")),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
+    };
     let Some(page) = app.runs.page.as_mut() else {
         return;
     };
@@ -501,7 +513,7 @@ pub(super) fn page(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
     );
 
     if page.compute.is_some() {
-        compute(cx, lines_area, &theme, tick, page);
+        compute(cx, lines_area, &theme, tick, page, &compute_help);
         return;
     }
     page.log_rows = usize::from(lines_area.height.max(1));
@@ -582,7 +594,14 @@ pub(super) fn page(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
     }
 }
 
-fn compute(cx: &mut PaintCx<'_, '_>, area: Rect, theme: &Theme, tick: u64, page: &RunPage) {
+fn compute(
+    cx: &mut PaintCx<'_, '_>,
+    area: Rect,
+    theme: &Theme,
+    tick: u64,
+    page: &RunPage,
+    help: &str,
+) {
     let bg = panel_bg(theme);
     let Some((step, logs)) = &page.compute else {
         return;
@@ -598,10 +617,7 @@ fn compute(cx: &mut PaintCx<'_, '_>, area: Rect, theme: &Theme, tick: u64, page:
         area.width,
         &Line::from_spans(vec![
             Span::styled(format!(" {label} "), theme.badge(Tone::Special)),
-            Span::styled(
-                format!("  {step}   s switches stream · esc closes"),
-                theme.muted().bg(bg),
-            ),
+            Span::styled(format!("  {step}   {help}"), theme.muted().bg(bg)),
         ]),
     );
     let body = Rect::new(

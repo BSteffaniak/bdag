@@ -208,8 +208,6 @@ pub struct Panes {
     pub title_clicks: TitleClicks<PaneId>,
     /// A divider drag in progress.
     pub drag: Option<DividerDrag>,
-    /// Waiting for the second key of a `ctrl+w` chord.
-    pub chord: bool,
     /// Where window state is saved (`None`: not saved, as in tests).
     pub state_file: Option<PathBuf>,
 }
@@ -246,7 +244,6 @@ impl Panes {
             hover: None,
             title_clicks: TitleClicks::default(),
             drag: None,
-            chord: false,
             state_file,
         }
     }
@@ -738,36 +735,6 @@ impl App {
                 update
             }
             LayoutRow::Pane(pane) => self.reopen_pane(pane),
-        }
-    }
-
-    /// The second key of a `ctrl+w` chord.
-    pub fn window_chord(&mut self, key: bmux_keyboard::KeyStroke) -> Update<Msg> {
-        use bmux_keyboard::KeyCode;
-        self.panes.chord = false;
-        let Some(pane) = self.focused_pane() else {
-            return Update::redraw();
-        };
-        match key.key {
-            KeyCode::Char('o') => self.window_command(pane, WindowCommand::Maximize),
-            KeyCode::Char('z') => self.window_command(pane, WindowCommand::Minimize),
-            KeyCode::Char('c') => self.window_command(pane, WindowCommand::Close),
-            KeyCode::Char('=') => self.reset_panes(),
-            KeyCode::Char('r') => {
-                self.modal = Some(crate::state::Modal::Layout {
-                    rows: bmux_tui_components::uniform_list::UniformListState::default(),
-                });
-                Update::redraw()
-            }
-            KeyCode::Char('>') => self.window_command(pane, WindowCommand::Grow),
-            KeyCode::Char('<') => self.window_command(pane, WindowCommand::Shrink),
-            KeyCode::Char('+' | '-') => {
-                self.toast(bdag_theme::Tone::Info, "No stacked panes here");
-                Update::redraw()
-            }
-            KeyCode::Char('h') | KeyCode::Left => self.focus_pane(-1),
-            KeyCode::Char('l') | KeyCode::Right => self.focus_pane(1),
-            _ => Update::redraw(),
         }
     }
 
