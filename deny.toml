@@ -1,16 +1,6 @@
 [advisories]
 db-path = "~/.cargo/advisory-db"
-# All three are transitive through `pgp` 0.21, whose version requirements
-# preclude a fixed release. Revisit whenever `pgp` is bumped.
-ignore = [
-    # rsa: Marvin timing side channel on RSA decryption. We only decrypt
-    # keys locally; no remote oracle exists.
-    { id = "RUSTSEC-2023-0071", reason = "transitive via pgp; local-only RSA decryption, no oracle" },
-    # crypto-bigint 0.5: timing variability in ECC paths bdag never uses.
-    { id = "RUSTSEC-2026-0387", reason = "transitive via pgp; ECC paths unused" },
-    # curve25519-dalek AVX-512 backend bug; X25519/Ed25519 unused by bdag.
-    { id = "RUSTSEC-2026-0620", reason = "transitive via pgp; Curve25519 unused" },
-]
+ignore = []
 version = 2
 
 [licenses]
