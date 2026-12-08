@@ -3175,3 +3175,184 @@ fn hovering_shows_the_whole_name_at_any_zoom() {
         "{now_key} shown at the edge\n{frame}"
     );
 }
+
+pub fn sample_models() -> Vec<bdag_assistant_models::ModelChoice> {
+    let model =
+        |provider: &str, id: &str, label: &str, efforts: &[&str], prices: Option<(f64, f64)>| {
+            bdag_assistant_models::ModelChoice {
+                provider: provider.to_owned(),
+                model: id.to_owned(),
+                label: label.to_owned(),
+                efforts: efforts.iter().map(|e| (*e).to_owned()).collect(),
+                input_usd_per_million: prices.map(|p| p.0),
+                output_usd_per_million: prices.map(|p| p.1),
+            }
+        };
+    vec![
+        model("anthropic", "fast-1", "Fast One", &[], Some((1.0, 5.0))),
+        model(
+            "anthropic",
+            "deep-2",
+            "Deep Two",
+            &["low", "medium", "high"],
+            Some((3.0, 15.0)),
+        ),
+        model("openai", "other-3", "Other Three", &["low", "high"], None),
+    ]
+}
+
+#[test]
+fn the_model_picker_filters_chooses_and_remembers() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.toml");
+    let mut app = app_with_data("staging");
+    app.panes.state_file = Some(path.clone());
+    app.assistant.models = sample_models();
+    let _ = app.dispatch_action(crate::keymap::Action::AssistantModel);
+    let labels = |app: &App| match &app.modal {
+        Some(Modal::Palette { items, .. }) => {
+            items.iter().map(|i| i.label.clone()).collect::<Vec<_>>()
+        }
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(labels(&app).len(), 4, "the default and three models");
+    assert!(labels(&app)[0].contains("Bcode's default"));
+    for c in "deep".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    assert!(labels(&app)[0].contains("Deep Two"), "{:?}", labels(&app));
+    let frame = screen(&mut app, 160, 44);
+    assert!(
+        frame.contains("effort low/medium/high · $3/$15 per M"),
+        "{frame}"
+    );
+    // Tab steps the highlighted model's effort without closing.
+    let _ = app.on_event(&key(KeyCode::Tab));
+    assert_eq!(app.assistant.effort.as_deref(), Some("low"));
+    assert!(matches!(app.modal, Some(Modal::Palette { .. })));
+    app.assistant.effort = None;
+    let _ = app.on_event(&key(KeyCode::Enter));
+    assert_eq!(app.assistant.model_choice().unwrap().model, "deep-2");
+    // Reasoning effort cycles through what the model accepts.
+    let _ = app.dispatch_action(crate::keymap::Action::AssistantEffort);
+    assert_eq!(app.assistant.effort.as_deref(), Some("low"));
+    let _ = app.dispatch_action(crate::keymap::Action::AssistantEffort);
+    assert_eq!(app.assistant.effort.as_deref(), Some("medium"));
+    // Remembered: a new run picks them again once models arrive.
+    let saved = crate::session::read(&path).assistant;
+    assert_eq!(saved.model.as_deref(), Some("anthropic/deep-2"));
+    let mut again = app_with_data("staging");
+    again.assistant.remembered = saved;
+    let _ = again.on_assistant_event(bdag_assistant_models::AssistantEvent::Ready {
+        runtime: "test".to_owned(),
+        models: sample_models(),
+    });
+    assert_eq!(again.assistant.model_choice().unwrap().model, "deep-2");
+    assert_eq!(again.assistant.effort.as_deref(), Some("medium"));
+    // A model without that effort drops it.
+    let _ = again.choose_model(Some(2));
+    assert_eq!(again.assistant.effort, None);
+}
+
+#[test]
+fn the_conversation_picker_opens_and_deletes_with_a_second_press() {
+    let mut app = app_with_data("staging");
+    let conversation = |id: &str, title: &str| bdag_assistant_models::ConversationSummary {
+        session_id: id.to_owned(),
+        title: title.to_owned(),
+        updated: bdag_client::models::format::now() - 120.0,
+    };
+    app.assistant.conversations = vec![
+        conversation("s-1", "Why did nightly fail?"),
+        conversation("s-2", "Backfill plan"),
+    ];
+    let _ = app.open_conversation_picker();
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("New conversation"), "{frame}");
+    assert!(
+        frame.contains("Why did nightly fail?") && frame.contains("2m ago"),
+        "{frame}"
+    );
+    // Down to the first saved one; the first delete asks, the second deletes.
+    let _ = app.on_event(&key(KeyCode::Down));
+    let alt_d = Event::Key(KeyStroke {
+        key: KeyCode::Char('d'),
+        modifiers: Modifiers {
+            alt: true,
+            ..Modifiers::NONE
+        },
+    });
+    let _ = app.on_event(&alt_d);
+    assert_eq!(app.assistant.conversations.len(), 2);
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("again deletes"), "{frame}");
+    let _ = app.on_event(&alt_d);
+    assert_eq!(app.assistant.conversations.len(), 1);
+    assert_eq!(app.assistant.conversations[0].session_id, "s-2");
+    // Filtering by title.
+    for c in "backfill".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    match &app.modal {
+        Some(Modal::Palette { items, .. }) => {
+            assert!(items.iter().any(|i| i.label.contains("Backfill plan")));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn reasoning_folds_and_replies_render_as_markdown() {
+    use bdag_assistant_models::{Transcript, TranscriptItem};
+    let mut app = app_with_data("staging");
+    app.assistant.status = crate::assistant::Status::Ready("test".to_owned());
+    app.assistant.open = true;
+    app.focus = Focus::Assistant;
+    app.assistant.transcript = Some(Transcript {
+        session_id: "s-1".to_owned(),
+        title: None,
+        items: vec![
+            TranscriptItem::User {
+                text: "why?".to_owned(),
+            },
+            TranscriptItem::Reasoning {
+                text: "the sensor skipped because the cursor was stale".to_owned(),
+            },
+            TranscriptItem::Assistant {
+                text: "## Cause\n\n| step | status |\n|---|---|\n| load | failed |\n".to_owned(),
+                streaming: false,
+            },
+        ],
+        turn_active: false,
+        thinking: None,
+        model: None,
+        pending_permissions: Vec::new(),
+        cost: None,
+        error: None,
+    });
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("▸ thinking · 8 words"), "{frame}");
+    assert!(!frame.contains("cursor was stale"), "folded");
+    // A click unfolds it.
+    let (_, rect) = app.regions.borrow().reasoning[0];
+    let _ = app.on_event(&click_at(rect.x + 2, rect.y));
+    let frame = screen(&mut app, 160, 44);
+    assert!(
+        frame.contains("▾ thinking") && frame.contains("cursor was stale"),
+        "{frame}"
+    );
+    // The key folds and unfolds them all.
+    let alt_t = Event::Key(KeyStroke {
+        key: KeyCode::Char('t'),
+        modifiers: Modifiers {
+            alt: true,
+            ..Modifiers::NONE
+        },
+    });
+    let _ = app.on_event(&alt_t);
+    assert!(app.assistant.show_reasoning);
+    if cfg!(feature = "assistant") {
+        assert!(!frame.contains("|---|"), "a table, not its source\n{frame}");
+        assert!(!frame.contains("## Cause"), "{frame}");
+    }
+}

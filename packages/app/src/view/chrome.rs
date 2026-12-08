@@ -376,7 +376,12 @@ const fn tab_action(screen: Screen) -> crate::keymap::Action {
 }
 
 /// Register a button that runs `action`.
-fn press(app: &App, cx: &mut PaintCx<'_, '_>, action: crate::keymap::Action, rect: Rect) {
+pub(super) fn press(
+    app: &App,
+    cx: &mut PaintCx<'_, '_>,
+    action: crate::keymap::Action,
+    rect: Rect,
+) {
     app.regions.borrow_mut().keys.push((action, rect));
     pointer::action(cx, rect);
 }

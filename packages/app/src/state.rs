@@ -621,6 +621,25 @@ pub enum PaletteTarget {
         /// Its code location.
         location: String,
     },
+    /// Use an assistant model (`None`: Bcode's default).
+    Model(Option<usize>),
+    /// Open a saved assistant conversation (session id).
+    Conversation(String),
+    /// Start a new assistant conversation.
+    NewConversation,
+}
+
+/// What a palette lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaletteMode {
+    /// Commands and everything to jump to.
+    Commands,
+    /// The assets on screen, to go to one.
+    Find,
+    /// The assistant's models.
+    Models,
+    /// The assistant's saved conversations.
+    Conversations,
 }
 
 /// What a one-line prompt's answer is for (each leads to a confirmed write).
@@ -679,10 +698,10 @@ pub enum Modal {
         /// Scroll offset.
         scroll: usize,
     },
-    /// Jump anywhere.
+    /// Jump anywhere, or pick from one kind of thing.
     Palette {
-        /// Only the assets on screen, to go to one (find).
-        find: bool,
+        /// What it lists.
+        mode: PaletteMode,
         /// Query.
         query: TextField,
         /// Matching items.
@@ -811,6 +830,8 @@ pub struct Regions {
     pub jobs: Vec<(String, String, Rect)>,
     /// The text box with the keyboard (a click moves its cursor).
     pub field: Option<FieldRegion>,
+    /// Assistant reasoning blocks' fold rows (transcript item index).
+    pub reasoning: Vec<(usize, Rect)>,
 }
 
 /// Where a text box's text was drawn.
@@ -1042,6 +1063,7 @@ impl App {
                 app.restore_session(session);
             }
             app.first_run_tip(file.tip_shown);
+            app.assistant.remembered = file.assistant.clone();
         }
         if let Some((screen, filter)) = launch.filter {
             app.tab = screen;

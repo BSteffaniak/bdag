@@ -422,6 +422,8 @@ impl App {
             | Action::ListMenuToggle
             | Action::MenuConfirm
             | Action::MenuClose => self.menu_action(action),
+            Action::MenuDelete => self.delete_highlighted_conversation(),
+            Action::MenuEffort => self.picker_effort(),
             Action::ConfirmYes => self.confirm_action(),
             Action::ConfirmNo => self.cancel_action(),
             Action::ScrollUp
@@ -458,6 +460,8 @@ impl App {
             | Action::AssistantNew
             | Action::AssistantHistory
             | Action::AssistantModel
+            | Action::AssistantEffort
+            | Action::AssistantThinking
             | Action::AssistantOpen
             | Action::AssistantWider
             | Action::AssistantNarrower
@@ -971,6 +975,9 @@ impl App {
                             Some(PaletteTarget::LaunchJob { job, location }) => {
                                 self.prompt_launch_job(job, location)
                             }
+                            Some(PaletteTarget::Model(index)) => self.choose_model(index),
+                            Some(PaletteTarget::Conversation(id)) => self.assistant_open(id),
+                            Some(PaletteTarget::NewConversation) => self.assistant_new(),
                             None => Update::redraw(),
                         }
                     }
@@ -1109,20 +1116,11 @@ impl App {
             }
             Action::AssistantNew => self.assistant_new(),
             Action::AssistantHistory => self.assistant_history(),
-            Action::AssistantModel => {
-                let n = self.assistant.models.len();
-                if n > 0 {
-                    self.assistant.model = match self.assistant.model {
-                        None => Some(0),
-                        Some(i) if i + 1 < n => Some(i + 1),
-                        Some(_) => None,
-                    };
-                    let label = self
-                        .assistant
-                        .model_choice()
-                        .map_or_else(|| "default model".to_owned(), |m| m.label);
-                    self.toast(Tone::Info, format!("Model: {label}"));
-                }
+            Action::AssistantModel => self.open_model_picker(),
+            Action::AssistantEffort => self.cycle_effort(),
+            Action::AssistantThinking => {
+                self.assistant.show_reasoning = !self.assistant.show_reasoning;
+                self.assistant.reasoning_open.clear();
                 Update::redraw()
             }
             Action::AssistantOpen => {

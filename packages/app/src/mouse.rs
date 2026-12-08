@@ -195,6 +195,14 @@ impl App {
         if let Some((action, _)) = regions.keys.iter().find(|(_, r)| contains(*r, x, y)) {
             return self.dispatch_action(*action);
         }
+        if let Some((item, _)) = regions.reasoning.iter().find(|(_, r)| contains(*r, x, y)) {
+            let item = *item;
+            if !self.assistant.reasoning_open.remove(&item) {
+                self.assistant.reasoning_open.insert(item);
+            }
+            self.focus = crate::state::Focus::Assistant;
+            return Update::redraw();
+        }
         if let Some((job, location, _)) = regions.jobs.iter().find(|(_, _, r)| contains(*r, x, y)) {
             return self.prompt_launch_job(job.clone(), location.clone());
         }

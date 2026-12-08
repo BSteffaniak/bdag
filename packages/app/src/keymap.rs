@@ -379,6 +379,8 @@ actions! {
     MenuPageDown => Menu, "page-down", "page down", "Down a page", "", false, ["pagedown"];
     MenuConfirm => Menu, "confirm", "choose", "Choose the entry", "", false, ["enter"];
     MenuClose => Menu, "close", "close", "Close", "", false, ["escape"];
+    MenuEffort => Menu, "effort", "effort", "Next reasoning effort (the model picker)", "", false, ["tab"];
+    MenuDelete => Menu, "delete", "delete", "Delete the entry (an assistant conversation)", "", false, ["alt+d"];
     ListMenuUp => ListMenu, "up", "up", "Previous entry", "", false, ["k"];
     ListMenuDown => ListMenu, "down", "down", "Next entry", "", false, ["j"];
     ListMenuToggle => ListMenu, "toggle", "toggle", "Toggle the entry", "", false, ["space"];
@@ -423,8 +425,10 @@ actions! {
     AssistantSend => Assistant, "send", "send", "Send the message", "", false, ["enter"];
     AssistantEscape => Assistant, "escape", "stop / leave", "Stop the answer, or leave the panel", "", false, ["escape"];
     AssistantNew => Assistant, "new", "new", "Start a new conversation", "", false, ["alt+n"];
-    AssistantHistory => Assistant, "history", "history", "Past conversations", "", false, ["alt+h"];
-    AssistantModel => Assistant, "model", "model", "Next model", "", false, ["alt+m"];
+    AssistantHistory => Assistant, "history", "conversations", "Open or delete a past conversation", "", false, ["alt+h"];
+    AssistantModel => Assistant, "model", "model", "Choose the model", "", false, ["alt+m"];
+    AssistantThinking => Assistant, "thinking", "thinking", "Show or hide the model's reasoning", "", false, ["alt+t"];
+    AssistantEffort => Assistant, "effort", "effort", "Next reasoning effort for the model", "", false, ["shift+tab"];
     AssistantOpen => Assistant, "open", "open", "Open the conversation whose id is typed", "", false, ["alt+o"];
     AssistantWider => Assistant, "wider", "wider", "Widen the panel", "", false, ["alt+left"];
     AssistantNarrower => Assistant, "narrower", "narrower", "Narrow the panel", "", false, ["alt+right"];

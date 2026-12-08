@@ -391,6 +391,7 @@ impl Attached {
         text: &str,
         context: Vec<ContextBlock>,
         choice: Option<&ModelChoice>,
+        effort: Option<&str>,
     ) -> Result<String, AssistantError> {
         if !lock(&self.claimed).contains(session_id) {
             self.claim(session_id).await?;
@@ -403,7 +404,7 @@ impl Attached {
                 provider: Some(choice.provider.clone()).filter(|provider| !provider.is_empty()),
                 model: choice.model.clone(),
             }),
-            effort: None,
+            effort: effort.map(str::to_owned),
             agent: Some(PROFILE_ID.to_owned()),
         };
         match self.client.request(request).await? {
@@ -458,8 +459,22 @@ impl Attached {
                 label: model.display_name.unwrap_or_else(|| model.model.clone()),
                 provider: model.provider,
                 model: model.model,
+                efforts: model.efforts,
+                input_usd_per_million: model.input_usd_per_million,
+                output_usd_per_million: model.output_usd_per_million,
             })
             .collect())
+    }
+
+    /// Delete a conversation.
+    ///
+    /// # Errors
+    ///
+    /// * [`AssistantError::Bcode`] when Bcode refuses or the bridge is gone
+    pub async fn delete(&self, session_id: &str) -> Result<(), AssistantError> {
+        self.client.delete(session_id).await?;
+        lock(&self.claimed).remove(session_id);
+        Ok(())
     }
 
     /// The command that opens a conversation in `bcode tui`.
@@ -749,9 +764,12 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn turns_claim_conversations_this_connection_has_not() {
         let (attached, _events, requests) = scripted(|_, _| Vec::new()).await;
-        attached.submit("s1", "hi", Vec::new(), None).await.unwrap();
         attached
-            .submit("s1", "again", Vec::new(), None)
+            .submit("s1", "hi", Vec::new(), None, None)
+            .await
+            .unwrap();
+        attached
+            .submit("s1", "again", Vec::new(), None, None)
             .await
             .unwrap();
         let created = attached
@@ -759,7 +777,7 @@ pub(crate) mod tests {
             .await
             .unwrap();
         attached
-            .submit(&created.id, "new", Vec::new(), None)
+            .submit(&created.id, "new", Vec::new(), None, None)
             .await
             .unwrap();
         assert_eq!(

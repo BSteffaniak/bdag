@@ -304,7 +304,7 @@ pub struct ConversationSummary {
 }
 
 /// A model the user can pick.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ModelChoice {
     /// Provider id.
     pub provider: String,
@@ -312,6 +312,27 @@ pub struct ModelChoice {
     pub model: String,
     /// Display label.
     pub label: String,
+    /// Reasoning efforts it accepts (`low`, `medium`, `high`, …), if any.
+    #[serde(default)]
+    pub efforts: Vec<String>,
+    /// US dollars per million input tokens, when priced.
+    #[serde(default)]
+    pub input_usd_per_million: Option<f64>,
+    /// US dollars per million output tokens, when priced.
+    #[serde(default)]
+    pub output_usd_per_million: Option<f64>,
+}
+
+impl ModelChoice {
+    /// `provider/model`, how a choice is remembered.
+    #[must_use]
+    pub fn id(&self) -> String {
+        if self.provider.is_empty() {
+            self.model.clone()
+        } else {
+            format!("{}/{}", self.provider, self.model)
+        }
+    }
 }
 
 /// What the assistant reports to the app.

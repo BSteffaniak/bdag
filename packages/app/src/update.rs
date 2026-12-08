@@ -1221,7 +1221,7 @@ impl App {
 
     pub(crate) fn open_palette(&mut self) -> Update<Msg> {
         self.modal = Some(Modal::Palette {
-            find: false,
+            mode: crate::state::PaletteMode::Commands,
             query: crate::field::TextField::new(
                 "run a command, or jump to an asset, run, sensor, backfill…",
             ),
@@ -1235,7 +1235,7 @@ impl App {
     /// Find an asset on screen and go to it.
     pub(crate) fn open_find(&mut self) -> Update<Msg> {
         self.modal = Some(Modal::Palette {
-            find: true,
+            mode: crate::state::PaletteMode::Find,
             query: crate::field::TextField::new("find an asset on screen"),
             items: Vec::new(),
             rows: bmux_tui_components::uniform_list::UniformListState::default(),
@@ -1270,14 +1270,15 @@ impl App {
 
     /// Rebuild palette matches for the current query.
     pub fn refresh_palette(&mut self) {
-        let (query, find) = match &self.modal {
-            Some(Modal::Palette { query, find, .. }) => (query.value().to_owned(), *find),
+        let (query, mode) = match &self.modal {
+            Some(Modal::Palette { query, mode, .. }) => (query.value().to_owned(), *mode),
             _ => return,
         };
-        let items = if find {
-            find_items(self, &query)
-        } else {
-            palette_items(self, &query)
+        let items = match mode {
+            crate::state::PaletteMode::Commands => palette_items(self, &query),
+            crate::state::PaletteMode::Find => find_items(self, &query),
+            crate::state::PaletteMode::Models => self.model_items(&query),
+            crate::state::PaletteMode::Conversations => self.conversation_items(&query),
         };
         if let Some(Modal::Palette {
             items: slot, rows, ..

@@ -29,6 +29,8 @@ pub struct StateFile {
     pub sessions: BTreeMap<String, Session>,
     /// The first-run tip has been shown.
     pub tip_shown: bool,
+    /// The assistant's model and reasoning effort.
+    pub assistant: crate::assistant_pick::Remembered,
 }
 
 /// Where one environment was left.

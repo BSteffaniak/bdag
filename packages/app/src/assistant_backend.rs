@@ -54,6 +54,10 @@ impl App {
         self.unavailable()
     }
 
+    pub(crate) fn assistant_delete(&mut self, _id: String) -> Update<Msg> {
+        self.unavailable()
+    }
+
     pub(crate) fn assistant_open(&mut self, _id: String) -> Update<Msg> {
         self.unavailable()
     }
@@ -174,8 +178,9 @@ mod backend {
         pub(crate) fn assistant_submit(&mut self, text: String) -> Update<Msg> {
             let context = self.turn_context();
             let model = self.assistant.model_choice();
+            let effort = self.assistant.effort.clone();
             self.assistant_call(move |a| async move {
-                a.submit(&text, &context, model.as_ref())
+                a.submit(&text, &context, model.as_ref(), effort.as_deref())
                     .await
                     .map(|_| None)
             })
@@ -204,18 +209,24 @@ mod backend {
             self.assistant_call(|a| async move { a.new_conversation().await.map(|_| None) })
         }
 
+        /// Open the conversation picker; the list refreshes behind it
+        /// (`list_conversations` emits `Conversations` itself).
         pub(crate) fn assistant_history(&mut self) -> Update<Msg> {
-            // `list_conversations` emits `Conversations` itself.
-            self.assistant_call(|a| async move { a.list_conversations().await.map(|_| None) })
+            let update = self.open_conversation_picker();
+            update.merge(
+                self.assistant_call(|a| async move { a.list_conversations().await.map(|_| None) }),
+            )
+        }
+
+        pub(crate) fn assistant_delete(&mut self, id: String) -> Update<Msg> {
+            self.assistant_call(
+                move |a| async move { a.delete_conversation(&id).await.map(|()| None) },
+            )
         }
 
         pub(crate) fn assistant_open(&mut self, id: String) -> Update<Msg> {
             if id.is_empty() {
-                self.toast(
-                    Tone::Info,
-                    "Type a conversation id (alt+h lists them), then alt+o",
-                );
-                return Update::redraw();
+                return self.open_conversation_picker();
             }
             self.assistant_call(move |a| async move {
                 let list = a.list_conversations().await?;

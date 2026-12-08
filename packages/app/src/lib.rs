@@ -20,6 +20,7 @@ mod actions;
 pub mod appearance;
 mod assistant;
 mod assistant_backend;
+pub mod assistant_pick;
 pub mod commands;
 mod compare;
 pub mod context;

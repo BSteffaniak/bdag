@@ -264,11 +264,12 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
             });
         }
         Modal::Palette {
-            find,
+            mode,
             query,
             items,
             rows,
         } => {
+            use crate::state::PaletteMode;
             let w = 100.min(stage.width.saturating_sub(4));
             let h = 18.min(stage.height);
             let area = Rect::new(stage.x + (stage.width - w) / 2, stage.y + 1, w, h);
@@ -276,7 +277,12 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
                 cx,
                 area,
                 &theme,
-                if *find { " Find asset " } else { " Commands " },
+                match mode {
+                    PaletteMode::Commands => " Commands ",
+                    PaletteMode::Find => " Find asset ",
+                    PaletteMode::Models => " Assistant model ",
+                    PaletteMode::Conversations => " Assistant conversations ",
+                },
             );
             app.regions.borrow_mut().modal = Some(area);
             let (mut spans, bar) = ui::field_or_placeholder(
@@ -294,12 +300,41 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
                 inner.width.saturating_sub(2),
                 bar,
             );
+            // Pickers name their keys on the last row.
+            let footer_actions: Vec<(Action, &'static str)> = match mode {
+                PaletteMode::Models => vec![
+                    (Action::MenuConfirm, "use"),
+                    (Action::MenuEffort, "effort"),
+                    (Action::MenuClose, "close"),
+                ],
+                PaletteMode::Conversations => vec![
+                    (Action::MenuConfirm, "open"),
+                    (Action::MenuDelete, "delete"),
+                    (Action::MenuClose, "close"),
+                ],
+                PaletteMode::Commands | PaletteMode::Find => Vec::new(),
+            };
+            let footer_h = u16::from(!footer_actions.is_empty());
             let list_area = Rect::new(
                 inner.x,
                 inner.y + 2,
                 inner.width,
-                inner.height.saturating_sub(2),
+                inner.height.saturating_sub(2 + footer_h),
             );
+            if footer_h > 0 {
+                let note = match mode {
+                    PaletteMode::Models => app.assistant.effort.as_ref().map_or_else(
+                        || "effort: model default".to_owned(),
+                        |e| format!("effort: {e}"),
+                    ),
+                    _ => format!("{}", items.len().saturating_sub(1)),
+                };
+                footer = Some(Footer {
+                    area: ui::row(inner, inner.height.saturating_sub(1)),
+                    actions: footer_actions,
+                    note,
+                });
+            }
             let items = items.clone();
             UniformList::new("palette", items.len()).paint(
                 list_area,
@@ -326,6 +361,9 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
                         PaletteTarget::Env(_) => "⇄ ",
                         PaletteTarget::Open(_) | PaletteTarget::Find(_) => "◇ ",
                         PaletteTarget::LaunchJob { .. } => "▶ ",
+                        PaletteTarget::Model(_)
+                        | PaletteTarget::Conversation(_)
+                        | PaletteTarget::NewConversation => "",
                     };
                     ui::put(
                         cx,

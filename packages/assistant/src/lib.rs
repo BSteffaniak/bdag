@@ -329,8 +329,8 @@ impl Assistant {
     }
 
     /// Send a message (starting a conversation when none is open) with the
-    /// screen and focus as context, with `model` (Bcode's default when
-    /// `None`). Returns the turn id.
+    /// screen and focus as context, with `model` and reasoning `effort`
+    /// (Bcode's defaults when `None`). Returns the turn id.
     ///
     /// # Errors
     ///
@@ -340,6 +340,7 @@ impl Assistant {
         text: &str,
         context: &TurnContext,
         model: Option<&ModelChoice>,
+        effort: Option<&str>,
     ) -> Result<String, String> {
         let session_id = match self.session_id() {
             Some(id) => id,
@@ -347,9 +348,36 @@ impl Assistant {
         };
         self.inner
             .bridge
-            .submit(&session_id, text, context::blocks(context), model)
+            .submit(&session_id, text, context::blocks(context), model, effort)
             .await
             .map_err(|e| e.to_string())
+    }
+
+    /// Delete a saved conversation (closing it when it is open), then send
+    /// the remaining ones as [`AssistantEvent::Conversations`].
+    ///
+    /// # Errors
+    ///
+    /// * Bcode's message when it refuses or the bridge is gone
+    pub async fn delete_conversation(&self, session_id: &str) -> Result<(), String> {
+        let observation = {
+            let mut state = lock(&self.inner.state);
+            if state.session_id.as_deref() == Some(session_id) {
+                state.session_id = None;
+                state.observation.take()
+            } else {
+                None
+            }
+        };
+        if let Some(observation) = observation {
+            let _ = self.inner.bridge.stop_observing(&observation).await;
+        }
+        self.inner
+            .bridge
+            .delete(session_id)
+            .await
+            .map_err(|e| e.to_string())?;
+        self.list_conversations().await.map(|_| ())
     }
 
     /// Cancel the open conversation's running turn.
@@ -554,7 +582,10 @@ mod tests {
             focus: Some("an error".to_owned()),
             ..TurnContext::default()
         };
-        assistant.submit("why?", &context, None).await.unwrap();
+        assistant
+            .submit("why?", &context, None, None)
+            .await
+            .unwrap();
         assert_eq!(assistant.session_id().as_deref(), Some("new"));
 
         let mut transcript = None;

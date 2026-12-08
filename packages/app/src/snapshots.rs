@@ -205,3 +205,13 @@ fn snapshot_context_menu() {
     )));
     check("context_menu", &mut app);
 }
+
+#[test]
+fn snapshot_model_picker() {
+    let mut app = app_with_data("staging");
+    app.assistant.models = crate::tests::sample_models();
+    app.assistant.model = Some(1);
+    app.assistant.effort = Some("high".to_owned());
+    let _ = app.open_model_picker();
+    check("model_picker", &mut app);
+}

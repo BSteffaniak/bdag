@@ -55,6 +55,18 @@ pub struct Panel {
     pub models: Vec<ModelChoice>,
     /// Chosen model (None = Bcode's default).
     pub model: Option<usize>,
+    /// Chosen reasoning effort (None = the model's default).
+    pub effort: Option<String>,
+    /// The model and effort remembered from earlier runs.
+    pub remembered: crate::assistant_pick::Remembered,
+    /// Saved conversations, as last listed.
+    pub conversations: Vec<bdag_assistant_models::ConversationSummary>,
+    /// The conversation a second delete press removes.
+    pub delete_armed: Option<String>,
+    /// Reasoning blocks unfolded (transcript item index).
+    pub reasoning_open: std::collections::BTreeSet<usize>,
+    /// Every reasoning block unfolded.
+    pub show_reasoning: bool,
     /// The Bcode backend.
     #[cfg(feature = "assistant")]
     pub backend: Option<bdag_assistant::Assistant>,
@@ -80,6 +92,12 @@ impl Panel {
             scroll: 0,
             models: Vec::new(),
             model: None,
+            effort: None,
+            remembered: crate::assistant_pick::Remembered::default(),
+            conversations: Vec::new(),
+            delete_armed: None,
+            reasoning_open: std::collections::BTreeSet::new(),
+            show_reasoning: false,
             #[cfg(feature = "assistant")]
             backend: None,
         }
@@ -365,6 +383,7 @@ impl App {
             AssistantEvent::Ready { runtime, models } => {
                 self.assistant.status = Status::Ready(runtime);
                 self.assistant.models = models;
+                self.restore_model();
                 Update::redraw()
             }
             AssistantEvent::Unavailable(reason) => {
@@ -377,6 +396,15 @@ impl App {
                         && self.assistant.transcript.as_ref().is_none_or(|t| {
                             t.pending_permissions != transcript.pending_permissions
                         });
+                // Folds belong to one conversation.
+                if self
+                    .assistant
+                    .transcript
+                    .as_ref()
+                    .is_none_or(|t| t.session_id != transcript.session_id)
+                {
+                    self.assistant.reasoning_open.clear();
+                }
                 self.assistant.transcript = Some(transcript);
                 if became_pending {
                     self.assistant.open = true;
@@ -384,29 +412,7 @@ impl App {
                 }
                 Update::redraw()
             }
-            AssistantEvent::Conversations(list) => {
-                if list.is_empty() {
-                    self.toast(Tone::Info, "No saved conversations yet");
-                } else {
-                    let lines = list
-                        .iter()
-                        .map(|c| {
-                            format!(
-                                "{}  {}  ({})",
-                                &c.session_id[..8.min(c.session_id.len())],
-                                c.title,
-                                ago(c.updated, now())
-                            )
-                        })
-                        .collect();
-                    self.modal = Some(crate::state::Modal::Text {
-                        title: "Conversations (open with alt+o <id>)".to_owned(),
-                        lines,
-                        scroll: 0,
-                    });
-                }
-                Update::redraw()
-            }
+            AssistantEvent::Conversations(list) => self.conversations_arrived(list),
             AssistantEvent::Host(request) => self.answer_host(request),
             AssistantEvent::ClaimLost(id) => {
                 self.toast(
