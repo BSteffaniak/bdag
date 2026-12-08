@@ -2091,3 +2091,103 @@ fn run_steps_and_log_are_panes_and_errors_are_one_key_away() {
     assert!(text.contains("≡ Log  run aaaaaaaa"), "{text}");
     assert_eq!(app.focus, Focus::Detail);
 }
+
+/// Paint and adapt a frame as the terminal would get it.
+fn frame_buffer(app: &mut App, w: u16, h: u16) -> bmux_tui::buffer::Buffer {
+    use bmux_tui::frame::Frame;
+    use bmux_tui::paint::PaintCx;
+    let mut buffer = bmux_tui::buffer::Buffer::empty(bmux_tui::geometry::Rect::new(0, 0, w, h));
+    {
+        let mut frame = Frame::new(&mut buffer);
+        let mut cx = PaintCx::new(&mut frame);
+        crate::view::render(app, &mut cx);
+    }
+    if app.output.adapts(&app.theme) {
+        app.output.adapt(&mut buffer, &app.theme);
+    }
+    buffer
+}
+
+#[test]
+fn ascii_mode_draws_every_screen_in_plain_ascii() {
+    let mut app = app_with_big_graph();
+    app.output.ascii = true;
+    let mut frames = Vec::new();
+    frames.push(screen(&mut app, 160, 44));
+    let _ = app.on_event(&ch('V'));
+    frames.push(screen(&mut app, 160, 44));
+    let _ = app.on_event(&ch('Z'));
+    frames.push(screen(&mut app, 160, 44));
+    let _ = app.on_event(&ch(':'));
+    frames.push(screen(&mut app, 160, 44));
+    let _ = app.on_event(&key(KeyCode::Escape));
+    let mut data = app_with_data("staging");
+    data.output.ascii = true;
+    for tab in ['2', '3', '4', '5', '1', '?'] {
+        let _ = data.on_event(&ch(tab));
+        frames.push(screen(&mut data, 160, 40));
+    }
+    for frame in frames {
+        if let Some(c) = frame.chars().find(|c| !c.is_ascii()) {
+            panic!("{c:?} in an ASCII frame:\n{frame}");
+        }
+    }
+}
+
+#[test]
+fn monochrome_reverses_highlights_and_native_colors_use_the_terminals() {
+    use bmux_tui::geometry::Point;
+    use bmux_tui::style::{Color, Modifier};
+    let mut app = app_with_data("staging");
+    app.output.depth = bmux_tui::capabilities::TerminalColorDepth::Monochrome;
+    let buffer = frame_buffer(&mut app, 160, 40);
+    let text = screen(&mut app, 160, 40);
+    // The selected asset's row is reversed; plain rows are not.
+    let row = text
+        .lines()
+        .position(|l| l.contains("▌· bronze/eu/orders/orders_raw"))
+        .unwrap();
+    let col = text.lines().nth(row).unwrap().find("bronze").unwrap();
+    let at = |y: usize| {
+        let x = text.lines().nth(y).unwrap()[..col].chars().count();
+        buffer
+            .get(Point::new(
+                u16::try_from(x).unwrap(),
+                u16::try_from(y).unwrap(),
+            ))
+            .unwrap()
+            .style
+    };
+    assert!(
+        at(row).modifiers.contains(Modifier::REVERSED),
+        "the selection stands out"
+    );
+    let plain = text
+        .lines()
+        .position(|l| l.contains(" · gold/sales/revenue"))
+        .unwrap();
+    assert!(!at(plain).modifiers.contains(Modifier::REVERSED));
+
+    // A theme whose canvas is the terminal's background writes it as such.
+    let mut app = app_with_data("staging");
+    let mut theme = bdag_theme::Theme::VAULT;
+    theme.native.insert(theme.surface, Color::Default);
+    theme.native.insert(theme.error, Color::Red);
+    app.theme = theme;
+    let buffer = frame_buffer(&mut app, 160, 40);
+    let surface = Some(bdag_theme::color(bdag_theme::Theme::VAULT.surface));
+    assert!(buffer.cells().iter().all(|c| c.style.bg != surface));
+    assert!(
+        buffer
+            .cells()
+            .iter()
+            .any(|c| c.style.bg == Some(Color::Default))
+    );
+    assert!(
+        buffer
+            .cells()
+            .iter()
+            .all(|c| c.style.fg != Some(bdag_theme::color(bdag_theme::Theme::VAULT.error))),
+        "error text uses the terminal's red"
+    );
+}

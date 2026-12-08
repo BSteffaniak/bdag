@@ -19,7 +19,7 @@ use bcode_tui_theme::definition::ResolvedThemeDefinition;
 use bmux_color::Rgb;
 use bmux_tui::style::{Color, Style};
 
-use crate::Theme;
+use crate::{NativeColors, Theme};
 
 /// Minimum contrast of body text on every surface.
 pub const TEXT_CONTRAST: f64 = 4.5;
@@ -148,7 +148,17 @@ impl Theme {
     /// bdag's colors for a resolved bcode theme.
     #[must_use]
     pub fn from_definition(theme: &ResolvedThemeDefinition) -> Self {
-        let fallback = Self::VAULT;
+        Self::from_definition_on(theme, false)
+    }
+
+    /// Like [`Self::from_definition`], for a terminal whose own background
+    /// is light (`light`) or dark: colors a theme leaves to the terminal
+    /// start from a light or dark base, and are recorded in
+    /// [`Self::native`] so output can use the terminal's colors exactly.
+    #[must_use]
+    #[allow(clippy::too_many_lines)] // one semantic role after another
+    pub fn from_definition_on(theme: &ResolvedThemeDefinition, light: bool) -> Self {
+        let fallback = if light { Self::PAPER } else { Self::VAULT };
         let fg = |role: &str| theme.style(role).and_then(|s: Style| s.fg);
         let bg = |role: &str| theme.style(role).and_then(|s: Style| s.bg);
         let palette = |name: &str| theme.color(name);
@@ -199,7 +209,7 @@ impl Theme {
             .map(|step| mix(selection, canvas, f64::from(step) / 20.0))
             .find(|s| contrast(text, *s) >= TEXT_CONTRAST)
             .unwrap_or(canvas);
-        Self {
+        let mut out = Self {
             name: intern(&theme.id),
             bg: canvas,
             surface: canvas,
@@ -228,7 +238,44 @@ impl Theme {
             info,
             special: rgb(palette("magenta"), fallback.special),
             selection,
+            native: NativeColors::NONE,
+        };
+        // Colors the theme leaves to the terminal: record what each stands
+        // for, unless contrast fixes changed it.
+        let mut native = NativeColors::NONE;
+        let roles: [(Option<Color>, Rgb); 10] = [
+            (bg("canvas").or_else(|| palette("background")), out.bg),
+            (fg("text.primary").or_else(|| palette("text")), out.text),
+            (fg("text.muted").or_else(|| palette("comment")), out.muted),
+            (
+                fg("border.default").or_else(|| palette("border")),
+                out.border,
+            ),
+            (
+                palette("accent").or_else(|| fg("border.focused")),
+                out.accent,
+            ),
+            (fg("state.info").or_else(|| palette("info")), out.info),
+            (
+                fg("state.success").or_else(|| palette("success")),
+                out.success,
+            ),
+            (
+                fg("state.warning").or_else(|| palette("warning")),
+                out.warning,
+            ),
+            (fg("state.error").or_else(|| palette("error")), out.error),
+            (palette("magenta"), out.special),
+        ];
+        for (source, rgb) in roles {
+            if let Some(c) = source.filter(|c| !matches!(c, Color::Rgb(..)))
+                && rgb_of(c, rgb) == rgb
+            {
+                native.insert(rgb, c);
+            }
         }
+        out.native = native;
+        out
     }
 }
 
@@ -396,5 +443,17 @@ mod tests {
         assert_eq!(rgb_of(Color::Indexed(16), f), Rgb::new(0, 0, 0));
         assert_eq!(rgb_of(Color::Indexed(231), f), Rgb::new(255, 255, 255));
         assert_eq!(rgb_of(Color::Indexed(232), f), Rgb::new(8, 8, 8));
+    }
+
+    #[test]
+    fn terminal_native_records_the_terminal_colors() {
+        let dir = tempfile::tempdir().unwrap();
+        write_palettes(dir.path());
+        let (theme, _) = resolve(dir.path(), "terminal-native");
+        assert_eq!(theme.native.get(theme.bg), Some(Color::Default));
+        assert_eq!(theme.native.get(theme.error), Some(Color::Red));
+        // bdag's own palettes are exact.
+        let (vault, _) = resolve(dir.path(), "bdag-vault");
+        assert!(vault.native.is_empty());
     }
 }

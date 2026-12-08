@@ -62,6 +62,9 @@ pub struct Appearance {
     pub pinned: Option<String>,
     /// Problems found while loading.
     pub diagnostics: Vec<String>,
+    /// The terminal's own background is light (themes that leave colors to
+    /// the terminal start from a light base).
+    pub light: bool,
 }
 
 impl Appearance {
@@ -69,8 +72,10 @@ impl Appearance {
     #[must_use]
     pub fn load(theme_pin: Option<&str>) -> Self {
         let sources = sources(theme_pin, &ProcessConfigEnvironment);
-        let resolution = sources.0.resolve(TerminalCapabilities::detect().background);
+        let background = TerminalCapabilities::detect().background;
+        let resolution = sources.0.resolve(background);
         Self {
+            light: background == TerminalBackground::Light,
             live: Arc::new(LiveAppearance::new(resolution)),
             state_file: default_tui_state_path_with_environment(&ProcessConfigEnvironment),
             pinned: theme_pin.map(str::to_owned),
@@ -84,6 +89,7 @@ impl Appearance {
     pub fn with_sources(sources: AppearanceSources, state_file: PathBuf) -> Self {
         let resolution = sources.resolve(TerminalBackground::Unknown);
         Self {
+            light: false,
             live: Arc::new(LiveAppearance::new(resolution)),
             state_file,
             pinned: None,
@@ -95,7 +101,7 @@ impl Appearance {
     /// The theme for the presented appearance.
     #[must_use]
     pub fn theme(&self) -> Theme {
-        theme_of(&self.live.current())
+        theme_of(&self.live.current(), self.light)
     }
 
     /// Restyle on changes while bdag runs; `notify` is called (from the
@@ -118,13 +124,14 @@ impl Appearance {
     }
 }
 
-/// bdag's colors for a resolution (bdag's default when it does not resolve).
+/// bdag's colors for a resolution (bdag's default when it does not resolve),
+/// on a terminal whose background is light or not.
 #[must_use]
-pub fn theme_of(resolution: &AppearanceResolution) -> Theme {
+pub fn theme_of(resolution: &AppearanceResolution, light: bool) -> Theme {
     resolution
         .resolved
         .as_ref()
-        .map_or(Theme::VAULT, Theme::from_definition)
+        .map_or(Theme::VAULT, |r| Theme::from_definition_on(r, light))
 }
 
 /// Where bdag writes its own palettes for discovery.
@@ -238,7 +245,10 @@ pub struct Picker {
 impl App {
     /// Present an appearance.
     fn present(&mut self, resolution: &AppearanceResolution) {
-        self.theme = theme_of(resolution);
+        self.theme = theme_of(
+            resolution,
+            self.appearance.as_ref().is_some_and(|a| a.light),
+        );
     }
 
     /// The watcher has a new appearance: present it unless the picker previews.

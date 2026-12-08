@@ -48,7 +48,30 @@ impl Program for BdagProgram {
 }
 
 fn render_program(program: &mut BdagProgram, cx: &mut PaintCx<'_, '_>) {
-    render(&mut program.app, cx);
+    let app = &mut program.app;
+    if !app.output.adapts(&app.theme) {
+        render(app, cx);
+        return;
+    }
+    // Paint aside, adapt the cells, then copy them in (with the hit regions
+    // painted, which the copy does not carry).
+    let area = cx.clip();
+    let mut buffer = bmux_tui::buffer::Buffer::empty(area);
+    let hits = {
+        let mut frame = bmux_tui::frame::Frame::new(&mut buffer);
+        {
+            let mut scratch = PaintCx::new(&mut frame);
+            render(app, &mut scratch);
+        }
+        frame.hits().regions().to_vec()
+    };
+    app.output.adapt(&mut buffer, &app.theme);
+    for y in 0..area.height {
+        cx.copy_cells(&buffer, y, 0..area.width);
+    }
+    for hit in hits {
+        cx.push_hit(hit);
+    }
 }
 
 /// Run the TUI until the user quits. Takes over the terminal and always
@@ -78,7 +101,10 @@ async fn run_in_terminal(guard: &mut TerminalGuard<Stdout>, app: App) -> Result<
         .writer_mut()
         .ok_or_else(|| std::io::Error::other("terminal guard does not own stdout"))?;
     let size = terminal_size()?;
-    let terminal = Terminal::new(writer, Rect::new(0, 0, size.width, size.height));
+    let mut terminal = Terminal::new(writer, Rect::new(0, 0, size.width, size.height));
+    let mut app = app;
+    app.output = crate::output::Output::detect(&app.config.ui);
+    terminal.set_color_depth(app.output.depth);
     let presenter = TerminalPresenter::new(terminal, render_program);
     let hub = app.hub.clone();
     let appearance_hub = app.hub.clone();

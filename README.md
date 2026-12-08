@@ -99,7 +99,14 @@ your own theme files, and bdag's four (vault, midnight, aurora, paper, as
 whole UI restyles as you move, `enter` saves bdag's own choice, `esc`
 restores, `tab` reaches bcode's contrast and color controls. Until you
 choose, bdag follows bcode's choice; `theme = "…"` in bdag's config pins a
-palette.
+palette. Themes that use the terminal's own colors (`terminal-native`) are
+drawn in them: its background, foreground and ANSI palette.
+
+**Terminals.** bdag draws in as many colors as the terminal reports
+(`COLORTERM`, `TERM`), honors `NO_COLOR` (highlights become reverse video),
+and draws plain ASCII when the locale is not UTF-8 or on the Linux console.
+`[ui] color = "auto" | "truecolor" | "256" | "16" | "none"` and
+`glyphs = "auto" | "unicode" | "ascii"` override the detection.
 
 **Panes.** Every panel is a window: drag the border between two to resize,
 use the title-row controls (`┤ ▾ ⤢ × ├`: minimize to a strip, maximize,
@@ -124,7 +131,10 @@ description. Drag or `HJKL` to pan; `hjkl` moves to the nearest asset in that
 direction; `0` fits everything, `.` focuses the selection, `F` fits its
 lineage, `t` dims everything outside it. Click selects, a second click (or
 `enter`) opens the detail pane, and every asset action (`m`, `n`, …) works
-on the selection. A minimap appears when the graph does not fit.
+on the selection. A minimap appears when the graph does not fit. `z` folds
+the selection's group into one node (`alt+z` its code location, `Z` every
+group), `ctrl+f` finds an asset and flies to it, and running assets pulse
+while edges out of failures are tinted.
 
 Writes (materialize, backfill, re-execute, terminate, start/stop, reload)
 always show what will happen and ask first. `--read-only` or

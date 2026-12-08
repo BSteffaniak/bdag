@@ -68,6 +68,48 @@ pub struct Theme {
     pub special: Rgb,
     /// Selected row background.
     pub selection: Rgb,
+    /// Which of these colors stand for the terminal's own colors (its
+    /// default foreground or background, or an ANSI palette entry), so
+    /// output can use those instead of the approximations.
+    pub native: NativeColors,
+}
+
+/// Up to [`NativeColors::MAX`] theme colors that stand for terminal colors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct NativeColors([Option<(Rgb, Color)>; Self::MAX]);
+
+impl NativeColors {
+    /// How many are kept.
+    pub const MAX: usize = 16;
+    /// None: every color is exact.
+    pub const NONE: Self = Self([None; Self::MAX]);
+
+    /// Record that `rgb` stands for the terminal color `native` (first
+    /// record wins; extras beyond the capacity are dropped).
+    pub fn insert(&mut self, rgb: Rgb, native: Color) {
+        if self.get(rgb).is_some() {
+            return;
+        }
+        if let Some(slot) = self.0.iter_mut().find(|s| s.is_none()) {
+            *slot = Some((rgb, native));
+        }
+    }
+
+    /// The terminal color `rgb` stands for, if any.
+    #[must_use]
+    pub fn get(&self, rgb: Rgb) -> Option<Color> {
+        self.0
+            .iter()
+            .flatten()
+            .find(|(r, _)| *r == rgb)
+            .map(|(_, c)| *c)
+    }
+
+    /// Whether every color is exact.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.iter().all(Option::is_none)
+    }
 }
 
 const fn rgb(hex: u32) -> Rgb {
@@ -100,6 +142,7 @@ impl Theme {
         info: rgb(0x60_a5fa),
         special: rgb(0xc0_84fc),
         selection: rgb(0x1e_3a8a),
+        native: NativeColors::NONE,
     };
 
     /// Near-black with a violet → pink accent.
@@ -120,6 +163,7 @@ impl Theme {
         info: rgb(0x81_8cf8),
         special: rgb(0xf4_72b6),
         selection: rgb(0x3b_0764),
+        native: NativeColors::NONE,
     };
 
     /// Dark slate with a cyan → violet accent.
@@ -140,6 +184,7 @@ impl Theme {
         info: rgb(0x7d_d3fc),
         special: rgb(0xd8_b4fe),
         selection: rgb(0x16_4e63),
+        native: NativeColors::NONE,
     };
 
     /// Light theme.
@@ -160,6 +205,7 @@ impl Theme {
         info: rgb(0x1d_4ed8),
         special: rgb(0x7e_22ce),
         selection: rgb(0xdb_eafe),
+        native: NativeColors::NONE,
     };
 
     /// Every built-in theme.

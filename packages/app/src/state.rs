@@ -792,6 +792,8 @@ pub struct App {
     pub client_error: Option<String>,
     /// Colors.
     pub theme: Theme,
+    /// How the terminal shows frames (colors, glyphs).
+    pub output: crate::output::Output,
     /// Active tab.
     pub tab: Screen,
     /// Keyboard focus.
@@ -887,6 +889,7 @@ impl App {
             client,
             client_error,
             theme,
+            output: crate::output::Output::default(),
             tab: Screen::Assets,
             focus: Focus::List,
             tick: 0,

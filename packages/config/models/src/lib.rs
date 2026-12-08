@@ -186,6 +186,12 @@ pub struct UiConfig {
     pub refresh_secs: u64,
     /// Seconds between log polls while following a run.
     pub log_poll_secs: u64,
+    /// Colors the terminal shows: detected from `NO_COLOR`, `COLORTERM`
+    /// and `TERM` by default.
+    pub color: ColorMode,
+    /// Box drawing, dots and arrows, or plain ASCII: detected from the
+    /// locale by default.
+    pub glyphs: GlyphMode,
 }
 
 impl Default for UiConfig {
@@ -193,8 +199,44 @@ impl Default for UiConfig {
         Self {
             refresh_secs: 15,
             log_poll_secs: 2,
+            color: ColorMode::Auto,
+            glyphs: GlyphMode::Auto,
         }
     }
+}
+
+/// How many colors to use.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ColorMode {
+    /// Whatever the terminal says it supports.
+    #[default]
+    Auto,
+    /// 24-bit color.
+    #[serde(alias = "24bit")]
+    Truecolor,
+    /// The 256-color palette.
+    #[serde(rename = "256")]
+    Ansi256,
+    /// The 16 ANSI colors.
+    #[serde(rename = "16")]
+    Ansi16,
+    /// No color (emphasis by reverse video and bold).
+    #[serde(alias = "mono", alias = "monochrome")]
+    None,
+}
+
+/// Which characters to draw with.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GlyphMode {
+    /// Unicode unless the locale is not UTF-8 (or the Linux console).
+    #[default]
+    Auto,
+    /// Box drawing, dots, arrows, Braille.
+    Unicode,
+    /// Plain ASCII only.
+    Ascii,
 }
 
 #[cfg(test)]

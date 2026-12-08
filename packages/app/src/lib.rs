@@ -30,6 +30,7 @@ pub mod keymap;
 mod mouse;
 pub mod msg;
 mod nav;
+pub mod output;
 pub mod panes;
 mod program;
 mod selection;
@@ -71,6 +72,9 @@ pub fn render_to_text(app: &mut App, width: u16, height: u16) -> Vec<String> {
         let mut frame = Frame::new(&mut buffer);
         let mut cx = PaintCx::new(&mut frame);
         view::render(app, &mut cx);
+    }
+    if app.output.adapts(&app.theme) {
+        app.output.adapt(&mut buffer, &app.theme);
     }
     (0..height)
         .map(|y| buffer.row_symbols(y).unwrap_or_default())
