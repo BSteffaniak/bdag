@@ -2562,3 +2562,37 @@ fn automation_evaluations_explain_what_was_requested() {
         Some("r-12")
     );
 }
+
+#[test]
+fn a_run_compares_with_the_one_before() {
+    let mut app = app_with_data("staging");
+    let _ = app.on_event(&ch('2'));
+    let _ = screen(&mut app, 160, 40);
+    open_sample_run(&mut app);
+    let previous: bdag_client::models::RunDetail = serde_json::from_value(json!({
+        "runId": "99999999-0000", "status": "SUCCESS", "jobName": "__ASSET_JOB",
+        "creationTime": 9.0e8, "startTime": 9.0e8, "endTime": 9.0e8 + 12.0, "tags": [],
+        "canTerminate": false,
+        "stepStats": [{"stepKey": "orders_daily", "status": "SUCCESS",
+            "startTime": 9.0e8, "endTime": 9.0e8 + 4.0, "attempts": []}]
+    }))
+    .unwrap();
+    let _ = app.on_message(Msg::PreviousRun(
+        "aaaaaaaa-1111".to_owned(),
+        Ok(Some(previous)),
+    ));
+    match &app.modal {
+        Some(Modal::Text { title, lines, .. }) => {
+            assert_eq!(title, "Run aaaaaaaa vs 99999999");
+            let step = lines.iter().find(|l| l.contains("orders_daily")).unwrap();
+            assert!(
+                step.contains("✗ 10s") && step.contains("✓ 4s") && step.ends_with("+6s"),
+                "{step}"
+            );
+        }
+        other => panic!("expected the comparison, got {other:?}"),
+    }
+    app.modal = None;
+    let _ = app.on_message(Msg::PreviousRun("aaaaaaaa-1111".to_owned(), Ok(None)));
+    assert!(app.toasts.iter().any(|t| t.text.contains("No earlier")));
+}

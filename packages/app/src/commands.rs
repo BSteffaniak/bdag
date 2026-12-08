@@ -95,7 +95,8 @@ impl Action {
             | Self::Compute
             | Self::RunConfig
             | Self::NextError
-            | Self::PreviousError => run_page,
+            | Self::PreviousError
+            | Self::CompareRuns => run_page,
             Self::Stream => run_page && page.is_some_and(|p| p.compute.is_some()),
             Self::ParentRun => page
                 .and_then(|p| p.detail.data.as_ref())

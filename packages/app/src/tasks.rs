@@ -311,6 +311,37 @@ pub fn run_detail(client: &Client, run_id: String, key: &str) -> Command<Msg> {
     })
 }
 
+/// The run before `run` of the same job and target (finished), with its
+/// steps; `None` when there is none among the job's recent runs.
+pub fn previous_run(client: &Client, run: bdag_client::models::RunSummary) -> Command<Msg> {
+    let client = client.clone();
+    Command::replace(CommandKey::new("previous-run"), async move {
+        on_tokio(async move {
+            let filter = RunsFilter {
+                job_name: Some(run.job_name.clone()),
+                ..RunsFilter::default()
+            };
+            let result = async {
+                let recent = client.runs(&filter, None, 50).await?;
+                let previous = recent.into_iter().find(|r| {
+                    r.run_id != run.run_id
+                        && r.creation_time < run.creation_time
+                        && r.target() == run.target()
+                        && r.status.is_finished()
+                });
+                match previous {
+                    Some(p) => client.run_detail(&p.run_id).await.map(Some),
+                    None => Ok(None),
+                }
+            }
+            .await;
+            Some(Msg::PreviousRun(run.run_id, tracked(result)))
+        })
+        .await
+        .flatten()
+    })
+}
+
 /// The next page of a run's log.
 pub fn run_logs(client: &Client, run_id: String, cursor: Option<String>) -> Command<Msg> {
     let client = client.clone();

@@ -48,6 +48,8 @@ pub enum Msg {
     Runs(Result<Vec<RunSummary>, String>),
     /// A run's detail (preview or page).
     RunDetail(String, Result<RunDetail, String>),
+    /// The run before this one (same job and target), to compare with.
+    PreviousRun(String, Result<Option<RunDetail>, String>),
     /// A page of a run's log.
     RunLogs(String, Result<LogsPage, String>),
     /// The live log stream of a run ended (polling takes over).

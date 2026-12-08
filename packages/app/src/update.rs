@@ -388,6 +388,7 @@ impl App {
                 }
                 announce.merge(Update::redraw())
             }
+            Msg::PreviousRun(run_id, result) => self.show_comparison(&run_id, result),
             Msg::RunLogs(run_id, _)
                 if self.runs.page.as_ref().is_none_or(|p| p.run_id != run_id) =>
             {

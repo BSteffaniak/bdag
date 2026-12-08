@@ -377,6 +377,7 @@ impl App {
             | Action::Stream
             | Action::RunConfig
             | Action::ParentRun => self.run_page_action(action),
+            Action::CompareRuns => self.compare_with_previous(),
             Action::NextError => self.jump_to_error(true),
             Action::PreviousError => self.jump_to_error(false),
 

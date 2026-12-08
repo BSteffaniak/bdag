@@ -21,6 +21,7 @@ pub mod appearance;
 mod assistant;
 mod assistant_backend;
 pub mod commands;
+mod compare;
 pub mod deeplink;
 mod dispatch;
 mod field;

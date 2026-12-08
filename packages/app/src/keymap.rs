@@ -357,6 +357,7 @@ actions! {
     Stream => RunPage, "stream", "stream", "Switch between stdout and stderr", "output", true, ["s"];
     RunConfig => RunPage, "config", "config", "Show the run config", "yaml", true, ["shift+c"];
     ParentRun => RunPage, "parent", "parent", "Open the parent run", "retry original", true, ["p"];
+    CompareRuns => RunPage, "compare", "compare", "Compare with the previous run of the same job", "diff slower regression", true, ["="];
 
     // Automation
     ToggleInstigator => Automation, "toggle", "start/stop", "Start or stop the sensor or schedule", "enable disable on off", true, ["space"];
