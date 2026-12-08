@@ -610,6 +610,11 @@ pub fn runs_filter(text: &str) -> RunsFilter {
     for word in text.split_whitespace() {
         if let Some(status) = RunStatus::parse(word) {
             filter.statuses.push(status);
+        } else if let Some(list) = word.strip_prefix("status:") {
+            // `status:running` or `status:queued,running`.
+            filter
+                .statuses
+                .extend(list.split(',').filter_map(RunStatus::parse));
         } else if let Some(job) = word.strip_prefix("job:") {
             filter.job_name = Some(job.to_owned());
         } else if let Some(tag) = word.strip_prefix("tag:")
@@ -642,9 +647,36 @@ impl UpdateExt for Update<Msg> {
     }
 }
 
+/// The words of a runs filter matched against each run's text (id, job,
+/// launcher, partition): everything but statuses, `key:value` terms and the
+/// joining word `and`, lowercased.
+#[must_use]
+pub fn runs_text_words(text: &str) -> Vec<String> {
+    text.split_whitespace()
+        .filter(|w| RunStatus::parse(w).is_none() && !w.contains(':'))
+        .filter(|w| !w.eq_ignore_ascii_case("and"))
+        .map(str::to_ascii_lowercase)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_terms_and_and_read_as_written() {
+        let text = "lobby and status:running";
+        assert_eq!(runs_filter(text).statuses, vec![RunStatus::Started]);
+        assert_eq!(runs_text_words(text), ["lobby"]);
+        assert_eq!(
+            runs_filter("status:queued,running AND orders").statuses,
+            vec![RunStatus::Queued, RunStatus::Started]
+        );
+        assert_eq!(
+            runs_text_words("status:queued,running AND orders"),
+            ["orders"]
+        );
+    }
 
     #[test]
     fn runs_filter_parts() {

@@ -1152,14 +1152,7 @@ impl App {
         let Some(runs) = &self.runs.list.data else {
             return Vec::new();
         };
-        let words: Vec<String> = self
-            .runs
-            .filter
-            .value()
-            .split_whitespace()
-            .filter(|w| RunStatus::parse(w).is_none() && !w.contains(':'))
-            .map(str::to_ascii_lowercase)
-            .collect();
+        let words = crate::nav::runs_text_words(self.runs.filter.value());
         runs.iter()
             .enumerate()
             .filter(|(_, r)| {

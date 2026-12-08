@@ -87,7 +87,7 @@ that name instead of the URL host. Nothing is skipped.
 | Tab | What |
 |---|---|
 | 1 Assets | location/group sidebar, Dagster selection filter (`key:"*orders*"`, `group:x`, `+key:y`, `status:failed`, `health:unhealthy`, `materialized:>20h`, …), lineage tree, partition grid, materialization events, checks, staleness and freshness |
-| 2 Runs | filters (`failure`, `job:x`, `tag:k=v`, `partition:eu`), run page with step timeline, searchable live log, stdout/stderr |
+| 2 Runs | filters (`running` or `status:running,queued`, `job:x`, `tag:k=v`, `partition:eu`, any other word matches the job, run id or launcher; terms combine, `and` optional), run page with step timeline, searchable live log, stdout/stderr |
 | 3 Automation | sensors and schedules, ticks with skip reasons and errors, start/stop |
 | 4 Backfills | progress per asset, retry failed partitions, cancel |
 | 5 Locations | load status and errors, reload |
