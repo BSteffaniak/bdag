@@ -291,6 +291,29 @@ pub fn status(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         )]),
     };
     ui::put(cx, area.x, area.y, area.width, &left);
+    // A kept filter: ★ its saved label (the saved filters), or ☆ to save it.
+    if !editing
+        && let Some(screen) = crate::saved_filters::filter_screen(app.tab)
+        && (app.tab != Screen::Runs || app.runs.page.is_none())
+        && field.is_some_and(|f| !f.is_empty())
+    {
+        let text = field.map_or_default(|f| f.value().to_owned());
+        let (label, action) = app.favorite_matching(screen, &text).map_or_else(
+            || (" ☆ save ".to_owned(), crate::keymap::Action::SaveFilter),
+            |f| {
+                (
+                    format!(" ★ {} ", f.label),
+                    crate::keymap::Action::SavedFilters,
+                )
+            },
+        );
+        let x = area.x + ui::line_width(&left) + 2;
+        let w = ui::width_of(&label);
+        if x + w < area.right() {
+            ui::put_str(cx, x, area.y, w, &label, theme.accent().bg(raised));
+            press(app, cx, action, Rect::new(x, area.y, w, 1));
+        }
+    }
 
     let mut right = Vec::new();
     if !app.back.is_empty() {

@@ -102,6 +102,18 @@ pub fn parse(text: &str, now: f64) -> Parsed {
     out
 }
 
+/// The server-side part of `text` (for tests).
+#[cfg(test)]
+pub fn parse_filter(text: &str) -> RunsFilter {
+    parse(text, 0.0).filter
+}
+
+/// The plain words of `text` (for tests).
+#[cfg(test)]
+pub fn parse_words(text: &str) -> Vec<String> {
+    parse(text, 0.0).words
+}
+
 /// `created:` bounds `(after, before)` in epoch seconds.
 ///
 /// Durations read as "ago": `<2h` within the last two hours, `>2d` more than

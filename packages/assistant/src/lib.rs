@@ -252,6 +252,11 @@ impl Assistant {
         lock(&self.inner.state).session_id.clone()
     }
 
+    /// The user's saved asset filters (label to selection), for `@label`.
+    pub fn set_filters(&self, filters: std::collections::BTreeMap<String, String>) {
+        self.inner.tools.set_filters(filters);
+    }
+
     /// Point the tools at another env (the user switched in the app).
     pub fn set_env(&self, env: EnvContext) {
         self.inner.tools.set_env(env);

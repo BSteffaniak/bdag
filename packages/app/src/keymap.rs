@@ -445,6 +445,8 @@ actions! {
     InputDeleteWord => Input, "delete-word", "delete word", "Delete the word before the cursor", "", false, ["ctrl+w", "alt+backspace"];
     InputDeleteToStart => Input, "delete-to-start", "delete to start", "Delete to the start", "", false, ["ctrl+u"];
     InputDeleteToEnd => Input, "delete-to-end", "delete to end", "Delete to the end", "", false, ["ctrl+k"];
+    SaveFilter => Global, "save-filter", "save filter", "Save the filter under a label (★)", "favorite bookmark star", true, ["ctrl+s"];
+    SavedFilters => Global, "saved-filters", "saved filters", "Apply a saved filter (or save, or delete)", "favorites bookmarks stars", true, ["alt+f"];
     FilterComplete => Filter, "complete", "complete", "Complete with the highlighted suggestion (or the first)", "", false, ["tab"];
     FilterNextSuggestion => Filter, "next-suggestion", "choose", "Highlight the next suggestion (without any, leave the filter)", "", false, ["down", "ctrl+n"];
     FilterPreviousSuggestion => Filter, "previous-suggestion", "choose", "Highlight the previous suggestion", "", false, ["up", "ctrl+p", "shift+tab"];

@@ -21,6 +21,9 @@ impl App {
     /// The env changed (no-op without the feature).
     pub const fn assistant_env_changed(&mut self) {}
 
+    /// Saved filters changed (no-op without the feature).
+    pub const fn assistant_filters_changed(&self) {}
+
     fn unavailable(&mut self) -> Update<Msg> {
         if let crate::assistant::Status::Off(reason) = &self.assistant.status {
             let reason = reason.clone();
@@ -133,6 +136,7 @@ mod backend {
                         self.assistant.status = Status::Ready(assistant.runtime().to_owned());
                     }
                     self.assistant.backend = Some(assistant);
+                    self.assistant_filters_changed();
                 }
                 Err(e) => self.assistant.status = Status::Unavailable(e),
             }
@@ -143,6 +147,19 @@ mod backend {
         pub fn assistant_env_changed(&mut self) {
             if let (Some(backend), Some(env)) = (&self.assistant.backend, self.env_context()) {
                 backend.set_env(env);
+            }
+            self.assistant_filters_changed();
+        }
+
+        /// Saved filters changed: tell the tools (for `@label`).
+        pub fn assistant_filters_changed(&self) {
+            if let Some(backend) = &self.assistant.backend {
+                let filters = self
+                    .favorites(bdag_config::FilterScreen::Assets)
+                    .into_iter()
+                    .map(|f| (f.label, f.filter))
+                    .collect();
+                backend.set_filters(filters);
             }
         }
 

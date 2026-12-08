@@ -53,6 +53,10 @@ pub async fn dispatch(command: &Command, ctx: Ctx) -> Result<()> {
             envs(&ctx);
             Ok(())
         }
+        Command::Filters => {
+            filters(&ctx)?;
+            Ok(())
+        }
         Command::Query { file, vars } => query(&ctx, file, vars).await,
         Command::Assets { selection } => assets(&ctx, &selection.join(" ")).await,
         Command::Runs {
@@ -245,6 +249,53 @@ async fn doctor(ctx: &Ctx) -> Result<()> {
     Ok(())
 }
 
+fn filters(ctx: &Ctx) -> Result<()> {
+    use bdag_app::saved_filters::{Origin, favorites_of, read_saved};
+    let saved = read_saved();
+    let mut rows = Vec::new();
+    for screen in [
+        bdag_config::FilterScreen::Assets,
+        bdag_config::FilterScreen::Runs,
+    ] {
+        for f in favorites_of(&ctx.loaded.config, &saved, &ctx.env_name, screen) {
+            rows.push((screen, f));
+        }
+    }
+    if ctx.json {
+        let list: Vec<Value> = rows
+            .iter()
+            .map(|(screen, f)| {
+                serde_json::json!({
+                    "screen": screen.name(),
+                    "label": f.label,
+                    "filter": f.filter,
+                    "description": f.description,
+                    "declared": f.origin == Origin::Declared,
+                })
+            })
+            .collect();
+        println!("{}", serde_json::to_string_pretty(&list)?);
+        return Ok(());
+    }
+    if rows.is_empty() {
+        println!("No saved filters. Save one in the TUI (ctrl+s) or declare them in filters.toml.");
+    }
+    for (screen, f) in rows {
+        let origin = if f.origin == Origin::Declared {
+            " (declared)"
+        } else {
+            ""
+        };
+        println!(
+            "{BOLD}{}{RESET} {DIM}{}{origin}{RESET}  {}",
+            bdag_config::filters::reference(&f.label),
+            screen.name(),
+            f.filter
+        );
+    }
+    Ok(())
+}
+
 fn envs(ctx: &Ctx) {
     for (name, env) in &ctx.loaded.config.env {
         let current = if *name == ctx.env_name { "*" } else { " " };
@@ -284,9 +335,24 @@ async fn query(ctx: &Ctx, file: &std::path::Path, vars: &str) -> Result<()> {
 async fn assets(ctx: &Ctx, selection: &str) -> Result<()> {
     let client = ctx.client()?;
     let graph = AssetGraph::new(client.asset_graph().await?);
-    let parsed = Selection::parse(selection);
-    if !parsed.problems().is_empty() {
-        bail!("{}", parsed.problems().join("\n"));
+    let favorites = bdag_app::saved_filters::favorites_of(
+        &ctx.loaded.config,
+        &bdag_app::saved_filters::read_saved(),
+        &ctx.env_name,
+        bdag_config::FilterScreen::Assets,
+    );
+    let lookup = |label: &str| {
+        favorites
+            .iter()
+            .find(|f| f.label == label)
+            .map(|f| f.filter.clone())
+    };
+    let (expanded, mut problems) =
+        bdag_config::filters::expand_references(selection, &lookup, true);
+    let parsed = Selection::parse(&expanded);
+    problems.extend(parsed.problems().iter().cloned());
+    if !problems.is_empty() {
+        bail!("{}", problems.join("\n"));
     }
     let schemas = if parsed.needs_schema() {
         client.asset_schemas().await?

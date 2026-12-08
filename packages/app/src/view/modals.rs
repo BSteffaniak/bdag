@@ -374,6 +374,7 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
                         PaletteTarget::Env(_) => "⇄ ",
                         PaletteTarget::Open(_) | PaletteTarget::Find(_) => "◇ ",
                         PaletteTarget::LaunchJob { .. } => "▶ ",
+                        PaletteTarget::Favorite { .. } => "★ ",
                         PaletteTarget::Model(_)
                         | PaletteTarget::Conversation(_)
                         | PaletteTarget::NewConversation => "",
@@ -596,7 +597,9 @@ fn context(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
             crate::context::ContextRun::Action(action) => {
                 app.keymap.key(action).unwrap_or_default()
             }
-            crate::context::ContextRun::LaunchJob { .. } => String::new(),
+            crate::context::ContextRun::LaunchJob { .. }
+            | crate::context::ContextRun::ApplyFilter { .. }
+            | crate::context::ContextRun::DeleteFilter { .. } => String::new(),
         })
         .collect();
     let label_w = menu
@@ -706,6 +709,11 @@ fn prompt(app: &App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
             format!(" Cursor of {name} "),
             "The sensor resumes from this cursor; leave it empty to clear it.".to_owned(),
             "cursor",
+        ),
+        PromptFor::SaveFilter { filter, .. } => (
+            " Save filter ".to_owned(),
+            format!("{filter}  ·  apply it later from the saved filters, or as @label"),
+            "label",
         ),
     };
     let theme = app.theme;

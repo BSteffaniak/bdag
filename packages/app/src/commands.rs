@@ -53,6 +53,11 @@ impl Action {
             Self::TabBackfills => app.tab != Screen::Backfills,
             Self::TabLocations => app.tab != Screen::Locations,
             Self::Filter => matches!(app.tab, Screen::Assets | Screen::Automation | Screen::Runs),
+            Self::SaveFilter => {
+                (assets && !app.assets.filter.is_empty())
+                    || (runs_list && !app.runs.filter.is_empty())
+            }
+            Self::SavedFilters => assets || runs_list,
 
             Self::ToggleGraph | Self::ReloadGraph => assets,
             Self::Materialize => assets && (asset || !app.assets.marked.is_empty()),

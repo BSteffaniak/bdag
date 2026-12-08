@@ -604,7 +604,7 @@ async fn live_preview() {
     app.tab = Screen::Runs;
     let _ = app.on_event(&ch('f'));
     let failed = client
-        .runs(&crate::nav::runs_filter("failure"), None, 50)
+        .runs(&crate::runs_filter::parse_filter("failure"), None, 50)
         .await;
     let _ = app.on_message(Msg::Runs(failed.map_err(e)));
     if let Some(id) = app.runs.preview.as_ref().map(|(id, _)| id.clone()) {
@@ -4428,4 +4428,122 @@ fn hovering_a_suggestion_highlights_it_for_enter() {
     assert_eq!(app.filter_pick, 1);
     let _ = app.on_event(&key(KeyCode::Enter));
     assert_eq!(app.assets.filter.value(), "kind:");
+}
+
+#[test]
+fn saved_filters_save_apply_reference_and_delete() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app_with_data("staging");
+    app.panes.state_file = Some(dir.path().join("state.toml"));
+    // Save the current filter under a label.
+    app.assets.filter.set("group:sales");
+    let _ = app.recompute_assets();
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("☆ save"), "{frame}");
+    let _ = app.on_event(&key_with(
+        KeyCode::Char('s'),
+        Modifiers {
+            ctrl: true,
+            ..Modifiers::NONE
+        },
+    ));
+    assert!(matches!(app.modal, Some(Modal::Prompt { .. })));
+    type_text(&mut app, "sales");
+    if std::env::var("BDAG_SHOW_FRAMES").is_ok() {
+        println!("{}", screen(&mut app, 120, 36));
+    }
+    let _ = app.on_event(&key(KeyCode::Enter));
+    assert!(app.modal.is_none());
+    assert_eq!(app.saved_filters.len(), 1);
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("★ sales"), "{frame}");
+    // Kept in the state file, for every environment.
+    let file = crate::session::read(&dir.path().join("state.toml"));
+    assert_eq!(file.filters, app.saved_filters);
+    // @sales in another filter.
+    let sales: Vec<usize> = app.assets.visible.clone();
+    app.assets.filter.set("@sales or group:billing");
+    let _ = app.recompute_assets();
+    assert!(app.assets.visible.len() > sales.len());
+    assert!(sales.iter().all(|i| app.assets.visible.contains(i)));
+    app.assets.filter.set("@nope");
+    let _ = app.recompute_assets();
+    assert_eq!(app.assets.visible.len(), 0);
+    assert_eq!(
+        crate::nav::filter_problems(&app),
+        ["no saved filter `@nope`"]
+    );
+    // The helper offers it, alone or as a reference.
+    app.assets.filter.clear();
+    let _ = app.on_event(&ch('/'));
+    assert_eq!(app.filter_help.items[0].label, "★ sales");
+    type_text(&mut app, "kind:x @sa");
+    assert_eq!(app.filter_help.items[0].label, "@sales");
+    let _ = app.on_event(&key(KeyCode::Escape));
+    // Applied from the palette, from another screen.
+    app.tab = Screen::Runs;
+    let _ = app.apply_favorite(bdag_config::FilterScreen::Assets, "sales");
+    assert_eq!(app.tab, Screen::Assets);
+    assert_eq!(app.assets.filter.value(), "group:sales");
+    // The saved filters menu offers it, and deleting it.
+    let _ = app.on_event(&key_with(
+        KeyCode::Char('f'),
+        Modifiers {
+            alt: true,
+            ..Modifiers::NONE
+        },
+    ));
+    let Some(Modal::Context(menu)) = &app.modal else {
+        panic!("{:?}", app.modal)
+    };
+    assert!(menu.items.iter().any(|i| i.label.starts_with("★ sales")));
+    let delete = menu
+        .items
+        .iter()
+        .position(|i| i.label == "Delete ★ sales")
+        .unwrap();
+    if let Some(Modal::Context(menu)) = app.modal.as_mut() {
+        menu.rows.selected = delete;
+    }
+    let _ = app.on_event(&key(KeyCode::Enter));
+    assert_eq!(app.saved_filters.len(), 0);
+}
+
+#[test]
+fn declared_filters_apply_and_cannot_be_overwritten() {
+    let mut app = app_with_data("staging");
+    app.config.filters.assets.insert(
+        "eu".to_owned(),
+        bdag_config::SavedFilter {
+            filter: "location:ingest_eu".to_owned(),
+            description: Some("the EU ingest".to_owned()),
+            envs: Vec::new(),
+        },
+    );
+    app.config.filters.assets.insert(
+        "prod-only".to_owned(),
+        bdag_config::SavedFilter {
+            filter: "group:x".to_owned(),
+            description: None,
+            envs: vec!["prod".to_owned()],
+        },
+    );
+    let labels: Vec<String> = app
+        .favorites(bdag_config::FilterScreen::Assets)
+        .into_iter()
+        .map(|f| f.label)
+        .collect();
+    assert_eq!(labels, ["eu"], "prod-only is not for staging");
+    app.assets.filter.set("@eu");
+    let _ = app.recompute_assets();
+    assert_eq!(app.assets.visible.len(), 3);
+    let _ = app.save_filter(bdag_config::FilterScreen::Assets, "eu", "group:sales");
+    assert_eq!(app.saved_filters.len(), 0);
+}
+
+fn key_with(code: KeyCode, modifiers: Modifiers) -> Event {
+    Event::Key(KeyStroke {
+        key: code,
+        modifiers,
+    })
 }

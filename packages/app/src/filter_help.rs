@@ -41,10 +41,12 @@ impl App {
         let Some(graph) = self.graph().cloned() else {
             return Help::default();
         };
+        let favorites = self.favorite_pairs(bdag_config::FilterScreen::Assets);
         let src = AssetSources {
             graph: &graph,
             schemas: self.schemas.as_deref(),
             recent: &self.recent_asset_filters,
+            favorites: &favorites,
         };
         suggest::assets(
             self.assets.filter.value(),
@@ -95,8 +97,16 @@ impl App {
             runs: self.runs.list.data.as_deref().unwrap_or_default(),
             today: &today,
             recent: &self.recent_run_filters,
+            favorites: &self.favorite_pairs(bdag_config::FilterScreen::Runs),
         };
         suggest::runs(self.runs.filter.value(), self.runs.filter.cursor(), &src)
+    }
+
+    fn favorite_pairs(&self, screen: bdag_config::FilterScreen) -> Vec<(String, String)> {
+        self.favorites(screen)
+            .into_iter()
+            .map(|f| (f.label, f.filter))
+            .collect()
     }
 
     /// Move the highlight over the rows: the filter as typed (0), then
@@ -131,14 +141,12 @@ impl App {
         let (text, problems, list) = match self.tab {
             Screen::Assets if self.assets.filter_editing => (
                 self.assets.filter.value().trim().to_owned(),
-                !bdag_graph::Selection::parse(self.assets.filter.value())
-                    .problems()
-                    .is_empty(),
+                !self.asset_selection().1.is_empty(),
                 &mut self.recent_asset_filters,
             ),
             Screen::Runs if self.runs.filter_editing && self.runs.page.is_none() => (
                 self.runs.filter.value().trim().to_owned(),
-                !crate::nav::filter_problems_of_runs(self.runs.filter.value()).is_empty(),
+                !self.runs_parsed().problems.is_empty(),
                 &mut self.recent_run_filters,
             ),
             _ => return,

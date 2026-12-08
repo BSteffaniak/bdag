@@ -104,6 +104,32 @@ with the highlighted or first suggestion, and a click uses one. Clicking anywher
 is optional); a term bdag doesn't understand is flagged with ⚠ instead of
 being ignored.
 
+**Saved filters.** `ctrl+s` saves the asset or runs filter under a label
+(★); the filter row shows ★ and the label whenever the filter is a saved one,
+or ☆ to save it. `alt+f` lists the screen's saved filters to apply one (or
+save or delete), they head the filter helper when the box is empty, and the
+command palette applies any of them from anywhere. `@label` inside a filter
+means that saved filter, so they combine: `@stale-silver and kind:dbt`,
+`@team-a or @team-b`. Filters saved in bdag are kept in its state file and
+shared by every environment. To declare them instead (to keep in dotfiles
+or check into a repository), write `filters.toml` next to `config.toml`, or
+`[filters]` in any config file, the project's `bdag.toml` included:
+
+```toml
+# ~/.config/bdag/filters.toml
+[assets.stale-silver]
+filter = '*key:"silver/*" materialized:>20h'
+description = "silver tables behind by a day"
+
+[runs.prod-failures]
+filter = "failure created:<24h"
+envs = ["prod"]              # only in these environments
+```
+
+Declared filters are read-only in bdag and reload as you save the file.
+`bdag filters` lists every saved filter, `bdag assets @stale-silver` uses
+one, and the assistant knows them by label.
+
 `:` (or the header's ☰ button) opens the command palette: type what you want
 to do ("materialize", "assistant", "terminate", "next theme") and it runs, no
 key needed; the same box jumps to assets, runs, sensors, backfills, envs, or a
@@ -228,7 +254,7 @@ confirmation (partitioned launches through the launch dialog, pre-filled);
 
 ## Scriptable commands
 
-`bdag assets <selection>`, `bdag runs -s failure`, `bdag logs <run> --errors
+`bdag assets <selection>` (`@label` works), `bdag filters`, `bdag runs -s failure`, `bdag logs <run> --errors
 -f`, `bdag automation <filter>`, `bdag backfills`, `bdag query file.graphql`.
 All take `--json`.
 

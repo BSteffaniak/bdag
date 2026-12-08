@@ -3,9 +3,8 @@
 use std::time::{Duration, Instant};
 
 use bdag_assistant_models::{Screen, Target};
+use bdag_client::Client;
 use bdag_client::models::{AssetKey, AssetLive, RunStatus};
-use bdag_client::{Client, RunsFilter};
-use bdag_graph::Selection;
 use bdag_theme::Tone;
 use bmux_tui_runtime::Update;
 
@@ -65,7 +64,7 @@ impl App {
     /// Reload runs with the filter's server-side parts.
     pub fn reload_runs(&mut self) -> Update<Msg> {
         self.runs.list.start();
-        let filter = runs_filter(self.runs.filter.value());
+        let filter = self.runs_parsed().filter;
         // The queue and daemons refresh with the runs (the header shows both).
         self.with_client(|c| tasks::runs(c, filter))
             .merge(self.with_client(tasks::instance))
@@ -122,7 +121,7 @@ impl App {
             return Update::redraw();
         };
         let keep = self.selected_asset().cloned();
-        let selection = Selection::parse(self.assets.filter.value());
+        let (selection, _) = self.asset_selection();
         let latest = &self.latest;
         let status = |k: &AssetKey| {
             latest.get(k).map_or_else(
@@ -612,32 +611,18 @@ impl App {
     }
 }
 
-/// The server-side part of the runs filter.
-#[must_use]
-pub fn runs_filter(text: &str) -> RunsFilter {
-    crate::runs_filter::parse(text, now()).filter
-}
-
-fn now() -> f64 {
+pub fn now() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64())
-}
-
-/// What a runs filter could not use, one line each.
-#[must_use]
-pub fn filter_problems_of_runs(text: &str) -> Vec<String> {
-    crate::runs_filter::parse(text, now()).problems
 }
 
 /// What the filter on the current screen could not use, one line each.
 #[must_use]
 pub fn filter_problems(app: &App) -> Vec<String> {
     match app.tab {
-        Screen::Assets => Selection::parse(app.assets.filter.value())
-            .problems()
-            .to_vec(),
-        Screen::Runs if app.runs.page.is_none() => filter_problems_of_runs(app.runs.filter.value()),
+        Screen::Assets => app.asset_selection().1,
+        Screen::Runs if app.runs.page.is_none() => app.runs_parsed().problems,
         _ => Vec::new(),
     }
 }
@@ -659,13 +644,6 @@ impl UpdateExt for Update<Msg> {
     }
 }
 
-/// The words of a runs filter matched against each run's text (id, job,
-/// launcher, partition), lowercased.
-#[must_use]
-pub fn runs_text_words(text: &str) -> Vec<String> {
-    crate::runs_filter::parse(text, now()).words
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -673,21 +651,25 @@ mod tests {
     #[test]
     fn status_terms_and_and_read_as_written() {
         let text = "lobby and status:running";
-        assert_eq!(runs_filter(text).statuses, vec![RunStatus::Started]);
-        assert_eq!(runs_text_words(text), ["lobby"]);
         assert_eq!(
-            runs_filter("status:queued,running AND orders").statuses,
+            crate::runs_filter::parse_filter(text).statuses,
+            vec![RunStatus::Started]
+        );
+        assert_eq!(crate::runs_filter::parse_words(text), ["lobby"]);
+        assert_eq!(
+            crate::runs_filter::parse_filter("status:queued,running AND orders").statuses,
             vec![RunStatus::Queued, RunStatus::Started]
         );
         assert_eq!(
-            runs_text_words("status:queued,running AND orders"),
+            crate::runs_filter::parse_words("status:queued,running AND orders"),
             ["orders"]
         );
     }
 
     #[test]
     fn runs_filter_parts() {
-        let f = runs_filter("failure running job:x tag:a=b partition:eu orders");
+        let f =
+            crate::runs_filter::parse_filter("failure running job:x tag:a=b partition:eu orders");
         assert_eq!(f.statuses, vec![RunStatus::Failure, RunStatus::Started]);
         assert_eq!(f.job_name.as_deref(), Some("x"));
         assert_eq!(

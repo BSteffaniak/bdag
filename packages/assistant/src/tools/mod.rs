@@ -60,6 +60,8 @@ struct GraphCache {
 
 struct Shared {
     env: RwLock<(u64, Arc<EnvContext>)>,
+    /// The user's saved asset filters, label to selection (for `@label`).
+    filters: RwLock<std::collections::BTreeMap<String, String>>,
     graph: tokio::sync::Mutex<Option<GraphCache>>,
     events: mpsc::UnboundedSender<AssistantEvent>,
 }
@@ -86,6 +88,7 @@ impl ToolEnv {
         Self {
             shared: Arc::new(Shared {
                 env: RwLock::new((0, Arc::new(env))),
+                filters: RwLock::new(std::collections::BTreeMap::new()),
                 graph: tokio::sync::Mutex::new(None),
                 events,
             }),
@@ -106,6 +109,26 @@ impl ToolEnv {
     }
 
     /// Switch to another env; the asset graph is reloaded on next use.
+    /// Replace the user's saved asset filters (label to selection).
+    pub fn set_filters(&self, filters: std::collections::BTreeMap<String, String>) {
+        *self
+            .shared
+            .filters
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = filters;
+    }
+
+    /// The user's saved asset filters, label to selection.
+    #[must_use]
+    pub fn saved_filters(&self) -> std::collections::BTreeMap<String, String> {
+        self.shared
+            .filters
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Point the tools at another env.
     pub fn set_env(&self, env: EnvContext) {
         let mut slot = self
             .shared

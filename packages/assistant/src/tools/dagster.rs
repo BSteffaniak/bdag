@@ -19,7 +19,7 @@ use super::{
     NoInput, ToolEnv, ToolError, ToolSpec, cut, dagster_error, limit, run, schema, tool_error,
 };
 
-pub(super) const SPECS: [ToolSpec; 15] = [
+pub(super) const SPECS: [ToolSpec; 16] = [
     ToolSpec {
         name: "read_screen",
         description: "What the user is looking at in bdag: env (and whether it is protected), \
@@ -45,12 +45,21 @@ pub(super) const SPECS: [ToolSpec; 15] = [
                       `partitioned`, `tag:k=v`, `owner:x`, `column:name`, `column_tag:k`, \
                       `table_name:x`, `changed_in_branch:any`, `+key` upstream, `key+` \
                       downstream, `roots(...)`, `sinks(...)`, `(a or b) and not c`) or \
-                      plain words (fuzzy-matched against keys). A term bdag does not \
-                      understand is refused with the reason. Returns key, group, code \
+                      plain words (fuzzy-matched against keys), and `@label` for one of \
+                      the user's saved filters (bdag.saved_filters lists them). A term \
+                      bdag does not understand is refused with the reason. Returns key, group, code \
                       location, whether each is partitioned, its status and when it was last \
                       materialized.",
         read_only: true,
         schema: schema::<SearchInput>,
+    },
+    ToolSpec {
+        name: "saved_filters",
+        description: "The user's saved asset filters: label and selection. `@label` in any \
+                      selection means that filter, so \"run my stale-silver assets\" is \
+                      `@stale-silver`.",
+        read_only: true,
+        schema: schema::<NoInput>,
     },
     ToolSpec {
         name: "get_asset",
@@ -151,6 +160,12 @@ pub(super) async fn call(
         "read_screen" => run(arguments, |_: NoInput| env.host(HostQuery::Screen)).await,
         "open" => run(arguments, |input| open(env, input)).await,
         "search_assets" => run(arguments, |input| search_assets(env, input)).await,
+        "saved_filters" => {
+            run(arguments, |_: NoInput| async {
+                Ok::<_, ToolError>(env.saved_filters())
+            })
+            .await
+        }
         "get_asset" => run(arguments, |input| get_asset(env, input)).await,
         "asset_lineage" => run(arguments, |input| asset_lineage(env, input)).await,
         "partition_status" => run(arguments, |input| partition_status(env, input)).await,
@@ -360,7 +375,7 @@ async fn find_asset(
 
 async fn search_assets(env: &ToolEnv, input: SearchInput) -> Result<Value, ToolError> {
     let graph = env.graph(input.refresh.unwrap_or(false)).await?;
-    let selection = parse_selection(&input.query)?;
+    let selection = parse_selection(env, &input.query)?;
     let client = env.env().client.clone();
     let schemas = schemas_for(&client, &selection).await?;
     // Live data for what could match (the selection without its live terms).
@@ -456,14 +471,19 @@ const LATEST_BATCH: usize = 400;
 
 /// Parse a selection, refusing one with terms bdag does not understand
 /// (they would silently select nothing).
-pub(super) fn parse_selection(text: &str) -> Result<Selection, ToolError> {
-    let selection = Selection::parse(text);
-    if selection.problems().is_empty() {
+pub(super) fn parse_selection(env: &ToolEnv, text: &str) -> Result<Selection, ToolError> {
+    let filters = env.saved_filters();
+    let lookup = |label: &str| filters.get(label).cloned();
+    let (expanded, mut problems) =
+        bdag_config_models::filters::expand_references(text, &lookup, true);
+    let selection = Selection::parse(&expanded);
+    problems.extend(selection.problems().iter().cloned());
+    if problems.is_empty() {
         Ok(selection)
     } else {
         Err(tool_error(
             "BAD_SELECTION",
-            format!("in `{text}`: {}", selection.problems().join("; ")),
+            format!("in `{text}`: {}", problems.join("; ")),
         ))
     }
 }
@@ -1475,6 +1495,24 @@ mod tests {
     use super::super::invoke;
     use super::super::tests::{completed, env_with, failed, graph_canned};
     use bdag_assistant_models::AssistantEvent;
+
+    #[tokio::test]
+    async fn saved_filters_answer_to_at_labels() {
+        let (env, _rx) = env_with(&graph_canned(), None);
+        env.set_filters(std::collections::BTreeMap::from([(
+            "silver".to_owned(),
+            "key:silver/*".to_owned(),
+        )]));
+        let out = completed(invoke(&env, "bdag.search_assets", r#"{"query": "@silver"}"#).await);
+        assert_eq!(out["total"], 1);
+        assert_eq!(out["assets"][0]["key"], "silver/eu/orders/orders_daily");
+        let listed = completed(invoke(&env, "bdag.saved_filters", "{}").await);
+        assert_eq!(listed["silver"], "key:silver/*");
+        let (code, message) =
+            failed(invoke(&env, "bdag.search_assets", r#"{"query": "@nope"}"#).await);
+        assert_eq!(code, "BAD_SELECTION");
+        assert!(message.contains("no saved filter `@nope`"), "{message}");
+    }
 
     #[tokio::test]
     async fn search_uses_selection_syntax_then_fuzzy() {

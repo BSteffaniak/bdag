@@ -627,6 +627,13 @@ pub enum PaletteTarget {
     Conversation(String),
     /// Start a new assistant conversation.
     NewConversation,
+    /// Apply a saved filter.
+    Favorite {
+        /// Which filter.
+        screen: bdag_config::FilterScreen,
+        /// Its label.
+        label: String,
+    },
 }
 
 /// What a palette lists.
@@ -659,6 +666,13 @@ pub enum PromptFor {
         name: String,
         /// Its code location.
         location: String,
+    },
+    /// Save a filter under a label.
+    SaveFilter {
+        /// Which filter.
+        screen: bdag_config::FilterScreen,
+        /// Its text.
+        filter: String,
     },
 }
 
@@ -947,6 +961,8 @@ pub struct App {
     pub recent_asset_filters: Vec<String>,
     /// Runs filters used lately, newest first.
     pub recent_run_filters: Vec<String>,
+    /// Filters saved from the app (every environment's).
+    pub saved_filters: Vec<crate::saved_filters::StoredFilter>,
     /// Assets tab.
     pub assets: AssetsState,
     /// Runs tab.
@@ -1049,6 +1065,7 @@ impl App {
             filter_pick: 0,
             recent_asset_filters: Vec::new(),
             recent_run_filters: Vec::new(),
+            saved_filters: Vec::new(),
             assets: AssetsState::default(),
             runs: RunsState::default(),
             automation: AutomationState::default(),
@@ -1090,6 +1107,7 @@ impl App {
                 app.restore_session(session);
             }
             app.first_run_tip(file.tip_shown);
+            app.saved_filters.clone_from(&file.filters);
             app.assistant.remembered = file.assistant.clone();
         }
         if let Some((screen, filter)) = launch.filter {
@@ -1175,7 +1193,7 @@ impl App {
         let Some(runs) = &self.runs.list.data else {
             return Vec::new();
         };
-        let words = crate::nav::runs_text_words(self.runs.filter.value());
+        let words = self.runs_parsed().words;
         runs.iter()
             .enumerate()
             .filter(|(_, r)| {

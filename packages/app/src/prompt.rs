@@ -50,6 +50,9 @@ impl App {
             return Update::none();
         };
         let answer = field.value().trim().to_owned();
+        if let PromptFor::SaveFilter { screen, filter } = purpose.clone() {
+            return self.save_filter(screen, &answer, &filter);
+        }
         let action = match purpose.clone() {
             PromptFor::LaunchJob { job, location } => {
                 match self.launch_config(&job, &location, &answer) {
@@ -70,6 +73,7 @@ impl App {
                 location: Some(location),
                 cursor: (!answer.is_empty()).then_some(answer),
             },
+            PromptFor::SaveFilter { .. } => return Update::none(),
         };
         self.modal = None;
         self.request_action(action, None)

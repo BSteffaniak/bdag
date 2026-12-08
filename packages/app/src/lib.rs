@@ -41,6 +41,7 @@ pub mod panes;
 mod program;
 mod prompt;
 mod runs_filter;
+pub mod saved_filters;
 mod selection;
 pub mod session;
 pub mod state;
@@ -66,7 +67,7 @@ pub async fn shutdown() {}
 
 /// Whether the asset filter has `status:` terms (they depend on live data).
 fn nav_needs_status(app: &App) -> bool {
-    bdag_graph::Selection::parse(app.assets.filter.value()).needs_status()
+    app.asset_selection().0.needs_status()
 }
 
 /// Render the app into a plain-text frame (headless; for tests and snapshots).

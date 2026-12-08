@@ -483,6 +483,11 @@ impl App {
                 self.accept_suggestion(Some(self.filter_pick - 1))
             }
             Action::InputSubmit => self.submit_field(action),
+            Action::SaveFilter => self.prompt_save_filter(),
+            Action::SavedFilters => {
+                self.stop_editing();
+                self.open_saved_filters()
+            }
             Action::FilterComplete => {
                 let index = self.filter_pick.saturating_sub(1);
                 self.accept_suggestion(Some(index))
@@ -1032,6 +1037,9 @@ impl App {
                             Some(PaletteTarget::Command(command)) => self.dispatch_action(command),
                             Some(PaletteTarget::Open(target)) => self.open_target(target),
                             Some(PaletteTarget::Env(name)) => self.switch_env(&name),
+                            Some(PaletteTarget::Favorite { screen, label }) => {
+                                self.apply_favorite(screen, &label)
+                            }
                             Some(PaletteTarget::Find(index)) => self.go_to_asset(index),
                             Some(PaletteTarget::LaunchJob { job, location }) => {
                                 self.prompt_launch_job(job, location)

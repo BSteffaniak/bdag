@@ -47,6 +47,9 @@ pub enum Command {
     },
     /// List configured environments.
     Envs,
+    /// List saved filters (declared in configuration and saved in the TUI);
+    /// `@label` uses one in `bdag assets`.
+    Filters,
     /// Run a GraphQL document and print the `data` as JSON.
     Query {
         /// A `.graphql` file, or `-` for stdin.

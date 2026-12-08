@@ -31,6 +31,8 @@ pub struct StateFile {
     pub tip_shown: bool,
     /// The assistant's model and reasoning effort.
     pub assistant: crate::assistant_pick::Remembered,
+    /// Filters saved from the app, shared by every environment.
+    pub filters: Vec<crate::saved_filters::StoredFilter>,
 }
 
 /// Where one environment was left.

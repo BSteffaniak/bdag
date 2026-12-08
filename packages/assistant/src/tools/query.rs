@@ -240,7 +240,7 @@ const MAX_MATCHED: usize = 3000;
 async fn asset_query(env: &ToolEnv, input: AssetQueryInput) -> Result<Value, ToolError> {
     let graph = env.graph(false).await?;
     let client = env.env().client.clone();
-    let selection = parse_selection(&input.selection)?;
+    let selection = parse_selection(env, &input.selection)?;
     let schemas = schemas_for(&client, &selection).await?;
     let columns = input.columns.unwrap_or_else(|| {
         vec![
@@ -668,7 +668,7 @@ struct AssetEventsInput {
 
 async fn asset_events(env: &ToolEnv, input: AssetEventsInput) -> Result<Value, ToolError> {
     let graph = env.graph(false).await?;
-    let selection = parse_selection(&input.selection)?;
+    let selection = parse_selection(env, &input.selection)?;
     let client = env.env().client.clone();
     let keys = selected_keys(&client, &graph, &selection).await?;
     if keys.len() > 200 {

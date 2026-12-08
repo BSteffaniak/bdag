@@ -153,7 +153,14 @@ impl App {
             Some(_) => {}
             None => notes.push(format!("{} is no longer configured", self.env_name)),
         }
+        let filters_changed = config.filters != self.config.filters;
         self.config = config;
+        if filters_changed {
+            // Declared filters changed: references, the helper, the tools.
+            self.assistant_filters_changed();
+            self.refresh_filter_help();
+            let _ = self.recompute_assets();
+        }
         for warning in loaded.warnings {
             notes.push(warning);
         }
@@ -1501,6 +1508,36 @@ fn palette_items(app: &App, query: &str) -> Vec<PaletteItem> {
                 key: app.keymap.key(*action),
             },
         );
+    }
+    // Saved filters, from either screen.
+    for screen in [
+        bdag_config::FilterScreen::Assets,
+        bdag_config::FilterScreen::Runs,
+    ] {
+        for favorite in app.favorites(screen) {
+            let what = format!("{} filter", screen.name());
+            push(
+                if q.is_empty() {
+                    Some(600)
+                } else {
+                    [
+                        fuzzy_score(q, &favorite.label).map(|s| s + 30),
+                        fuzzy_score(q, &format!("filter {}", favorite.label)),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .max()
+                },
+                PaletteItem::open(
+                    PaletteTarget::Favorite {
+                        screen,
+                        label: favorite.label.clone(),
+                    },
+                    favorite.label,
+                    what,
+                ),
+            );
+        }
     }
     for name in app.config.env.keys() {
         if *name == app.env_name {

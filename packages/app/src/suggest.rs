@@ -139,6 +139,8 @@ pub struct AssetSources<'a> {
     pub schemas: Option<&'a BTreeMap<AssetKey, AssetSchema>>,
     /// Recent filters, newest first.
     pub recent: &'a [String],
+    /// Saved filters: `(label, filter)`.
+    pub favorites: &'a [(String, String)],
 }
 
 const ASSET_FIELDS: &[(&str, &str)] = &[
@@ -260,13 +262,11 @@ fn asset_values(src: &AssetSources<'_>, field: &str) -> BTreeMap<String, usize> 
 #[allow(clippy::too_many_lines)] // one table of what each kind of word completes to
 pub fn assets(text: &str, cursor: usize, src: &AssetSources<'_>) -> Help {
     if text.trim().is_empty() {
-        return Help {
-            title: "Recent and examples".to_owned(),
-            items: whole(
-                text,
-                recent(src.recent).chain(asset_examples(src)).collect(),
-            ),
-        };
+        return empty_help(
+            text,
+            src.favorites,
+            recent(src.recent).chain(asset_examples(src)).collect(),
+        );
     }
     let (start, cursor, end) = word_at(text, cursor);
     let word: String = text.chars().skip(start).take(cursor - start).collect();
@@ -280,6 +280,12 @@ pub fn assets(text: &str, cursor: usize, src: &AssetSources<'_>) -> Help {
         text: insert,
         back,
     };
+    if rest.starts_with('@') {
+        return Help {
+            title: "Saved filters".to_owned(),
+            items: favorite_items(src.favorites, text, at, end, rest),
+        };
+    }
     // A field's values.
     if let Some((field, partial)) = rest.split_once(':') {
         let field_lc = field.to_ascii_lowercase();
@@ -343,21 +349,23 @@ pub fn assets(text: &str, cursor: usize, src: &AssetSources<'_>) -> Help {
     // A plain word: fields and keywords it starts, then values and keys
     // that contain it.
     let lower = rest.to_ascii_lowercase();
-    let mut items: Vec<Suggestion> = ASSET_FIELDS
-        .iter()
-        .chain(if prefix.is_empty() { KEYWORDS } else { &[] })
-        .filter(|(name, _)| name.starts_with(&lower) && **name != lower)
-        .map(|(name, detail)| {
-            let (insert, back) = if name.ends_with('(') {
-                (format!("{name})"), 1)
-            } else if name.ends_with(':') {
-                ((*name).to_owned(), 0)
-            } else {
-                (format!("{name} "), 0)
-            };
-            item((*name).to_owned(), (*detail).to_owned(), insert, back)
-        })
-        .collect();
+    let mut items: Vec<Suggestion> = favorite_items(src.favorites, text, at, end, rest);
+    items.extend(
+        ASSET_FIELDS
+            .iter()
+            .chain(if prefix.is_empty() { KEYWORDS } else { &[] })
+            .filter(|(name, _)| name.starts_with(&lower) && **name != lower)
+            .map(|(name, detail)| {
+                let (insert, back) = if name.ends_with('(') {
+                    (format!("{name})"), 1)
+                } else if name.ends_with(':') {
+                    ((*name).to_owned(), 0)
+                } else {
+                    (format!("{name} "), 0)
+                };
+                item((*name).to_owned(), (*detail).to_owned(), insert, back)
+            }),
+    );
     if !lower.is_empty() {
         for field in ["group", "code_location", "kind", "tag", "owner"] {
             let values = asset_values(src, field);
@@ -517,6 +525,86 @@ fn recent(recent: &[String]) -> impl Iterator<Item = (String, String)> + '_ {
         .map(|r| (r.clone(), "recent".to_owned()))
 }
 
+/// With an empty box: saved filters, then recent ones and examples.
+fn empty_help(text: &str, favorites: &[(String, String)], rest: Vec<(String, String)>) -> Help {
+    let len = text.chars().count();
+    let mut items: Vec<Suggestion> = favorites
+        .iter()
+        .map(|(label, filter)| Suggestion {
+            label: format!("★ {label}"),
+            detail: filter.clone(),
+            start: 0,
+            end: len,
+            text: filter.clone(),
+            back: 0,
+        })
+        .collect();
+    let saved: Vec<&str> = favorites.iter().map(|(_, f)| f.as_str()).collect();
+    items.extend(whole(
+        text,
+        rest.into_iter()
+            .filter(|(t, _)| !saved.contains(&t.as_str()))
+            .collect(),
+    ));
+    items.truncate(MAX);
+    Help {
+        title: if favorites.is_empty() {
+            "Recent and examples".to_owned()
+        } else {
+            "Saved, recent and examples".to_owned()
+        },
+        items,
+    }
+}
+
+/// Saved filters whose label matches `word`: as the whole filter when the
+/// word is all there is, else as an `@label` reference.
+fn favorite_items(
+    favorites: &[(String, String)],
+    text: &str,
+    start: usize,
+    end: usize,
+    word: &str,
+) -> Vec<Suggestion> {
+    let reference_only = word.starts_with('@');
+    let needle = word.trim_start_matches('@').trim_matches('"');
+    if needle.is_empty() && !reference_only {
+        return Vec::new();
+    }
+    let alone = !reference_only && text.trim() == word;
+    let len = text.chars().count();
+    let mut scored: Vec<(i64, &(String, String))> = favorites
+        .iter()
+        .filter_map(|f| fuzzy_score(needle, &f.0).map(|s| (s, f)))
+        .collect();
+    scored.sort_by_key(|a| std::cmp::Reverse(a.0));
+    scored
+        .into_iter()
+        .map(|(_, (label, filter))| {
+            if alone {
+                Suggestion {
+                    label: format!("★ {label}"),
+                    detail: filter.clone(),
+                    start: 0,
+                    end: len,
+                    text: filter.clone(),
+                    back: 0,
+                }
+            } else {
+                let r = bdag_config::filters::reference(label);
+                Suggestion {
+                    label: r.clone(),
+                    detail: format!("★ {filter}"),
+                    start,
+                    end,
+                    text: format!("{r} "),
+                    back: 0,
+                }
+            }
+        })
+        .collect()
+}
+
 /// Suggestions that replace the whole text.
 fn whole(text: &str, items: Vec<(String, String)>) -> Vec<Suggestion> {
     let len = text.chars().count();
@@ -554,6 +642,8 @@ pub struct RunSources<'a> {
     pub today: &'a str,
     /// Recent filters, newest first.
     pub recent: &'a [String],
+    /// Saved filters: `(label, filter)`.
+    pub favorites: &'a [(String, String)],
 }
 
 const RUN_FIELDS: &[(&str, &str)] = &[
@@ -610,10 +700,11 @@ fn run_values(src: &RunSources<'_>, field: &str) -> BTreeMap<String, usize> {
 #[allow(clippy::too_many_lines)] // one table of what each kind of word completes to
 pub fn runs(text: &str, cursor: usize, src: &RunSources<'_>) -> Help {
     if text.trim().is_empty() {
-        return Help {
-            title: "Recent and examples".to_owned(),
-            items: whole(text, recent(src.recent).chain(run_examples(src)).collect()),
-        };
+        return empty_help(
+            text,
+            src.favorites,
+            recent(src.recent).chain(run_examples(src)).collect(),
+        );
     }
     let (start, cursor, end) = word_at(text, cursor);
     let word: String = text.chars().skip(start).take(cursor - start).collect();
@@ -625,6 +716,12 @@ pub fn runs(text: &str, cursor: usize, src: &RunSources<'_>) -> Help {
         text: insert,
         back: 0,
     };
+    if word.starts_with('@') {
+        return Help {
+            title: "Saved filters".to_owned(),
+            items: favorite_items(src.favorites, text, start, end, &word),
+        };
+    }
     if let Some((field, partial)) = word.split_once(':') {
         let field_lc = field.to_ascii_lowercase();
         let items: Vec<Suggestion> = match field_lc.as_str() {
@@ -697,17 +794,19 @@ pub fn runs(text: &str, cursor: usize, src: &RunSources<'_>) -> Help {
         };
     }
     let lower = word.to_ascii_lowercase();
-    let mut items: Vec<Suggestion> = RUN_STATUSES
-        .iter()
-        .filter(|(s, _)| !lower.is_empty() && s.starts_with(&lower) && **s != lower)
-        .map(|(s, d)| item((*s).to_owned(), (*d).to_owned(), start, format!("{s} ")))
-        .chain(
-            RUN_FIELDS
-                .iter()
-                .filter(|(f, _)| f.starts_with(&lower))
-                .map(|(f, d)| item((*f).to_owned(), (*d).to_owned(), start, (*f).to_owned())),
-        )
-        .collect();
+    let mut items: Vec<Suggestion> = favorite_items(src.favorites, text, start, end, &word);
+    items.extend(
+        RUN_STATUSES
+            .iter()
+            .filter(|(s, _)| !lower.is_empty() && s.starts_with(&lower) && **s != lower)
+            .map(|(s, d)| item((*s).to_owned(), (*d).to_owned(), start, format!("{s} ")))
+            .chain(
+                RUN_FIELDS
+                    .iter()
+                    .filter(|(f, _)| f.starts_with(&lower))
+                    .map(|(f, d)| item((*f).to_owned(), (*d).to_owned(), start, (*f).to_owned())),
+            ),
+    );
     if !lower.is_empty() {
         for field in ["job", "sensor", "schedule"] {
             let values = run_values(src, field);

@@ -29,8 +29,8 @@
 use std::path::{Path, PathBuf};
 
 pub use bdag_config_models::{
-    AssistantConfig, BcodeRuntime, ColorMode, Config, EnvProfile, GlyphMode, PostgresSource,
-    SourceConfig, UiConfig, default_envs,
+    AssistantConfig, BcodeRuntime, ColorMode, Config, DeclaredFilters, EnvProfile, FilterScreen,
+    GlyphMode, PostgresSource, SavedFilter, SourceConfig, UiConfig, default_envs, filters,
 };
 use bmux_config_composition::{
     DecodeDetail, Layer, LoadContext, Loader, PathSegment, Requirement, TomlCodec,
