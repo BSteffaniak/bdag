@@ -126,14 +126,59 @@ impl App {
                 self.last_click = if double { None } else { Some((now, x, y)) };
                 if self.modal.is_some() {
                     self.modal_click(x, y, double)
+                } else if let Some(update) = self.select_click(mouse) {
+                    update
                 } else {
                     self.click(x, y, double)
                 }
+            }
+            MouseEventKind::Up(MouseButton::Left) if self.assets.list_drag.is_some() => {
+                let start = self.assets.list_drag.take().unwrap_or(0);
+                let list = self
+                    .regions
+                    .borrow()
+                    .lists
+                    .iter()
+                    .find(|l| l.kind == ListKind::Assets)
+                    .copied();
+                let end = list.map_or(start, |l| {
+                    let y = y.clamp(l.rect.y, l.rect.y + l.rect.height.saturating_sub(1));
+                    row_at(&l, y).unwrap_or_else(|| l.len.saturating_sub(1))
+                });
+                self.toggle_rows(start, end)
             }
             MouseEventKind::ScrollUp => self.wheel(x, y, -WHEEL_ROWS),
             MouseEventKind::ScrollDown => self.wheel(x, y, WHEEL_ROWS),
             _ => Update::none(),
         }
+    }
+
+    /// Selection gestures on the asset list: ctrl+press starts a row range
+    /// (released on the same row, it toggles that row), alt+click adds the
+    /// rows from the anchor, a plain click starts over.
+    fn select_click(&mut self, mouse: &MouseEvent) -> Option<Update<Msg>> {
+        let (x, y) = (mouse.position.x, mouse.position.y);
+        let list = self
+            .regions
+            .borrow()
+            .lists
+            .iter()
+            .find(|l| l.kind == ListKind::Assets && contains(l.rect, x, y))
+            .copied()?;
+        let row = row_at(&list, y)?;
+        let index = *self.assets.visible.get(row)?;
+        if mouse.modifiers.ctrl {
+            self.assets.list_drag = Some(row);
+            self.focus = Focus::List;
+            return Some(Update::redraw());
+        }
+        if mouse.modifiers.alt {
+            let update = self.pick(ListKind::Assets, row, false);
+            return Some(update.merge(self.mark_range(index)));
+        }
+        self.assets.marked.clear();
+        self.assets.anchor = Some(index);
+        None
     }
 
     fn click(&mut self, x: u16, y: u16, double: bool) -> Update<Msg> {

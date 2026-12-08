@@ -43,6 +43,11 @@ const NOTES: &[(Scope, &str, &str)] = &[
         "key:\"*orders*\" group:x location:y kind:z +key:a key:b+2 status:failed not x",
     ),
     (
+        Scope::Assets,
+        "ctrl+click",
+        "add or remove an asset · ctrl+drag a region · alt+click a range",
+    ),
+    (
         Scope::Graph,
         "h j k l",
         "move to the nearest asset that way",
@@ -111,6 +116,10 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         layout(app, cx, stage);
         return;
     }
+    if matches!(app.modal, Some(Modal::Partition { .. })) {
+        partition(app, cx, stage);
+        return;
+    }
     let theme = app.theme;
     let overlay = color(theme.overlay);
     let env_name = app.env_name.clone();
@@ -125,7 +134,7 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
     };
     pointer::backdrop(cx, stage);
     match modal {
-        Modal::Appearance(_) | Modal::Layout { .. } => {}
+        Modal::Appearance(_) | Modal::Layout { .. } | Modal::Partition { .. } => {}
         Modal::Help { scroll } => {
             let lines = help_lines();
             let h = u16::try_from(lines.len() + 3)
@@ -488,6 +497,70 @@ fn layout(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         "enter show / hide · esc close",
         theme.muted().bg(overlay).add_modifier(Modifier::ITALIC),
     );
+}
+
+/// The partition prompt for materializing a selection with partitioned assets.
+fn partition(app: &App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
+    let Some(Modal::Partition { field, assets }) = &app.modal else {
+        return;
+    };
+    let theme = app.theme;
+    let overlay = color(theme.overlay);
+    let area = ui::center(stage, 72.min(stage.width.saturating_sub(4)), 9);
+    pointer::backdrop(cx, stage);
+    app.regions.borrow_mut().modal = Some(area);
+    ui::shadow(cx, area, &theme);
+    let inner = frame(
+        cx,
+        area,
+        &theme,
+        &format!(
+            " Materialize {} ",
+            bdag_client::models::format::plural(assets.len(), "asset", "assets")
+        ),
+    );
+    ui::put_str(
+        cx,
+        inner.x,
+        inner.y,
+        inner.width,
+        "Some are partitioned; one run materializes one partition.",
+        theme.muted().bg(overlay),
+    );
+    let shown = if field.is_empty() {
+        Span::styled(field.placeholder.clone(), theme.muted().bg(overlay))
+    } else {
+        Span::styled(field.value().to_owned(), strong(&theme).bg(overlay))
+    };
+    ui::put(
+        cx,
+        inner.x,
+        inner.y + 2,
+        inner.width,
+        &Line::from_spans(vec![
+            Span::styled("partition › ", theme.accent().bg(overlay)),
+            shown,
+            Span::styled("▏", theme.accent().bg(overlay)),
+        ]),
+    );
+    let rects = ui::key_hints(
+        cx,
+        Rect::new(
+            inner.x.saturating_sub(1),
+            inner.bottom() - 1,
+            inner.width,
+            1,
+        ),
+        &[("enter", "review"), ("esc", "cancel")],
+        &theme,
+        overlay,
+    );
+    let mut regions = app.regions.borrow_mut();
+    for (key, rect) in ["enter", "esc"].iter().zip(rects) {
+        if let Some(stroke) = crate::commands::parse_key(key) {
+            regions.keys.push((stroke, rect));
+        }
+    }
 }
 
 /// A modal frame with a title; returns the inner area.

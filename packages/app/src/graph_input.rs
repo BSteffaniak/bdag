@@ -399,6 +399,8 @@ impl App {
                     moved: false,
                     node,
                     minimap: on_minimap,
+                    ctrl: mouse.modifiers.ctrl,
+                    alt: mouse.modifiers.alt,
                 });
                 if on_minimap {
                     self.minimap_jump(px, py);
@@ -417,25 +419,55 @@ impl App {
                 let dy = f64::from(py) - f64::from(drag.start.1);
                 if drag.moved || dx.abs() >= 1.0 || dy.abs() >= 1.0 {
                     drag.moved = true;
-                    self.assets.graph.drag_to(drag.camera, dx, dy);
+                    if drag.ctrl {
+                        // ctrl+drag draws a selection region instead of panning.
+                        self.assets.graph.region = Some((drag.start, (px, py)));
+                    } else {
+                        self.assets.graph.drag_to(drag.camera, dx, dy);
+                    }
                     self.assets.graph.drag = Some(drag);
                 }
                 Update::redraw()
             }
             MouseEventKind::Up(_) => {
                 let drag = self.assets.graph.drag.take();
+                let region = self.assets.graph.region.take();
+                let index_of = |app: &Self, node: usize| {
+                    app.assets
+                        .graph
+                        .layout
+                        .as_ref()
+                        .and_then(|l| l.nodes.get(node))
+                        .map(|n| n.index)
+                };
                 match drag {
+                    Some(Drag {
+                        moved: true,
+                        ctrl: true,
+                        ..
+                    }) => region.map_or_else(Update::redraw, |(a, b)| self.toggle_region(a, b)),
                     Some(Drag {
                         moved: false,
                         node: Some(node),
                         minimap: false,
+                        ctrl,
+                        alt,
                         ..
                     }) => {
-                        if self.graph_selected() == Some(node) {
+                        let index = index_of(self, node);
+                        if ctrl {
+                            index.map_or_else(Update::none, |i| self.toggle_mark(i))
+                        } else if alt {
+                            index.map_or_else(Update::none, |i| self.mark_range(i))
+                        } else if self.graph_selected() == Some(node) {
+                            self.assets.marked.clear();
                             self.assets.graph.detail_open = true;
                             self.focus = Focus::Detail;
                             Update::redraw()
                         } else {
+                            // A plain click selects just this asset.
+                            self.assets.marked.clear();
+                            self.assets.anchor = index;
                             self.graph_select(node)
                         }
                     }

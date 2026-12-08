@@ -120,7 +120,13 @@ commands! {
     Quit => "quit", Global, "q", "Quit bdag", "exit close";
 
     ToggleGraph => "assets.graph", Assets, "V", "Toggle the list and the lineage graph", "view dag map lineage";
-    Materialize => "assets.materialize", Assets, "m", "Materialize the selected asset", "run launch execute";
+    Materialize => "assets.materialize", Assets, "m", "Materialize the asset, or the selection", "run launch execute";
+    MarkToggle => "assets.select", Assets, "space", "Add the asset to the selection, or remove it", "multi select mark toggle ctrl+click";
+    MarkRange => "assets.select-range", Assets, "S", "Select from the anchor to here", "range span alt+click paths";
+    MarkUpstream => "assets.select-upstream", Assets, "{", "Select the asset and everything upstream", "ancestors lineage multi";
+    MarkDownstream => "assets.select-downstream", Assets, "}", "Select the asset and everything downstream", "descendants lineage multi";
+    ShowMarked => "assets.show-selection", Assets, "O", "Show only the selection", "filter narrow only";
+    ClearMarks => "assets.clear-selection", Assets, "esc", "Clear the selection", "deselect none";
     AssetOverview => "assets.overview", Assets, "i", "Show the asset's overview", "detail info";
     AssetLineage => "assets.lineage", Assets, "L", "Show the asset's lineage tree", "upstream downstream deps";
     AssetPartitions => "assets.partitions", Assets, "P", "Show the asset's partitions", "partition grid";
@@ -271,8 +277,16 @@ impl Command {
             Self::BackfillFailed | Self::BackfillMissing => {
                 assets && detail && app.assets.tab == AssetTab::Partitions
             }
+            Self::MarkToggle | Self::MarkRange | Self::MarkUpstream | Self::MarkDownstream => {
+                assets && asset && !detail && app.focus != Focus::Sidebar
+            }
+            Self::ShowMarked => assets && !app.assets.marked.is_empty(),
+            Self::ClearMarks => {
+                assets && !detail && !app.assets.marked.is_empty() && !app.assets.graph.detail_open
+            }
             Self::ClearFilter => {
                 assets
+                    && app.assets.marked.is_empty()
                     && !detail
                     && !(graph && app.assets.graph.detail_open)
                     && (!app.assets.filter.is_empty() || app.assets.scope != AssetScope::All)

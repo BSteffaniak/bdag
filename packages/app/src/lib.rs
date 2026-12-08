@@ -30,6 +30,7 @@ pub mod msg;
 mod nav;
 pub mod panes;
 mod program;
+mod selection;
 pub mod state;
 mod tasks;
 mod ui;

@@ -385,6 +385,7 @@ impl App {
         match &mut self.modal {
             Some(Modal::Palette { query, .. }) => return Some(query),
             Some(Modal::Confirm(confirm)) => return confirm.typed.as_mut(),
+            Some(Modal::Partition { field, .. }) => return Some(field),
             Some(_) => return None,
             None => {}
         }
@@ -693,6 +694,24 @@ impl App {
         if plain(key, 'V') {
             return self.toggle_graph();
         }
+        // The multi-selection, from the list or the graph.
+        if self.focus != Focus::Detail && self.focus != Focus::Sidebar {
+            match key.key {
+                KeyCode::Char(' ') => return self.toggle_mark_cursor(),
+                KeyCode::Char('S') => return self.mark_range_cursor(),
+                KeyCode::Char('{') => return self.mark_lineage(true),
+                KeyCode::Char('}') => return self.mark_lineage(false),
+                KeyCode::Char('O') if !self.assets.marked.is_empty() => {
+                    return self.show_only_marked();
+                }
+                KeyCode::Escape
+                    if !self.assets.marked.is_empty() && !self.assets.graph.detail_open =>
+                {
+                    return self.clear_marks();
+                }
+                _ => {}
+            }
+        }
         if let Some(update) = self.on_graph_key(key) {
             return update;
         }
@@ -808,6 +827,7 @@ impl App {
             KeyCode::Char('L') => self.set_asset_tab(AssetTab::Lineage),
             KeyCode::Char('P') => self.set_asset_tab(AssetTab::Partitions),
             KeyCode::Char('v') => self.set_asset_tab(AssetTab::Events),
+            KeyCode::Char('m') if !self.assets.marked.is_empty() => self.materialize_marked(),
             KeyCode::Char('m') => self.materialize_selected(),
             KeyCode::Char('f') if self.assets.tab == AssetTab::Partitions => {
                 self.backfill_partitions(&[PartitionState::Failed])
@@ -1468,6 +1488,7 @@ impl App {
         };
         match modal {
             Modal::Appearance(_) => self.appearance_key(key),
+            Modal::Partition { .. } => self.partition_key(key),
             Modal::Layout { rows } => {
                 let items = layout_items;
                 if let Some(delta) = movement(key, 10) {
@@ -1657,6 +1678,9 @@ impl App {
     }
 
     fn yank(&mut self) -> Update<Msg> {
+        if self.tab == Screen::Assets && !self.assets.marked.is_empty() {
+            return self.copy_marked();
+        }
         let text = match self.current_target() {
             Some(Target::Asset { key }) => key,
             Some(Target::Run { run_id }) => run_id,

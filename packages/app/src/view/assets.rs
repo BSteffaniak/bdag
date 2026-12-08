@@ -184,6 +184,7 @@ pub(super) fn sidebar(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     super::list_region(app, ListKind::Sidebar, inner, rows.offset(), entries.len());
 }
 
+#[allow(clippy::too_many_lines)] // one list painter, rows inline
 pub(super) fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     super::pane_region(app, Focus::List, area);
     let theme = app.theme;
@@ -200,6 +201,17 @@ pub(super) fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         Span::styled(
             format!("  {}/{total}", app.assets.visible.len()),
             theme.muted().bg(bg),
+        ),
+        Span::styled(
+            if app.assets.marked.is_empty() {
+                String::new()
+            } else {
+                format!("  ✓ {} selected", app.assets.marked.len())
+            },
+            theme
+                .tone_text(Tone::Special)
+                .bg(bg)
+                .add_modifier(Modifier::BOLD),
         ),
     ]);
     let inner = ui::panel(cx, area, &theme, Some(&title), focused, bg);
@@ -234,7 +246,12 @@ pub(super) fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     let app_ref = &*app;
     UniformList::new("assets", visible.len()).paint(inner, &mut rows, cx, |i, r, selected, cx| {
         let node = &graph.nodes()[visible[i]];
-        let bg = row_bg(&theme, selected, focused);
+        let marked = app_ref.assets.marked.contains(&visible[i]);
+        let bg = if marked && !selected {
+            color(bdag_theme::bcode::mix(theme.surface, theme.special, 0.16))
+        } else {
+            row_bg(&theme, selected, focused)
+        };
         ui::fill(cx, r, Style::new().bg(bg));
         let (dot, tone) = asset_dot(app_ref.asset_status(&node.asset_key));
         let when = app_ref
@@ -254,7 +271,17 @@ pub(super) fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         };
         let key = node.asset_key.to_slash();
         let mut spans = vec![
-            Span::styled(if selected { "▌" } else { " " }, theme.accent().bg(bg)),
+            if marked {
+                Span::styled(
+                    "✓",
+                    theme
+                        .tone_text(Tone::Special)
+                        .bg(bg)
+                        .add_modifier(Modifier::BOLD),
+                )
+            } else {
+                Span::styled(if selected { "▌" } else { " " }, theme.accent().bg(bg))
+            },
             Span::styled(format!("{dot} "), theme.tone_text(tone).bg(bg)),
             Span::styled(
                 ui::pad(&ui::ellipsize_middle(&key, key_w), key_w),

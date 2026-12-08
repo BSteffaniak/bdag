@@ -234,6 +234,13 @@ pub struct AssetsState {
     pub detail_rows: usize,
     /// List or graph.
     pub view: AssetView,
+    /// Assets in the multi-selection (graph indices), apart from the cursor.
+    pub marked: BTreeSet<usize>,
+    /// Where range selections start (graph index): the last asset toggled
+    /// or clicked.
+    pub anchor: Option<usize>,
+    /// A ctrl+drag over list rows: the row it started on.
+    pub list_drag: Option<usize>,
     /// The graph canvas.
     pub graph: crate::graph_view::GraphView,
 }
@@ -258,6 +265,9 @@ impl Default for AssetsState {
             events_cursor: 0,
             detail_rows: 10,
             view: AssetView::List,
+            marked: BTreeSet::new(),
+            anchor: None,
+            list_drag: None,
             graph: crate::graph_view::GraphView::default(),
         }
     }
@@ -562,6 +572,13 @@ pub enum Modal {
     Confirm(Confirm),
     /// The appearance picker.
     Appearance(Box<crate::appearance::Picker>),
+    /// The partition to materialize a selection of partitioned assets at.
+    Partition {
+        /// The partition key.
+        field: TextField,
+        /// The assets (slash keys).
+        assets: Vec<String>,
+    },
     /// Panes of this screen: reopen closed ones, reset the layout.
     Layout {
         /// Selection.

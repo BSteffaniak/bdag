@@ -70,6 +70,16 @@ pasted web UI link. Only commands that work on the current screen are
 offered, with their keys alongside. `?` lists every key. `^K` opens the
 assistant.
 
+**Selecting several assets.** In the list or the graph: ctrl+click adds or
+removes an asset, ctrl+drag toggles everything in a region (rows in the list,
+a box in the graph), alt+click selects a range from the last asset you
+clicked (rows in the list; in the graph, every asset on the dependency paths
+between the two). From the keyboard: `space` toggles, `S` extends a range,
+`{` / `}` add everything upstream / downstream. With a selection, `m`
+materializes it in one run (asking for the partition when some are
+partitioned), `y` copies the keys, `O` shows only the selection, `esc`
+clears it.
+
 **Appearance.** bdag uses bcode's themes: its 40-odd palettes and profiles,
 your own theme files, and bdag's four (vault, midnight, aurora, paper, as
 `bdag-*` palettes). `T` (or "appearance" in `:`) opens a live picker: the

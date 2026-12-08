@@ -1330,3 +1330,262 @@ fn narrow_terminals_show_the_focused_pane() {
     let _ = screen(&mut app, 80, 30);
     assert_eq!(pane_width(&app, PaneId::AssetDetail), 80);
 }
+
+fn mouse_with(
+    kind: bmux_tui::event::MouseEventKind,
+    x: u16,
+    y: u16,
+    ctrl: bool,
+    alt: bool,
+) -> Event {
+    Event::Mouse(
+        bmux_tui::event::MouseEvent::new(kind, bmux_tui::geometry::Point::new(x, y))
+            .with_modifiers(bmux_tui::event::MouseModifiers {
+                shift: false,
+                alt,
+                ctrl,
+            }),
+    )
+}
+
+/// Press and release at a cell, with modifiers.
+fn modified_click(app: &mut App, x: u16, y: u16, ctrl: bool, alt: bool) {
+    use bmux_tui::event::{MouseButton, MouseEventKind};
+    let _ = app.on_event(&mouse_with(
+        MouseEventKind::Down(MouseButton::Left),
+        x,
+        y,
+        ctrl,
+        alt,
+    ));
+    let _ = app.on_event(&mouse_with(
+        MouseEventKind::Up(MouseButton::Left),
+        x,
+        y,
+        ctrl,
+        alt,
+    ));
+    app.last_click = None;
+    let _ = screen(app, 160, 44);
+}
+
+fn graph_index(app: &App, key: &str) -> usize {
+    app.graph().unwrap().index(&AssetKey::parse(key)).unwrap()
+}
+
+fn marked_keys(app: &App) -> Vec<String> {
+    let mut keys = app.marked_keys();
+    keys.sort();
+    keys
+}
+
+/// The graph at reading zoom, every node laid out on screen-sized canvas.
+fn graph_app() -> App {
+    let mut app = app_with_big_graph();
+    let _ = app.on_event(&ch('V'));
+    let _ = screen(&mut app, 160, 44);
+    app
+}
+
+/// The screen cell at the middle of `key`'s node, centering the camera on it.
+fn node_cell(app: &mut App, key: &str) -> (u16, u16) {
+    let index = graph_index(app, key);
+    let layout = app.assets.graph.layout.clone().unwrap();
+    let pos = layout.position(index).unwrap();
+    let zoom = app.assets.graph.camera.zoom;
+    app.assets.graph.focus(pos, Some(zoom));
+    app.assets.graph.settle();
+    let _ = screen(app, 160, 44);
+    let (x, y) = layout.center(pos);
+    let (sx, sy) = app.assets.graph.to_screen(x, y);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let cell = (sx as u16, sy as u16);
+    cell
+}
+
+#[test]
+fn keys_build_and_clear_a_selection_in_the_list() {
+    let mut app = app_with_big_graph();
+    let _ = screen(&mut app, 160, 44);
+    let _ = app.on_event(&ch(' '));
+    let _ = app.on_event(&key(KeyCode::Down));
+    let _ = app.on_event(&key(KeyCode::Down));
+    let _ = app.on_event(&ch(' '));
+    assert_eq!(app.assets.marked.len(), 2);
+    // A range from the anchor (the last toggled row) down two rows.
+    let _ = app.on_event(&key(KeyCode::Down));
+    let _ = app.on_event(&key(KeyCode::Down));
+    let _ = app.on_event(&ch('S'));
+    assert_eq!(app.assets.marked.len(), 4);
+    let text = screen(&mut app, 160, 44);
+    assert!(text.contains("✓ 4 selected"), "{text}");
+    let _ = app.on_event(&key(KeyCode::Escape));
+    assert!(app.assets.marked.is_empty());
+}
+
+#[test]
+fn lineage_keys_and_show_only() {
+    let mut app = app_with_big_graph();
+    let _ = app.go(Target::Asset {
+        key: "gold/revenue".to_owned(),
+    });
+    let _ = screen(&mut app, 160, 44);
+    let _ = app.on_event(&ch('{'));
+    let keys = marked_keys(&app);
+    assert!(keys.contains(&"gold/revenue".to_owned()));
+    assert!(keys.contains(&"bronze/eu/orders_raw".to_owned()));
+    assert!(keys.contains(&"dims/calendar".to_owned()));
+    assert!(!keys.contains(&"reports/board_pack".to_owned()));
+    let _ = app.on_event(&ch('O'));
+    assert_eq!(app.assets.visible.len(), keys.len());
+}
+
+#[test]
+fn materializing_a_selection_confirms_one_run() {
+    let mut app = app_with_big_graph();
+    app.assets.marked.insert(graph_index(&app, "gold/revenue"));
+    app.assets
+        .marked
+        .insert(graph_index(&app, "reports/board_pack"));
+    let _ = screen(&mut app, 160, 44);
+    let _ = app.on_event(&ch('m'));
+    let Some(Modal::Confirm(confirm)) = &app.modal else {
+        panic!("confirm: {:?}", app.toasts);
+    };
+    assert_eq!(confirm.title, "Materialize 2 assets");
+}
+
+#[test]
+fn partitioned_selections_ask_for_the_partition() {
+    let mut app = app_with_big_graph();
+    app.assets
+        .marked
+        .insert(graph_index(&app, "silver/eu/orders"));
+    app.assets
+        .marked
+        .insert(graph_index(&app, "silver/eu/payments"));
+    let _ = screen(&mut app, 160, 44);
+    let _ = app.on_event(&ch('m'));
+    assert!(matches!(app.modal, Some(Modal::Partition { .. })));
+    let text = screen(&mut app, 160, 44);
+    assert!(text.contains("partition ›"), "{text}");
+    for c in "2026-12-01".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    let _ = app.on_event(&key(KeyCode::Enter));
+    let Some(Modal::Confirm(confirm)) = &app.modal else {
+        panic!("confirm: {:?}", app.toasts);
+    };
+    assert!(
+        confirm.lines.iter().any(|l| l == "partition: 2026-12-01"),
+        "{:?}",
+        confirm.lines
+    );
+}
+
+#[test]
+fn list_mouse_selection() {
+    use bmux_tui::event::{MouseButton, MouseEventKind};
+    let mut app = app_with_big_graph();
+    let _ = screen(&mut app, 160, 44);
+    let list = *app
+        .regions
+        .borrow()
+        .lists
+        .iter()
+        .find(|l| l.kind == crate::state::ListKind::Assets)
+        .unwrap();
+    let x = list.rect.x + 4;
+    let row = |i: u16| list.rect.y + i;
+    modified_click(&mut app, x, row(1), true, false);
+    modified_click(&mut app, x, row(3), true, false);
+    assert_eq!(app.assets.marked.len(), 2, "ctrl+click toggles");
+    modified_click(&mut app, x, row(3), true, false);
+    assert_eq!(app.assets.marked.len(), 1, "and toggles back");
+    // alt+click: the rows from the anchor (row 3) to row 6.
+    modified_click(&mut app, x, row(6), false, true);
+    assert_eq!(app.assets.marked.len(), 5);
+    // ctrl+drag over rows 8..=10 toggles them.
+    let _ = app.on_event(&mouse_with(
+        MouseEventKind::Down(MouseButton::Left),
+        x,
+        row(8),
+        true,
+        false,
+    ));
+    let _ = app.on_event(&mouse_with(
+        MouseEventKind::Drag(MouseButton::Left),
+        x,
+        row(10),
+        true,
+        false,
+    ));
+    let _ = app.on_event(&mouse_with(
+        MouseEventKind::Up(MouseButton::Left),
+        x,
+        row(10),
+        true,
+        false,
+    ));
+    assert_eq!(app.assets.marked.len(), 8);
+    // A plain click starts over.
+    modified_click(&mut app, x, row(0), false, false);
+    assert!(app.assets.marked.is_empty());
+}
+
+#[test]
+fn graph_mouse_selection() {
+    use bmux_tui::event::{MouseButton, MouseEventKind};
+    let mut app = graph_app();
+    app.assets.graph.target.zoom = 0.3;
+    app.assets.graph.settle();
+    let _ = screen(&mut app, 160, 44);
+    let (x, y) = node_cell(&mut app, "gold/revenue");
+    modified_click(&mut app, x, y, true, false);
+    assert_eq!(marked_keys(&app), ["gold/revenue"]);
+    // alt+click on an upstream asset: everything on the paths between.
+    let (x, y) = node_cell(&mut app, "bronze/eu/orders_raw");
+    modified_click(&mut app, x, y, false, true);
+    assert_eq!(
+        marked_keys(&app),
+        [
+            "bronze/eu/orders_raw",
+            "gold/orders_global",
+            "gold/revenue",
+            "silver/eu/orders",
+        ]
+    );
+    // A plain click selects one and clears the rest.
+    modified_click(&mut app, x, y, false, false);
+    assert!(app.assets.marked.is_empty());
+    // ctrl+drag a region around one node toggles it (and does not pan).
+    let (x, y) = node_cell(&mut app, "reports/board_pack");
+    let camera = app.assets.graph.camera;
+    let _ = app.on_event(&mouse_with(
+        MouseEventKind::Down(MouseButton::Left),
+        x - 2,
+        y - 1,
+        true,
+        false,
+    ));
+    let _ = app.on_event(&mouse_with(
+        MouseEventKind::Drag(MouseButton::Left),
+        x + 2,
+        y + 1,
+        true,
+        false,
+    ));
+    let text = screen(&mut app, 160, 44);
+    assert!(text.contains('┌'), "the region is drawn\n{text}");
+    let _ = app.on_event(&mouse_with(
+        MouseEventKind::Up(MouseButton::Left),
+        x + 2,
+        y + 1,
+        true,
+        false,
+    ));
+    assert_eq!(marked_keys(&app), ["reports/board_pack"]);
+    assert_eq!(app.assets.graph.camera, camera);
+    let text = screen(&mut app, 160, 44);
+    assert!(text.contains("✓ 1 selected"), "{text}");
+}

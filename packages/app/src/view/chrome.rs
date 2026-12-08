@@ -377,6 +377,15 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                         ("esc", "back"),
                     ],
                 },
+                _ if !app.assets.marked.is_empty() => vec![
+                    ("m", "materialize selection"),
+                    ("space", "toggle"),
+                    ("S", "range"),
+                    ("O", "only these"),
+                    ("y", "copy keys"),
+                    ("esc", "clear"),
+                    (":", "commands"),
+                ],
                 _ if app.graph_active() => vec![
                     ("hjkl", "move"),
                     ("scroll ±", "zoom"),

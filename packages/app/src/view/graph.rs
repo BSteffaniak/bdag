@@ -210,6 +210,7 @@ impl Braille {
 enum Role {
     Selected,
     Hovered,
+    Marked,
     Upstream,
     Downstream,
     Other,
@@ -228,6 +229,8 @@ struct Scene<'a> {
     card_bg: Rgb,
     /// Status by layout position.
     status: Vec<AssetStatus>,
+    /// The multi-selection, by layout position.
+    marked: BTreeSet<usize>,
 }
 
 impl Scene<'_> {
@@ -236,6 +239,8 @@ impl Scene<'_> {
             Role::Selected
         } else if Some(i) == self.view.hover {
             Role::Hovered
+        } else if self.marked.contains(&i) {
+            Role::Marked
         } else if self.upstream.contains(&i) {
             Role::Upstream
         } else if self.downstream.contains(&i) {
@@ -360,6 +365,12 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             .iter()
             .map(|n| app.asset_status(&graph.nodes()[n.index].asset_key))
             .collect(),
+        marked: app
+            .assets
+            .marked
+            .iter()
+            .filter_map(|i| layout.position(*i))
+            .collect(),
     };
 
     let mut minimap = None;
@@ -411,6 +422,8 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         }
         minimap = draw_minimap(&scene, cx, canvas);
         draw_zoom(&scene, cx, canvas);
+        draw_region(&scene, cx, canvas);
+        draw_marked_chip(&scene, cx, canvas, app.assets.marked.len());
         if !view.detail_open {
             draw_chip(app, &scene, cx, canvas);
         }
@@ -540,6 +553,7 @@ fn draw_dot(scene: &Scene<'_>, braille: &mut Braille, canvas: Rect, i: usize) {
     let (priority, rgb) = match role {
         Role::Selected => (20, t.accent),
         Role::Hovered => (19, t.text),
+        Role::Marked => (18, t.special),
         _ => (
             12,
             scene.fade(status_rgb(t, scene.status[i]), scene.faded(i)),
@@ -591,8 +605,13 @@ fn card_lines(app: &App, scene: &Scene<'_>, i: usize, width: usize, bg: Rgb) -> 
     let name = scene.layout.labels[i].as_str();
     let marks = if node.is_partitioned { " ▦" } else { "" };
     let name_w = width.saturating_sub(2 + display_width(marks));
+    let check = scene.marked.contains(&i);
     lines.push(Line::from_spans(vec![
-        Span::styled(format!("{dot} "), ink(t.tone(tone))),
+        if check {
+            Span::styled("✓ ", ink(t.special).add_modifier(Modifier::BOLD))
+        } else {
+            Span::styled(format!("{dot} "), ink(t.tone(tone)))
+        },
         Span::styled(
             ui::pad(&ui::ellipsize(name, name_w), name_w),
             ink(t.text).add_modifier(Modifier::BOLD),
@@ -740,12 +759,14 @@ fn draw_card(app: &App, scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
     let bg = match role {
         Role::Selected => mix(scene.card_bg, t.accent, 0.10),
         Role::Hovered => mix(scene.card_bg, t.text, 0.05),
+        Role::Marked => mix(scene.card_bg, t.special, 0.14),
         _ => scene.card_bg,
     };
     let bg = scene.fade(bg, faded);
     let border = match role {
         Role::Selected => t.accent,
         Role::Hovered => t.text,
+        Role::Marked => t.special,
         Role::Upstream => mix(t.accent, t.border, 0.45),
         Role::Downstream => mix(t.accent2, t.border, 0.45),
         Role::Other => t.border,
@@ -824,6 +845,7 @@ fn draw_pill(app: &App, scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
     let (bg, fg, name_fg) = match role {
         Role::Selected => (t.accent, t.bg, t.bg),
         Role::Hovered => (mix(scene.card_bg, t.text, 0.18), tone_rgb, t.text),
+        Role::Marked => (mix(scene.card_bg, t.special, 0.42), t.special, t.text),
         Role::Upstream => (mix(scene.card_bg, t.accent, 0.18), tone_rgb, t.text),
         Role::Downstream => (mix(scene.card_bg, t.accent2, 0.18), tone_rgb, t.text),
         Role::Other => (scene.card_bg, tone_rgb, t.text),
@@ -913,6 +935,9 @@ fn draw_labels(
                 .bg(color(t.accent))
                 .add_modifier(Modifier::BOLD),
             Role::Hovered => Style::new().fg(color(t.text)).bg(color(scene.card_bg)),
+            Role::Marked => Style::new()
+                .fg(color(t.special))
+                .add_modifier(Modifier::BOLD),
             Role::Upstream | Role::Downstream => Style::new().fg(color(t.text)),
             Role::Other => Style::new().fg(color(scene.fade(t.muted, scene.faded(i)))),
         };
@@ -1246,6 +1271,7 @@ fn draw_minimap(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, canvas: Rect) -> Op
         let role = scene.role(i);
         let (p, rgb) = match role {
             Role::Selected => (9, t.accent),
+            Role::Marked => (7, t.special),
             Role::Upstream | Role::Downstream => (5, mix(t.text, t.accent, 0.4)),
             _ => (1, mix(t.muted, bg, 0.2)),
         };
@@ -1312,6 +1338,77 @@ fn draw_zoom(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, canvas: Rect) {
 }
 
 /// The selected asset, summarized in the bottom-left corner.
+/// The selection's count and its actions, above the cursor's chip.
+fn draw_marked_chip(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, canvas: Rect, total: usize) {
+    if total == 0 {
+        return;
+    }
+    let t = &scene.theme;
+    let bg = color(t.raised);
+    let shown = scene.marked.len();
+    let mut spans = vec![
+        Span::styled("▌", Style::new().fg(color(t.special)).bg(bg)),
+        Span::styled(
+            format!("✓ {total} selected"),
+            Style::new()
+                .fg(color(t.special))
+                .bg(bg)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ];
+    if shown < total {
+        spans.push(Span::styled(
+            format!(" ({} hidden by the filter)", total - shown),
+            Style::new().fg(color(t.muted)).bg(bg),
+        ));
+    }
+    for (key, label) in [
+        ("m", "materialize"),
+        ("O", "only these"),
+        ("y", "copy"),
+        ("esc", "clear"),
+    ] {
+        spans.push(Span::styled("  ", Style::new().bg(bg)));
+        spans.push(Span::styled(format!(" {key} "), t.key()));
+        spans.push(Span::styled(
+            format!(" {label}"),
+            Style::new().fg(color(t.muted)).bg(bg),
+        ));
+    }
+    spans.push(Span::styled(" ", Style::new().bg(bg)));
+    let line = Line::from_spans(spans);
+    let w = ui::line_width(&line).min(canvas.width.saturating_sub(2));
+    if canvas.height > 3 {
+        ui::put(cx, canvas.x + 1, canvas.bottom() - 2, w, &line);
+    }
+}
+
+/// The ctrl+drag selection box.
+fn draw_region(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, canvas: Rect) {
+    let Some((a, b)) = scene.view.region else {
+        return;
+    };
+    let t = &scene.theme;
+    let clamp_x = |x: u16| x.clamp(canvas.x, canvas.right().saturating_sub(1));
+    let clamp_y = |y: u16| y.clamp(canvas.y, canvas.bottom().saturating_sub(1));
+    let (x0, x1) = (clamp_x(a.0.min(b.0)), clamp_x(a.0.max(b.0)));
+    let (y0, y1) = (clamp_y(a.1.min(b.1)), clamp_y(a.1.max(b.1)));
+    let line = Style::new().fg(color(t.special));
+    for x in x0..=x1 {
+        for y in [y0, y1] {
+            cx.set_cell(i32::from(x), i64::from(y), "┄", line);
+        }
+    }
+    for y in y0..=y1 {
+        for x in [x0, x1] {
+            cx.set_cell(i32::from(x), i64::from(y), "┆", line);
+        }
+    }
+    for (x, y, c) in [(x0, y0, "┌"), (x1, y0, "┐"), (x0, y1, "└"), (x1, y1, "┘")] {
+        cx.set_cell(i32::from(x), i64::from(y), c, line);
+    }
+}
+
 fn draw_chip(app: &App, scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, canvas: Rect) {
     let Some(s) = scene.selected else { return };
     let t = &scene.theme;

@@ -53,6 +53,7 @@ struct Anchor {
 
 /// A mouse drag in progress.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[allow(clippy::struct_excessive_bools)] // independent facts of one press
 pub struct Drag {
     /// Where the button went down (cells).
     pub start: (u16, u16),
@@ -62,6 +63,10 @@ pub struct Drag {
     pub moved: bool,
     /// The node under the press.
     pub node: Option<usize>,
+    /// Ctrl was held (toggle a node, or draw a region).
+    pub ctrl: bool,
+    /// Alt was held (select a range).
+    pub alt: bool,
     /// The press landed on the minimap.
     pub minimap: bool,
 }
@@ -110,6 +115,8 @@ pub struct GraphView {
     pub frame_scheduled: bool,
     /// The detail pane is docked beside the canvas.
     pub detail_open: bool,
+    /// A ctrl+drag region being drawn: its corners in screen cells.
+    pub region: Option<((u16, u16), (u16, u16))>,
     /// Assets whose layout is being computed in the background.
     pub pending: Option<Vec<usize>>,
 }
