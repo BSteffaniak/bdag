@@ -73,6 +73,10 @@ clap = { version = "4.6.10", default-features = false, features = [
     "usage",
 ] }
 dirs = { version = "7.0.0", default-features = false }
+futures-util = { version = "0.3.34", default-features = false, features = [
+    "sink",
+    "std",
+] }
 log = { version = "0.4.35", default-features = false }
 pretty_env_logger = { version = "0.6.0", default-features = false }
 rustls = { version = "0.23.46", default-features = false, features = [
@@ -105,6 +109,10 @@ tokio-postgres = { version = "0.7.19", default-features = false, features = [
     "runtime",
 ] }
 tokio-postgres-rustls = { version = "0.14.0", default-features = false }
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = [
+    "connect",
+    "rustls-tls-native-roots",
+] }
 toml = { version = "1.2.3", default-features = false, features = [
     "display",
     "parse",

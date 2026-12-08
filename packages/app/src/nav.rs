@@ -36,6 +36,9 @@ impl App {
         }
         self.version.start();
         let mut update = self.with_client(tasks::version);
+        if let Some(client) = self.client.as_ref().filter(|c| c.has_live()) {
+            update = update.with_subscription(tasks::locations_live(client));
+        }
         update = update
             .merge(self.reload_locations())
             .merge(self.reload_graph())
@@ -296,6 +299,7 @@ impl App {
         Update::redraw()
             .with_command(tasks::run_detail(&client, run_id.clone(), "run-page"))
             .with_command(tasks::run_logs(&client, run_id, None))
+            .cancel_subscription(bmux_tui_runtime::SubscriptionKey::new(tasks::RUN_LOGS_LIVE))
     }
 
     /// Poll the open run's log if it is still going (or has more pages).
@@ -306,10 +310,22 @@ impl App {
         let Some(page) = self.runs.page.as_mut() else {
             return Update::none();
         };
+        let active = page.status().is_none_or(RunStatus::is_active);
+        if page.live {
+            // Events stream in; only the run's status needs refreshing.
+            return if active {
+                Update::none().with_command(tasks::run_detail(
+                    &client,
+                    page.run_id.clone(),
+                    "run-page",
+                ))
+            } else {
+                Update::none()
+            };
+        }
         if page.logs_loading {
             return Update::none();
         }
-        let active = page.status().is_none_or(RunStatus::is_active);
         if !active && !page.has_more {
             return Update::none();
         }

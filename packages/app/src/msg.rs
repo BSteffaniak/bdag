@@ -42,6 +42,12 @@ pub enum Msg {
     RunDetail(String, Result<RunDetail, String>),
     /// A page of a run's log.
     RunLogs(String, Result<LogsPage, String>),
+    /// The live log stream of a run ended (polling takes over).
+    RunLiveEnded(String),
+    /// A code location changed state.
+    LocationChanged(bdag_client::LocationEvent),
+    /// The code location stream ended.
+    LocationsLiveEnded,
     /// Captured output for (run, step).
     Compute(String, String, Result<CapturedLogs, String>),
     /// Sensors and schedules.

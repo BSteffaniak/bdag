@@ -11,7 +11,7 @@ use bdag_assistant_models::AppAction;
 use bdag_client::models::AssetKey;
 use bdag_client::{Client, PartitionSelection, ReexecuteStrategy, RunsFilter};
 use bdag_graph::AssetGraph;
-use bmux_tui_runtime::{Command, CommandKey};
+use bmux_tui_runtime::{Command, CommandKey, Subscription, SubscriptionKey};
 
 use crate::msg::{Msg, Reply};
 
@@ -55,6 +55,66 @@ where
             None => Some(future.await),
         }
     }
+}
+
+/// Run `future` on the captured Tokio runtime and forward what it sends to
+/// a runtime subscription, until either side goes away. Without a runtime
+/// (tests) nothing runs.
+fn live<F>(
+    key: &str,
+    run: impl FnOnce(tokio::sync::mpsc::Sender<Msg>) -> F + Send + 'static,
+) -> Subscription<Msg>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    Subscription::new(SubscriptionKey::new(key), move |sender| async move {
+        let Some(handle) = TOKIO.get().cloned() else {
+            return;
+        };
+        let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+        let task = handle.spawn(run(tx));
+        while let Some(msg) = rx.recv().await {
+            if sender.send(msg).await.is_err() {
+                break;
+            }
+        }
+        task.abort();
+    })
+}
+
+/// Stream a run's events from `cursor`; ends with [`Msg::RunLiveEnded`].
+pub fn run_logs_live(client: &Client, run_id: String, cursor: Option<String>) -> Subscription<Msg> {
+    let client = client.clone();
+    live(RUN_LOGS_LIVE, move |tx| async move {
+        if let Ok(mut stream) = client.run_logs_live(&run_id, cursor.as_deref()).await {
+            while let Some(item) = stream.next().await {
+                let failed = item.is_err();
+                let msg = Msg::RunLogs(run_id.clone(), item.map_err(|e| e.to_string()));
+                if tx.send(msg).await.is_err() || failed {
+                    break;
+                }
+            }
+        }
+        let _ = tx.send(Msg::RunLiveEnded(run_id)).await;
+    })
+}
+
+/// The live run-log subscription's key (one at a time: the open run page).
+pub const RUN_LOGS_LIVE: &str = "run-logs-live";
+
+/// Code location state changes; ends with [`Msg::LocationsLiveEnded`].
+pub fn locations_live(client: &Client) -> Subscription<Msg> {
+    let client = client.clone();
+    live("locations-live", move |tx| async move {
+        if let Ok(mut stream) = client.locations_live().await {
+            while let Some(Ok(event)) = stream.next().await {
+                if tx.send(Msg::LocationChanged(event)).await.is_err() {
+                    return;
+                }
+            }
+        }
+        let _ = tx.send(Msg::LocationsLiveEnded).await;
+    })
 }
 
 /// Server version.

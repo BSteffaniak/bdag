@@ -1784,3 +1784,57 @@ fn graph_lays_out_after_typing_pauses_and_keeps_the_selection_in_place() {
     let after = (sx as u16, sy as u16);
     assert_eq!(after, before, "the selection stays where it was");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs network access to a Dagster env"]
+async fn live_subscriptions() {
+    let env = std::env::var("BDAG_PREVIEW_ENV").ok();
+    let app = App::new(live_launch(env.as_deref()));
+    let client = app.client.clone().expect("client");
+    assert!(client.has_live());
+    let runs = client
+        .runs(&bdag_client::RunsFilter::default(), None, 5)
+        .await
+        .expect("runs");
+    let run = &runs[0];
+    println!("run {} ({:?})", run.run_id, run.status);
+    let mut stream = client
+        .run_logs_live(&run.run_id, None)
+        .await
+        .expect("subscribe");
+    let first = tokio::time::timeout(std::time::Duration::from_secs(20), stream.next())
+        .await
+        .expect("a message within 20s")
+        .expect("open")
+        .expect("decoded");
+    println!(
+        "first batch: {} events, cursor {}",
+        first.events.len(),
+        first.cursor
+    );
+    assert_ne!(first.events.len(), 0);
+    let _locations = client
+        .locations_live()
+        .await
+        .expect("locations subscription");
+    println!("locations subscription open");
+}
+
+#[test]
+fn unchanged_polls_skip_the_redraw_and_repeat_errors_do_not_toast() {
+    use bmux_tui_runtime::Invalidation;
+    let mut app = app_with_data("staging");
+    let same = app.runs.list.data.clone().unwrap();
+    let update = app.on_message(Msg::Runs(Ok(same.clone())));
+    assert_eq!(update.invalidation, Invalidation::None);
+    let mut changed = same;
+    changed[1].status = RunStatus::Success;
+    let update = app.on_message(Msg::Runs(Ok(changed)));
+    assert_ne!(update.invalidation, Invalidation::None);
+
+    let _ = app.on_message(Msg::Runs(Err("boom".to_owned())));
+    let toasts = app.toasts.len();
+    let update = app.on_message(Msg::Runs(Err("boom".to_owned())));
+    assert_eq!(update.invalidation, Invalidation::None);
+    assert_eq!(app.toasts.len(), toasts);
+}

@@ -232,29 +232,7 @@ query RunLogs($runId: ID!, $cursor: String, $limit: Int!) {
       cursor
       hasMore
       events {
-        __typename
-        ... on MessageEvent {
-          message
-          timestamp
-          level
-          stepKey
-          eventType
-        }
-        ... on ErrorEvent {
-          error {
-            ...PythonErrorFields
-          }
-        }
-        ... on MaterializationEvent {
-          assetKey {
-            path
-          }
-          partition
-        }
-        ... on LogsCapturedEvent {
-          fileKey
-          stepKeys
-        }
+        ...RunEventFields
       }
     }
     ... on RunNotFoundError {
@@ -262,6 +240,38 @@ query RunLogs($runId: ID!, $cursor: String, $limit: Int!) {
     }
     ... on PythonError {
       ...PythonErrorFields
+    }
+  }
+}
+";
+
+/// A run's events as they happen (WebSocket subscription), from `cursor`.
+pub const SUBSCRIBE_RUN_LOGS: &str = r"
+subscription RunLogsLive($runId: ID!, $cursor: String) {
+  pipelineRunLogs(runId: $runId, cursor: $cursor) {
+    __typename
+    ... on PipelineRunLogsSubscriptionSuccess {
+      cursor
+      hasMorePastEvents
+      messages {
+        ...RunEventFields
+      }
+    }
+    ... on PipelineRunLogsSubscriptionFailure {
+      message
+    }
+  }
+}
+";
+
+/// Code locations loading, reloading or failing (WebSocket subscription).
+pub const SUBSCRIBE_LOCATIONS: &str = r"
+subscription LocationsLive {
+  locationStateChangeEvents {
+    event {
+      eventType
+      locationName
+      message
     }
   }
 }
@@ -544,7 +554,9 @@ mutation ReloadLocation($name: String!) {
 ";
 
 /// Every operation, for validation.
-pub const ALL: [&str; 25] = [
+pub const ALL: [&str; 27] = [
+    SUBSCRIBE_RUN_LOGS,
+    SUBSCRIBE_LOCATIONS,
     VERSION,
     LOCATIONS,
     ASSET_GRAPH,

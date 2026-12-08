@@ -309,6 +309,8 @@ pub struct RunPage {
     pub has_more: bool,
     /// Log error.
     pub logs_error: Option<String>,
+    /// Events stream in live (no log polling).
+    pub live: bool,
     /// Keep the view at the bottom as events arrive.
     pub follow: bool,
     /// Minimum level shown.
@@ -351,6 +353,7 @@ impl RunPage {
             logs_loading: false,
             has_more: false,
             logs_error: None,
+            live: false,
             follow: true,
             level: LogLevel::Debug,
             errors_only: false,

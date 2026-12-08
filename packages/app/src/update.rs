@@ -26,6 +26,25 @@ pub fn step_cursor(cursor: &mut usize, delta: isize, len: usize) {
     *cursor = usize::try_from(next.clamp(0, max)).unwrap_or(0);
 }
 
+/// Whether a polled result changes nothing on screen: the same data, or the
+/// same error again (no new toast). Marks the load finished either way.
+fn unchanged<T: PartialEq>(
+    loadable: &mut crate::state::Loadable<T>,
+    result: &Result<T, String>,
+) -> bool {
+    let same = match result {
+        Ok(new) => loadable.error.is_none() && loadable.data.as_ref() == Some(new),
+        Err(e) => loadable.error.as_deref() == Some(e.as_str()),
+    };
+    if same {
+        loadable.loading = false;
+        if result.is_ok() {
+            loadable.fetched = Some(std::time::Instant::now());
+        }
+    }
+    same
+}
+
 impl App {
     /// Handle a runtime message.
     #[allow(clippy::too_many_lines)] // one match over every message kind
@@ -44,11 +63,40 @@ impl App {
                 self.version.finish(result);
                 Update::redraw()
             }
+            Msg::Locations(result) if unchanged(&mut self.locations, &result) => Update::none(),
             Msg::Locations(result) => {
                 self.locations.finish(result);
                 Update::redraw()
             }
             Msg::GraphLayout(visible, layout) => self.graph_layout_done(visible, layout),
+            Msg::RunLiveEnded(run_id) => {
+                if let Some(page) = self.runs.page.as_mut()
+                    && page.run_id == run_id
+                {
+                    page.live = false;
+                    page.logs_loading = false;
+                }
+                Update::redraw()
+            }
+            Msg::LocationChanged(event) => {
+                let tone = if event.kind.contains("ERROR") {
+                    Tone::Error
+                } else {
+                    Tone::Info
+                };
+                let what = if event.message.is_empty() {
+                    event.kind.to_lowercase().replace('_', " ")
+                } else {
+                    event.message.clone()
+                };
+                self.toast(tone, format!("{}: {what}", event.location));
+                let mut update = self.reload_locations();
+                if event.kind == "LOCATION_UPDATED" {
+                    update = update.merge(self.reload_graph());
+                }
+                update
+            }
+            Msg::LocationsLiveEnded => Update::none(),
             Msg::Graph(result) => {
                 match result {
                     Ok(nodes) => {
@@ -104,6 +152,7 @@ impl App {
                 }
                 Update::redraw()
             }
+            Msg::Runs(result) if unchanged(&mut self.runs.list, &result) => Update::none(),
             Msg::Runs(result) => {
                 if let Err(e) = &result {
                     self.toast(Tone::Error, format!("Runs: {e}"));
@@ -156,6 +205,14 @@ impl App {
                 }
                 Update::redraw()
             }
+            Msg::RunLogs(run_id, _)
+                if self.runs.page.as_ref().is_none_or(|p| p.run_id != run_id) =>
+            {
+                // A page that is no longer open: stop its live stream.
+                Update::none().cancel_subscription(bmux_tui_runtime::SubscriptionKey::new(
+                    crate::tasks::RUN_LOGS_LIVE,
+                ))
+            }
             Msg::RunLogs(run_id, result) => {
                 let mut more = false;
                 if let Some(page) = self.runs.page.as_mut()
@@ -185,6 +242,20 @@ impl App {
                         Err(e) => page.logs_error = Some(e),
                     }
                 }
+                // Caught up on an active run: stream the rest live.
+                if !more
+                    && let Some(client) = self.client.clone().filter(bdag_client::Client::has_live)
+                    && let Some(page) = self.runs.page.as_mut()
+                    && page.run_id == run_id
+                    && !page.live
+                    && page.logs_error.is_none()
+                    && page.status().is_none_or(RunStatus::is_active)
+                {
+                    page.live = true;
+                    let cursor = page.cursor.clone();
+                    return Update::redraw()
+                        .with_subscription(crate::tasks::run_logs_live(&client, run_id, cursor));
+                }
                 if more {
                     return self.poll_run_logs();
                 }
@@ -199,6 +270,11 @@ impl App {
                     compute.finish(result);
                 }
                 Update::redraw()
+            }
+            Msg::Instigators(result)
+                if self.pending_open.is_none() && unchanged(&mut self.automation.list, &result) =>
+            {
+                Update::none()
             }
             Msg::Instigators(result) => {
                 if let Err(e) = &result {
@@ -218,6 +294,11 @@ impl App {
             Msg::Ticks(key, result) => {
                 self.automation.ticks.entry(key).or_default().finish(result);
                 Update::redraw()
+            }
+            Msg::Backfills(result)
+                if self.pending_open.is_none() && unchanged(&mut self.backfills.list, &result) =>
+            {
+                Update::none()
             }
             Msg::Backfills(result) => {
                 if let Err(e) = &result {

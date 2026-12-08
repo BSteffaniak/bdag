@@ -12,6 +12,7 @@
 //!   decoding into `bdag_client_models` types and turning GraphQL error union
 //!   members (`PythonError`, `RunNotFoundError`, …) into [`ClientError`]s.
 
+pub mod live;
 pub mod ops;
 mod partitions;
 pub mod testing;
@@ -293,6 +294,33 @@ pub enum PartitionSelection {
 pub struct Client {
     transport: Arc<dyn Transport>,
     health: Arc<std::sync::Mutex<Health>>,
+    live: Option<live::Live>,
+}
+
+/// A live subscription's results, decoded.
+#[derive(Debug)]
+pub struct LiveStream<T> {
+    receiver: tokio::sync::mpsc::Receiver<Result<Value, ClientError>>,
+    decode: fn(&Value) -> Result<T, ClientError>,
+}
+
+impl<T> LiveStream<T> {
+    /// The next result; `None` when the subscription ended.
+    pub async fn next(&mut self) -> Option<Result<T, ClientError>> {
+        let item = self.receiver.recv().await?;
+        Some(item.and_then(|data| (self.decode)(&data)))
+    }
+}
+
+/// A code location changed state (loading, loaded, error).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocationEvent {
+    /// `LOCATION_UPDATED`, `LOCATION_ERROR`, `LOCATION_RECONNECTED`, …
+    pub kind: String,
+    /// The location.
+    pub location: String,
+    /// What happened.
+    pub message: String,
 }
 
 /// Whether the server is reachable, from the outcome of every request: a
@@ -315,7 +343,81 @@ impl Client {
         Self {
             transport,
             health: Arc::default(),
+            live: None,
         }
+    }
+
+    /// Whether live subscriptions are available (over HTTP environments).
+    #[must_use]
+    pub const fn has_live(&self) -> bool {
+        self.live.is_some()
+    }
+
+    /// A run's events as they happen, from `cursor` (or the start).
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::Setup`] if this client has no live transport
+    /// * [`ClientError::Network`] if the connection fails
+    pub async fn run_logs_live(
+        &self,
+        run_id: &str,
+        cursor: Option<&str>,
+    ) -> Result<LiveStream<LogsPage>, ClientError> {
+        let live = self
+            .live
+            .as_ref()
+            .ok_or_else(|| ClientError::Setup("no live transport".to_owned()))?;
+        let receiver = live
+            .subscribe(
+                ops::document(ops::SUBSCRIBE_RUN_LOGS),
+                json!({ "runId": run_id, "cursor": cursor }),
+            )
+            .await?;
+        Ok(LiveStream {
+            receiver,
+            decode: |data| {
+                let payload = union_ok(
+                    &data["pipelineRunLogs"],
+                    "PipelineRunLogsSubscriptionSuccess",
+                )?;
+                Ok(LogsPage {
+                    events: decode_events(&payload["messages"]),
+                    cursor: payload["cursor"].as_str().unwrap_or_default().to_owned(),
+                    has_more: false,
+                })
+            },
+        })
+    }
+
+    /// Code locations changing state.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::Setup`] if this client has no live transport
+    /// * [`ClientError::Network`] if the connection fails
+    pub async fn locations_live(&self) -> Result<LiveStream<LocationEvent>, ClientError> {
+        let live = self
+            .live
+            .as_ref()
+            .ok_or_else(|| ClientError::Setup("no live transport".to_owned()))?;
+        let receiver = live
+            .subscribe(ops::document(ops::SUBSCRIBE_LOCATIONS), json!({}))
+            .await?;
+        Ok(LiveStream {
+            receiver,
+            decode: |data| {
+                let event = &data["locationStateChangeEvents"]["event"];
+                Ok(LocationEvent {
+                    kind: event["eventType"].as_str().unwrap_or_default().to_owned(),
+                    location: event["locationName"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                    message: event["message"].as_str().unwrap_or_default().to_owned(),
+                })
+            },
+        })
     }
 
     /// The server's reachability, from recent requests.
@@ -354,7 +456,11 @@ impl Client {
     ///
     /// * [`ClientError::Setup`] if the HTTP client cannot be built
     pub fn for_env(env: &EnvProfile) -> Result<Self, ClientError> {
-        Ok(Self::new(Arc::new(HttpTransport::new(env)?)))
+        let mut client = Self::new(Arc::new(HttpTransport::new(env)?));
+        let tls = tls::client_config(env.tls_server_name.as_deref())
+            .map_err(|e| ClientError::Setup(format!("TLS setup failed: {e}")))?;
+        client.live = Some(live::Live::new(&env.url, Arc::new(tls)));
+        Ok(client)
     }
 
     async fn run(&self, operation: &str, variables: Value) -> Result<Value, ClientError> {
@@ -569,16 +675,8 @@ impl Client {
             )
             .await?;
         let page = union_ok(&data["logsForRun"], "EventConnection")?;
-        // Unknown event types decode with defaults; drop entries that are
-        // not objects at all.
-        let events = page["events"].as_array().map_or_default(|events| {
-            events
-                .iter()
-                .filter_map(|e| serde_json::from_value(e.clone()).ok())
-                .collect()
-        });
         Ok(LogsPage {
-            events,
+            events: decode_events(&page["events"]),
             cursor: page["cursor"].as_str().unwrap_or_default().to_owned(),
             has_more: page["hasMore"].as_bool().unwrap_or(false),
         })
@@ -1023,6 +1121,17 @@ fn key_inputs(keys: &[AssetKey]) -> Value {
 
 fn decode<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, ClientError> {
     serde_json::from_value(value).map_err(|e| ClientError::Decode(e.to_string()))
+}
+
+/// Run events from a GraphQL list. Unknown event types decode with
+/// defaults; entries that are not objects are dropped.
+fn decode_events(list: &Value) -> Vec<bdag_client_models::RunEvent> {
+    list.as_array().map_or_default(|events| {
+        events
+            .iter()
+            .filter_map(|e| serde_json::from_value(e.clone()).ok())
+            .collect()
+    })
 }
 
 /// The value of a `…OrError` union when it is `expected`, else the error.

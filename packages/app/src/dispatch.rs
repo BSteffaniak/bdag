@@ -693,7 +693,9 @@ impl App {
                     }
                     self.runs.page = None;
                     self.focus = Focus::List;
-                    return self.after_run_selection();
+                    return self.after_run_selection().cancel_subscription(
+                        bmux_tui_runtime::SubscriptionKey::new(crate::tasks::RUN_LOGS_LIVE),
+                    );
                 }
                 if self.runs.filter.is_empty() {
                     return Update::none();

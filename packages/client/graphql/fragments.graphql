@@ -188,3 +188,29 @@ fragment BackfillFields on PartitionBackfill {
     }
   }
 }
+
+fragment RunEventFields on DagsterRunEvent {
+  __typename
+  ... on MessageEvent {
+    message
+    timestamp
+    level
+    stepKey
+    eventType
+  }
+  ... on ErrorEvent {
+    error {
+      ...PythonErrorFields
+    }
+  }
+  ... on MaterializationEvent {
+    assetKey {
+      path
+    }
+    partition
+  }
+  ... on LogsCapturedEvent {
+    fileKey
+    stepKeys
+  }
+}
