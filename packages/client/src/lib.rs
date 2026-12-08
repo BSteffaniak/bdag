@@ -739,6 +739,33 @@ impl Client {
             .collect())
     }
 
+    /// Partition counts of the partitioned assets among `keys` (one request).
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn partition_stats(
+        &self,
+        keys: &[AssetKey],
+    ) -> Result<Vec<(AssetKey, PartitionStats)>, ClientError> {
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        let data = self
+            .run(ops::PARTITION_STATS, json!({ "keys": key_inputs(keys) }))
+            .await?;
+        Ok(data["assetNodes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|node| {
+                let key = serde_json::from_value(node["assetKey"].clone()).ok()?;
+                let stats = serde_json::from_value(node["partitionStats"].clone()).ok()?;
+                Some((key, stats))
+            })
+            .collect())
+    }
+
     /// Add `key` to the dynamic partitions set `set` of the code location
     /// at `address`.
     ///

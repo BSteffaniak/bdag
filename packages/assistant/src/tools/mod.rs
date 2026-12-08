@@ -477,6 +477,7 @@ mod tests {
             "bdag.k8s_events",
             "bdag.graphql",
             "bdag.graphql_schema",
+            "bdag.asset_query",
         ] {
             assert_eq!(class(read), Some(ToolPolicy::ReadOnly), "{read}");
         }
@@ -494,7 +495,7 @@ mod tests {
         ] {
             assert_eq!(class(write), Some(ToolPolicy::Mutating), "{write}");
         }
-        assert_eq!(descriptors.len(), 33);
+        assert_eq!(descriptors.len(), 34);
     }
 
     /// Strict providers (`OpenAI`'s structured outputs) reject a turn whose

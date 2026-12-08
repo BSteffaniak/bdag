@@ -165,7 +165,7 @@ pub(super) async fn call(
 }
 
 /// `2026-12-07 14:03:22 (5m ago)`.
-fn when(secs: f64) -> String {
+pub(super) fn when(secs: f64) -> String {
     format!("{} ({})", timestamp(secs), ago(secs, now()))
 }
 
@@ -426,7 +426,7 @@ async fn search_assets(env: &ToolEnv, input: SearchInput) -> Result<Value, ToolE
 }
 
 /// Latest info for `keys`, in batches the server handles comfortably.
-async fn fetch_latest(
+pub(super) async fn fetch_latest(
     client: &bdag_client::Client,
     keys: &[AssetKey],
 ) -> Result<BTreeMap<AssetKey, AssetLatestInfo>, ToolError> {

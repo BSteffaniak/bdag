@@ -339,6 +339,23 @@ query PartitionSpaces($keys: [AssetKeyInput!]) {
 }
 ";
 
+/// Partition counts of several assets.
+pub const PARTITION_STATS: &str = r"
+query PartitionStats($keys: [AssetKeyInput!]) {
+  assetNodes(assetKeys: $keys) {
+    assetKey {
+      path
+    }
+    partitionStats {
+      numMaterialized
+      numPartitions
+      numFailed
+      numMaterializing
+    }
+  }
+}
+";
+
 /// Add a key to a dynamic partitions set.
 pub const ADD_DYNAMIC_PARTITION: &str = r"
 mutation AddDynamicPartition(
@@ -854,7 +871,7 @@ mutation ReloadLocation($name: String!) {
 ";
 
 /// Every operation, for validation.
-pub const ALL: [&str; 34] = [
+pub const ALL: [&str; 35] = [
     JOBS,
     CONDITION_EVALUATIONS,
     INSTANCE,
@@ -869,6 +886,7 @@ pub const ALL: [&str; 34] = [
     ASSET_DETAIL,
     ASSET_PARTITIONS,
     PARTITION_SPACES,
+    PARTITION_STATS,
     ADD_DYNAMIC_PARTITION,
     RUNS,
     RUN,
