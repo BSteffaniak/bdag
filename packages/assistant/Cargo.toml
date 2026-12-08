@@ -40,8 +40,10 @@ tracing = { workspace = true, features = ["log"] }
 # Its strict schema check: every tool input must pass it (providers reject
 # the whole turn otherwise).
 bcode_openai_responses = { workspace = true }
-tempfile               = { workspace = true }
-tokio                  = { workspace = true, features = ["macros", "rt-multi-thread"] }
+# Loads a real config for the ignored live checks.
+bdag_config = { workspace = true }
+tempfile    = { workspace = true }
+tokio       = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [package.metadata.cargo-machete]
 # `tracing` is enabled for its `log` feature (see above), not called directly.

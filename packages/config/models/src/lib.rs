@@ -64,6 +64,7 @@ pub fn default_envs() -> BTreeMap<String, EnvProfile> {
             kube_context: None,
             kube_namespace: None,
             postgres: None,
+            databases: BTreeMap::new(),
         },
     );
     envs
@@ -95,9 +96,50 @@ pub struct EnvProfile {
     /// Kubernetes namespace of the Dagster release (default `dagster`).
     #[serde(default)]
     pub kube_namespace: Option<String>,
-    /// Where the env's Postgres credentials come from.
+    /// Where the env's Postgres credentials come from (the default
+    /// database of the assistant's SQL tool).
     #[serde(default)]
     pub postgres: Option<PostgresSource>,
+    /// More databases the assistant's SQL tool can query by name (Dagster's
+    /// own storage, a warehouse…).
+    #[serde(default)]
+    pub databases: BTreeMap<String, NamedDatabase>,
+}
+
+/// A database the assistant can query by name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NamedDatabase {
+    /// What it holds, for the assistant (`Dagster's run storage`).
+    #[serde(default)]
+    pub description: Option<String>,
+    /// Where its credentials come from.
+    pub postgres: PostgresSource,
+}
+
+impl EnvProfile {
+    /// The databases the SQL tool can use: `default` (from `postgres`)
+    /// first, then the named ones, each with its description.
+    #[must_use]
+    pub fn sql_databases(&self) -> Vec<(String, Option<String>, PostgresSource)> {
+        let mut out: Vec<(String, Option<String>, PostgresSource)> = self
+            .postgres
+            .iter()
+            .map(|p| {
+                (
+                    "default".to_owned(),
+                    Some("the env's Postgres (`postgres` in bdag's config)".to_owned()),
+                    p.clone(),
+                )
+            })
+            .collect();
+        out.extend(
+            self.databases
+                .iter()
+                .map(|(name, db)| (name.clone(), db.description.clone(), db.postgres.clone())),
+        );
+        out
+    }
 }
 
 impl EnvProfile {
@@ -266,6 +308,9 @@ mod tests {
             url = "https://dagster.staging.example.net/graphql"
             tls_server_name = "dagster.example.com"
             postgres = { source = "env", prefix = "APP_DB_", suffix = "_STAGING" }
+            [env.staging.databases.dagster]
+            description = "Dagster's run storage"
+            postgres = { source = "url_env", var = "DAGSTER_PG_URL" }
             [source]
             path = "~/src/pipelines"
             [assistant]
@@ -279,5 +324,9 @@ mod tests {
             config.env["staging"].postgres,
             Some(PostgresSource::Env { .. })
         ));
+        let databases = config.env["staging"].sql_databases();
+        let names: Vec<&str> = databases.iter().map(|d| d.0.as_str()).collect();
+        assert_eq!(names, ["default", "dagster"]);
+        assert_eq!(databases[1].1.as_deref(), Some("Dagster's run storage"));
     }
 }

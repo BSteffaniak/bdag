@@ -49,6 +49,11 @@ web_url = "https://dagster.staging.example.com"
 kube_context = "staging"
 postgres = { source = "env", prefix = "APP_DB_", suffix = "_STAGING" }
 
+# More databases the assistant's SQL tool can query by name.
+[env.staging.databases.dagster]
+description = "Dagster's run and event storage"
+postgres = { source = "url_env", var = "DAGSTER_PG_URL_STAGING" }
+
 [env.prod]
 url = "https://dagster.example.com/graphql"
 protected = true          # writes need the env name typed
@@ -59,6 +64,10 @@ path = "~/src/my-dagster-project"   # the assistant's working directory
 [assistant]
 instructions_file = "~/.config/bdag/assistant.md"   # what your groups and locations mean
 ```
+
+Database credentials are read from bdag's own environment, then from `.env`
+in the source checkout; when they're missing, the assistant's SQL tool says
+which variable and where it looked.
 
 A server reached by a private name whose certificate is issued for another
 domain can set `tls_server_name`: bdag then verifies the full chain against

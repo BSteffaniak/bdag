@@ -10,14 +10,24 @@ use serde_json::{Value, json};
 
 use super::{ToolEnv, ToolError, ToolSpec, limit, run, schema, tool_error};
 
-pub(super) const SPECS: [ToolSpec; 5] = [
+pub(super) const SPECS: [ToolSpec; 6] = [
     ToolSpec {
         name: "sql",
         description: "Run one read-only SQL statement (SELECT, WITH, VALUES, TABLE, SHOW, \
-                      EXPLAIN) on the environment's Postgres, in a read-only transaction with a \
-                      30s timeout. Returns at most a few hundred rows with long cells cut.",
+                      EXPLAIN) on one of the env's databases (`database`, default the env's \
+                      Postgres), in a read-only transaction with a 30s timeout. Returns at most \
+                      a few hundred rows with long cells cut. bdag.sql_schema lists the \
+                      databases and their tables.",
         read_only: true,
         schema: schema::<SqlInput>,
+    },
+    ToolSpec {
+        name: "sql_schema",
+        description: "The env's databases (name and what each holds), and one database's \
+                      tables (filter by `schema` or a `search` word) or a `table`'s columns \
+                      with their types.",
+        read_only: true,
+        schema: schema::<SqlSchemaInput>,
     },
     ToolSpec {
         name: "list_pods",
@@ -56,6 +66,7 @@ pub(super) async fn call(
 ) -> Option<Result<Value, ToolError>> {
     Some(match name {
         "sql" => run(arguments, |input| sql(env, input)).await,
+        "sql_schema" => run(arguments, |input| sql_schema(env, input)).await,
         "list_pods" => run(arguments, |input| list_pods(env, input)).await,
         "pod_logs" => run(arguments, |input| pod_logs(env, input)).await,
         "describe_pod" => run(arguments, |input| describe_pod(env, input)).await,
@@ -72,29 +83,71 @@ fn ops_error(error: &OpsError) -> ToolError {
 struct SqlInput {
     /// One read-only SQL statement.
     sql: String,
+    /// Which database (default `default`, the env's `postgres`; see
+    /// `bdag.sql_schema`).
+    database: Option<String>,
     /// Most rows (default 200, at most 500).
     max_rows: Option<u32>,
+}
+
+/// The credentials of database `name` (default: the env's `postgres`),
+/// with an error that says what is missing and where bdag looked.
+async fn connect(
+    env: &ToolEnv,
+    name: Option<&str>,
+) -> Result<(String, bdag_ops::postgres::PgCredentials), ToolError> {
+    let context = env.env();
+    let databases = context.profile.sql_databases();
+    let names: Vec<&str> = databases.iter().map(|d| d.0.as_str()).collect();
+    let wanted = name.unwrap_or("default");
+    let Some((db_name, _, source)) = databases.iter().find(|d| d.0 == wanted) else {
+        return Err(tool_error(
+            "CONFIG",
+            if databases.is_empty() {
+                format!(
+                    "env `{}` has no database configured (`postgres`, or \
+                     [env.{}.databases.<name>], in bdag's config)",
+                    context.name, context.name
+                )
+            } else {
+                format!("no database `{wanted}`; this env has: {}", names.join(", "))
+            },
+        ));
+    };
+    let checkout = context.source.clone();
+    let lookup = {
+        let checkout = checkout.clone();
+        tokio::task::spawn_blocking(move || EnvLookup::load(checkout.as_deref()))
+            .await
+            .map_err(|e| tool_error("INTERNAL", e.to_string()))?
+    };
+    let credentials = resolve(source, &|n| lookup.get(n)).map_err(|e| {
+        let looked = checkout.as_ref().map_or_else(
+            || "bdag's own environment (no source checkout is configured)".to_owned(),
+            |dir| {
+                let file = dir.join(".env");
+                format!(
+                    "bdag's own environment and {} ({})",
+                    file.display(),
+                    if file.is_file() { "present" } else { "missing" }
+                )
+            },
+        );
+        tool_error(
+            "CONFIG",
+            format!(
+                "database `{db_name}`: {e}. Looked in {looked}. Start bdag from a shell that \
+                 has the variables, or put them in that .env."
+            ),
+        )
+    })?;
+    Ok((db_name.clone(), credentials))
 }
 
 async fn sql(env: &ToolEnv, input: SqlInput) -> Result<Value, ToolError> {
     // Refuse writes before looking for credentials.
     bdag_ops::postgres::check(&input.sql).map_err(|e| ops_error(&e))?;
-    let context = env.env();
-    let source = context.profile.postgres.clone().ok_or_else(|| {
-        tool_error(
-            "CONFIG",
-            format!(
-                "env `{}` has no Postgres configured (`postgres` under [env.{}] in bdag's \
-                 config)",
-                context.name, context.name
-            ),
-        )
-    })?;
-    let checkout = context.source.clone();
-    let lookup = tokio::task::spawn_blocking(move || EnvLookup::load(checkout.as_deref()))
-        .await
-        .map_err(|e| tool_error("INTERNAL", e.to_string()))?;
-    let credentials = resolve(&source, &|name| lookup.get(name)).map_err(|e| ops_error(&e))?;
+    let (name, credentials) = connect(env, input.database.as_deref()).await?;
     let limits = QueryLimits {
         max_rows: limit(input.max_rows, 200, 500),
         ..QueryLimits::default()
@@ -103,13 +156,85 @@ async fn sql(env: &ToolEnv, input: SqlInput) -> Result<Value, ToolError> {
         .await
         .map_err(|e| ops_error(&e))?;
     Ok(json!({
-        "env": context.name,
-        "database": credentials.describe(),
+        "env": env.env().name,
+        "database": name,
+        "connection": credentials.describe(),
         "columns": result.columns,
         "row_count": result.rows.len(),
         "rows": result.rows,
         "truncated": result.truncated,
         "elapsed_ms": result.elapsed_ms,
+    }))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct SqlSchemaInput {
+    /// The database (default `default`, the env's `postgres`).
+    database: Option<String>,
+    /// Only this schema.
+    schema: Option<String>,
+    /// A table (`schema.table` or `table`): list its columns.
+    table: Option<String>,
+    /// Only tables whose name contains this.
+    search: Option<String>,
+}
+
+/// The configured databases, and one database's tables or a table's
+/// columns.
+async fn sql_schema(env: &ToolEnv, input: SqlSchemaInput) -> Result<Value, ToolError> {
+    let databases: Vec<Value> = env
+        .env()
+        .profile
+        .sql_databases()
+        .into_iter()
+        .map(|(name, description, _)| json!({"name": name, "description": description}))
+        .collect();
+    let (name, credentials) = connect(env, input.database.as_deref()).await?;
+    // Identifiers go in as literals: escape quotes.
+    let lit = |s: &str| format!("'{}'", s.replace('\'', "''"));
+    let sql = if let Some(table) = &input.table {
+        let (schema, table) = table.split_once('.').map_or_else(
+            || (input.schema.clone(), table.as_str()),
+            |(s, t)| (Some(s.to_owned()), t),
+        );
+        format!(
+            "select table_schema, column_name, data_type, is_nullable from \
+             information_schema.columns where table_name = {}{} order by table_schema, \
+             ordinal_position",
+            lit(table),
+            schema.map_or_default(|s| format!(" and table_schema = {}", lit(&s)))
+        )
+    } else {
+        format!(
+            "select table_schema, table_name, table_type from information_schema.tables where \
+             table_schema not in ('pg_catalog', 'information_schema'){}{} order by 1, 2",
+            input
+                .schema
+                .as_deref()
+                .map_or_default(|s| format!(" and table_schema = {}", lit(s))),
+            input
+                .search
+                .as_deref()
+                .map_or_default(|s| format!(" and table_name ilike {}", lit(&format!("%{s}%"))))
+        )
+    };
+    let result = run_query(
+        &credentials,
+        &sql,
+        QueryLimits {
+            max_rows: 500,
+            ..QueryLimits::default()
+        },
+    )
+    .await
+    .map_err(|e| ops_error(&e))?;
+    Ok(json!({
+        "env": env.env().name,
+        "databases": databases,
+        "database": name,
+        "columns": result.columns,
+        "rows": result.rows,
+        "truncated": result.truncated,
     }))
 }
 
@@ -220,5 +345,84 @@ mod tests {
         // Writes are refused before any connection is attempted.
         let (code, _) = failed(invoke(&env, "bdag.sql", r#"{"sql": "delete from t"}"#).await);
         assert_eq!(code, "REFUSED");
+    }
+
+    #[tokio::test]
+    async fn named_databases_say_what_is_missing_and_where_bdag_looked() {
+        use std::sync::Arc;
+        let checkout = tempfile::tempdir().unwrap();
+        let mut profile = bdag_config_models::default_envs()["local"].clone();
+        profile.databases.insert(
+            "dagster".to_owned(),
+            bdag_config_models::NamedDatabase {
+                description: Some("Dagster's run storage".to_owned()),
+                postgres: bdag_config_models::PostgresSource::UrlEnv {
+                    var: "BDAG_TEST_UNSET_DAGSTER_URL".to_owned(),
+                },
+            },
+        );
+        let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let env = super::super::ToolEnv::new(
+            crate::EnvContext {
+                name: "dev".to_owned(),
+                profile,
+                client: bdag_client::Client::new(Arc::new(graph_canned())),
+                source: Some(checkout.path().to_path_buf()),
+            },
+            events,
+        );
+        let (code, message) = failed(
+            invoke(
+                &env,
+                "bdag.sql",
+                r#"{"sql": "select 1", "database": "warehouse"}"#,
+            )
+            .await,
+        );
+        assert_eq!(code, "CONFIG");
+        assert!(message.contains("this env has: dagster"), "{message}");
+        let (code, message) = failed(
+            invoke(
+                &env,
+                "bdag.sql",
+                r#"{"sql": "select 1", "database": "dagster"}"#,
+            )
+            .await,
+        );
+        assert_eq!(code, "CONFIG");
+        assert!(message.contains("BDAG_TEST_UNSET_DAGSTER_URL"), "{message}");
+        assert!(message.contains(".env (missing)"), "{message}");
+    }
+
+    /// What the env's Postgres holds (warehouse tables, Dagster's storage):
+    /// `BDAG_PREVIEW_ENV=<env> cargo test -p bdag_assistant live_postgres_tables -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "needs a real env's Postgres"]
+    async fn live_postgres_tables() {
+        use bdag_ops::env_file::EnvLookup;
+        use bdag_ops::postgres::{QueryLimits, resolve, run_query};
+        let loaded = bdag_config::load().expect("config");
+        let name = std::env::var("BDAG_PREVIEW_ENV").ok();
+        let (env_name, env) = loaded.env(name.as_deref()).expect("env");
+        let source = env.postgres.clone().expect("a Postgres for the env");
+        let lookup = EnvLookup::load(bdag_config::source_path(&loaded.config).as_deref());
+        let credentials = resolve(&source, &|n| lookup.get(n)).expect("credentials");
+        println!("{env_name}: {}", credentials.describe());
+        for sql in [
+            "select table_schema, count(*) as tables from information_schema.tables \
+             where table_schema not in ('pg_catalog', 'information_schema') \
+             group by 1 order by 2 desc limit 25",
+            "select table_schema, table_name from information_schema.tables \
+             where table_name in ('runs', 'event_logs', 'asset_keys', 'run_tags', \
+             'instance_info', 'asset_event_tags') order by 1, 2",
+        ] {
+            let result = run_query(&credentials, sql, QueryLimits::default())
+                .await
+                .expect("query");
+            println!("{:?}", result.columns);
+            for row in &result.rows {
+                println!("{row:?}");
+            }
+        }
     }
 }
