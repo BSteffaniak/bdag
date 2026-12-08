@@ -17,6 +17,7 @@
 //! * `program`: the runtime loop, terminal guard, input, ticker.
 
 mod actions;
+pub mod appearance;
 mod assistant;
 mod assistant_backend;
 pub mod commands;

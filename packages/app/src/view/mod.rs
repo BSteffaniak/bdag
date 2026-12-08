@@ -1,6 +1,7 @@
 //! Rendering. Pure functions of [`App`] onto a bmux [`PaintCx`]; the only
 //! writes back are layout facts (visible row counts).
 
+mod appearance;
 pub mod assets;
 mod assistant;
 mod automation;

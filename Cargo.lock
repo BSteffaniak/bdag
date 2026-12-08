@@ -3463,6 +3463,8 @@ dependencies = [
 name = "bdag_app"
 version = "0.1.0"
 dependencies = [
+ "bcode_config_layers",
+ "bcode_tui_theme",
  "bdag_assistant",
  "bdag_assistant_models",
  "bdag_client",
@@ -3476,8 +3478,10 @@ dependencies = [
  "bmux_tui_runtime",
  "log",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "toml 1.2.3+spec-1.1.0",
 ]
 
 [[package]]
@@ -3606,8 +3610,10 @@ dependencies = [
 name = "bdag_theme"
 version = "0.1.0"
 dependencies = [
+ "bcode_tui_theme",
  "bmux_color",
  "bmux_tui",
+ "tempfile",
 ]
 
 [[package]]

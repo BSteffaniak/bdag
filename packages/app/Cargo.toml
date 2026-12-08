@@ -11,6 +11,8 @@ repository.workspace = true
 version.workspace    = true
 
 [dependencies]
+bcode_config_layers   = { workspace = true }
+bcode_tui_theme       = { workspace = true, features = ["components"] }
 bdag_assistant        = { workspace = true, optional = true }
 bdag_assistant_models = { workspace = true }
 bdag_client           = { workspace = true }
@@ -26,9 +28,11 @@ log                   = { workspace = true }
 serde_json            = { workspace = true }
 thiserror             = { workspace = true }
 tokio                 = { workspace = true, features = ["rt", "sync", "time"] }
+toml                  = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tempfile = { workspace = true }
+tokio    = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [features]
 default = []
@@ -41,6 +45,8 @@ assistant = [
 ]
 
 fail-on-warnings = [
+    "bcode_config_layers/fail-on-warnings",
+    "bcode_tui_theme/fail-on-warnings",
     "bdag_assistant?/fail-on-warnings",
     "bdag_assistant_models/fail-on-warnings",
     "bdag_client/fail-on-warnings",

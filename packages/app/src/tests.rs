@@ -68,6 +68,7 @@ fn launch(env: &str) -> Launch {
         filter: None,
         bcode: None,
         warnings: Vec::new(),
+        appearance: None,
     }
 }
 
@@ -83,6 +84,7 @@ fn live_launch(env: Option<&str>) -> Launch {
         filter: None,
         bcode: None,
         warnings: Vec::new(),
+        appearance: None,
     }
 }
 
@@ -911,13 +913,13 @@ fn palette_runs_commands_by_name() {
     let _ = app.on_event(&key(KeyCode::Escape));
 
     // A global command, from another context.
-    let theme = app.theme.name;
     let _ = app.on_event(&ch(':'));
-    for c in "next color".chars() {
+    for c in "show every key".chars() {
         let _ = app.on_event(&ch(c));
     }
     let _ = app.on_event(&key(KeyCode::Enter));
-    assert_ne!(app.theme.name, theme);
+    assert!(matches!(app.modal, Some(Modal::Help { .. })));
+    let _ = app.on_event(&key(KeyCode::Escape));
 
     // Navigation still works, and unavailable commands are not offered.
     let _ = app.on_event(&ch(':'));
@@ -980,4 +982,149 @@ fn help_lists_every_command() {
     }
     let text = screen(&mut app, 160, 44);
     assert!(text.contains("Keys"), "{text}");
+}
+
+/// An app whose appearance comes from an isolated bcode setup in `dir`,
+/// where bcode's saved palette is nord and bdag has no choice of its own.
+fn app_with_appearance(dir: &std::path::Path) -> App {
+    let palettes = dir.join("palettes");
+    std::fs::create_dir_all(&palettes).unwrap();
+    for (id, text) in bdag_theme::bcode::builtin_palettes() {
+        std::fs::write(palettes.join(format!("{id}.toml")), text).unwrap();
+    }
+    let state = dir.join("tui.toml");
+    bcode_config_layers::user_state::save_tui_appearance(
+        &state,
+        &bcode_config_layers::user_state::SavedTuiAppearance {
+            theme: Some("nord".to_owned()),
+            profile: None,
+        },
+    )
+    .unwrap();
+    let mut sources = bcode_tui_theme::appearance::AppearanceSources {
+        user_config_dir: dir.join("config"),
+        project_root: dir.join("project"),
+        ..Default::default()
+    };
+    sources.configured.paths = vec![palettes];
+    sources.saved.theme = Some("nord".to_owned());
+    let mut l = launch("staging");
+    l.appearance = Some(crate::appearance::Appearance::with_sources(sources, state));
+    let mut app = App::new(l);
+    app.client = None;
+    app
+}
+
+fn saved_app_appearance(
+    dir: &std::path::Path,
+) -> bcode_config_layers::user_state::SavedAppAppearance {
+    bcode_config_layers::user_state::SavedAppAppearance::load(&dir.join("tui.toml"), "bdag")
+        .unwrap()
+}
+
+#[test]
+fn appearance_follows_bcode_and_previews_live() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app_with_appearance(dir.path());
+    assert_eq!(app.theme.name, "nord", "follows bcode's saved palette");
+    let _ = app.on_event(&ch('T'));
+    let text = screen(&mut app, 160, 44);
+    assert!(text.contains("Follow Bcode"), "{text}");
+    assert!(text.contains("bdag Vault"), "{text}");
+    assert!(text.contains("follows Bcode"), "{text}");
+    // Moving restyles at once; escape restores.
+    let _ = app.on_event(&key(KeyCode::Down));
+    let _ = app.on_event(&key(KeyCode::Down));
+    assert_ne!(app.theme.name, "nord");
+    let _ = app.on_event(&key(KeyCode::Escape));
+    assert!(app.modal.is_none());
+    assert_eq!(app.theme.name, "nord");
+    assert_eq!(saved_app_appearance(dir.path()).app, None);
+}
+
+#[test]
+fn appearance_enter_saves_bdags_own_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app_with_appearance(dir.path());
+    let _ = app.on_event(&ch('T'));
+    for _ in 0..80 {
+        if app.theme.name == "bdag-midnight" {
+            break;
+        }
+        let _ = app.on_event(&key(KeyCode::Down));
+    }
+    assert_eq!(app.theme.name, "bdag-midnight");
+    let _ = app.on_event(&key(KeyCode::Enter));
+    assert!(app.modal.is_none());
+    let saved = saved_app_appearance(dir.path());
+    assert_eq!(
+        saved.app.and_then(|a| a.theme).as_deref(),
+        Some("bdag-midnight")
+    );
+    assert_eq!(
+        saved.bcode.theme.as_deref(),
+        Some("nord"),
+        "bcode's choice is untouched"
+    );
+
+    // Follow Bcode again.
+    let _ = app.on_event(&ch('T'));
+    let _ = app.on_event(&ch('f'));
+    let _ = app.on_event(&key(KeyCode::Enter));
+    assert_eq!(app.theme.name, "nord");
+    assert_eq!(saved_app_appearance(dir.path()).app, None);
+}
+
+#[test]
+fn appearance_picker_mouse() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app_with_appearance(dir.path());
+    let _ = app.on_event(&ch('T'));
+    let _ = screen(&mut app, 160, 44);
+    let (rows, contrast) = {
+        let regions = app.regions.borrow();
+        let find = |k| *regions.lists.iter().find(|l| l.kind == k).unwrap();
+        (
+            find(crate::state::ListKind::Appearance),
+            find(crate::state::ListKind::Contrast),
+        )
+    };
+    // Row 3 is a palette (0 follow, 1 heading, 2.. palettes).
+    click(
+        &mut app,
+        bmux_tui::geometry::Rect::new(rows.rect.x, rows.rect.y + 3, 4, 1),
+    );
+    let previewed = app.theme.name;
+    assert_ne!(previewed, "nord");
+    // The wheel steps the cursor.
+    let _ = app.on_event(&wheel_at(true, rows.rect.x + 2, rows.rect.y + 3));
+    assert_ne!(app.theme.name, previewed);
+    // A click on a contrast row focuses it.
+    forget_click(&mut app);
+    click(
+        &mut app,
+        bmux_tui::geometry::Rect::new(contrast.rect.x, contrast.rect.y, 4, 1),
+    );
+    let Some(Modal::Appearance(picker)) = &app.modal else {
+        panic!("picker");
+    };
+    assert!(picker.model.contrast().focus().is_some());
+    // A click outside cancels.
+    forget_click(&mut app);
+    let _ = app.on_event(&click_at(0, 43));
+    assert!(app.modal.is_none());
+    assert_eq!(app.theme.name, "nord");
+}
+
+#[test]
+#[ignore = "reads the real bcode configuration"]
+fn live_appearance_loads() {
+    let appearance = crate::appearance::Appearance::load(None);
+    println!("theme: {}", appearance.theme().name);
+    println!("diagnostics: {:?}", appearance.diagnostics);
+    let picker = bcode_tui_theme::picker::app::AppPicker::open("bdag", &appearance.live, |p| {
+        p.display().to_string()
+    });
+    println!("rows: {}", picker.rows().len());
+    println!("mode: {}", picker.mode_label());
 }

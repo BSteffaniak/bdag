@@ -112,6 +112,23 @@ impl App {
     }
 
     fn wheel(&mut self, x: u16, y: u16, delta: isize) -> Update<Msg> {
+        if let Some(Modal::Appearance(_)) = self.modal.as_ref() {
+            let contrast = self
+                .regions
+                .borrow()
+                .lists
+                .iter()
+                .find(|l| l.kind == ListKind::Contrast && contains(l.rect, x, y))
+                .and_then(|l| row_at(l, y));
+            return match contrast.and_then(|i| {
+                bcode_tui_theme::picker::contrast::ContrastRow::ALL
+                    .get(i)
+                    .copied()
+            }) {
+                Some(row) => self.appearance_contrast(row, Some(delta < 0)),
+                None => self.appearance_step(delta.signum()),
+            };
+        }
         if let Some(modal) = self.modal.as_ref() {
             return match modal {
                 Modal::Palette { .. } | Modal::Env { .. } => {
@@ -162,6 +179,11 @@ impl App {
                 Some(Modal::Palette { rows, .. } | Modal::Env { rows }) => rows.selected,
                 _ => 0,
             },
+            ListKind::Appearance => match &self.modal {
+                Some(Modal::Appearance(picker)) => picker.model.cursor(),
+                _ => 0,
+            },
+            ListKind::Contrast => 0,
         }
     }
 
@@ -169,6 +191,13 @@ impl App {
     /// enter on a double click.
     fn pick(&mut self, kind: ListKind, index: usize, activate: bool) -> Update<Msg> {
         let mut update = match kind {
+            ListKind::Appearance => return self.appearance_pick(index, activate),
+            ListKind::Contrast => {
+                let row = bcode_tui_theme::picker::contrast::ContrastRow::ALL
+                    .get(index)
+                    .copied();
+                return row.map_or_else(Update::none, |row| self.appearance_contrast(row, None));
+            }
             ListKind::Palette | ListKind::Envs => {
                 if let Some(Modal::Palette { rows, .. } | Modal::Env { rows }) = self.modal.as_mut()
                 {
@@ -240,7 +269,9 @@ const fn focus_of(kind: ListKind) -> Focus {
         | ListKind::Backfills
         | ListKind::Locations
         | ListKind::Palette
-        | ListKind::Envs => Focus::List,
+        | ListKind::Envs
+        | ListKind::Appearance
+        | ListKind::Contrast => Focus::List,
         ListKind::Lineage
         | ListKind::Events
         | ListKind::Partitions

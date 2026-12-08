@@ -70,6 +70,14 @@ pasted web UI link. Only commands that work on the current screen are
 offered, with their keys alongside. `?` lists every key. `^K` opens the
 assistant.
 
+**Appearance.** bdag uses bcode's themes: its 40-odd palettes and profiles,
+your own theme files, and bdag's four (vault, midnight, aurora, paper, as
+`bdag-*` palettes). `T` (or "appearance" in `:`) opens a live picker: the
+whole UI restyles as you move, `enter` saves bdag's own choice, `esc`
+restores, `tab` reaches bcode's contrast and color controls. Until you
+choose, bdag follows bcode's choice; `theme = "…"` in bdag's config pins a
+palette.
+
 The mouse works everywhere: click tabs, rows (double-click opens), detail
 tabs, partition cells, run steps and log lines, palette entries, confirm
 buttons, the env badge, and any key hint at the bottom; the wheel scrolls

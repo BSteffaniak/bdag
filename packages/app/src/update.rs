@@ -82,6 +82,7 @@ impl App {
     pub fn on_message(&mut self, msg: Msg) -> Update<Msg> {
         match msg {
             Msg::Start => self.start(),
+            Msg::Appearance => self.appearance_changed(),
             Msg::Tick => self.on_tick(),
             Msg::InputError(_) => Update::none(),
             Msg::Version(result) => {
@@ -482,11 +483,7 @@ impl App {
                 self.modal = Some(Modal::Env { rows });
                 return Some(Update::redraw());
             }
-            KeyCode::Char('T') => {
-                self.theme = self.theme.next();
-                self.toast(Tone::Info, format!("Theme: {}", self.theme.name));
-                return Some(Update::redraw());
-            }
+            KeyCode::Char('T') => return Some(self.open_appearance()),
             KeyCode::Char('r') if !key.modifiers.ctrl => {
                 self.toast(Tone::Info, "Refreshing…");
                 return Some(self.reload_current());
@@ -1453,6 +1450,7 @@ impl App {
             return Update::none();
         };
         match modal {
+            Modal::Appearance(_) => self.appearance_key(key),
             Modal::Help { scroll } => {
                 if let Some(delta) = movement(key, 20) {
                     step_cursor(scroll, delta, view::modals::help_lines().len());

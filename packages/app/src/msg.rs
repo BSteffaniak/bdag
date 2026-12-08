@@ -18,6 +18,8 @@ pub enum Msg {
     Start,
     /// Animation / housekeeping tick.
     Tick,
+    /// The appearance watcher has a new appearance.
+    Appearance,
     /// Terminal input failed.
     InputError(std::io::Error),
     /// The server version.

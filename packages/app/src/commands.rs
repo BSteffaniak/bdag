@@ -104,7 +104,7 @@ commands! {
     Help => "help", Global, "?", "Show every key", "keys shortcuts bindings";
     Assistant => "assistant", Global, "^K", "Toggle the assistant", "ask chat ai agent bcode";
     Env => "env", Global, "E", "Switch environment", "prod staging deployment profile";
-    Theme => "theme", Global, "T", "Next color theme", "colors appearance";
+    Theme => "appearance", Global, "T", "Choose the appearance", "theme colors palette profile contrast";
     Refresh => "refresh", Global, "r", "Refresh this screen", "reload update";
     Back => "back", Global, "[", "Go back", "history previous";
     Forward => "forward", Global, "]", "Go forward", "history next";

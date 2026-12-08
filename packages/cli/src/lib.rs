@@ -77,6 +77,9 @@ async fn main(cli: Cli) -> Result<()> {
 async fn tui(cli: &Cli, ctx: commands::Ctx, link: Option<String>) -> Result<()> {
     init_tui_logging(cli.verbose);
     let link = link.as_deref().map_or_default(bdag_app::deeplink::parse);
+    let appearance = Some(bdag_app::appearance::Appearance::load(
+        ctx.loaded.config.theme.as_deref(),
+    ));
     let launch = bdag_app::Launch {
         config: ctx.loaded.config,
         env_name: ctx.env_name,
@@ -85,6 +88,7 @@ async fn tui(cli: &Cli, ctx: commands::Ctx, link: Option<String>) -> Result<()> 
         filter: link.filter,
         bcode: cli.bcode.clone(),
         warnings: ctx.loaded.warnings,
+        appearance,
     };
     let app = bdag_app::App::new(launch);
     let result = Box::pin(bdag_app::run(app)).await;

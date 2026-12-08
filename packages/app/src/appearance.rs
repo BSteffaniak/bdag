@@ -1,0 +1,437 @@
+//! bdag's appearance: bcode's theme catalog, and a live picker.
+//!
+//! bdag presents the palette and profile bcode's appearance model resolves
+//! for it, with the precedence bcode's own apps use (highest first):
+//!
+//! * a palette pinned by bdag's config (`theme = "…"`);
+//! * bdag's own choice, saved by its picker in bcode's user state
+//!   (`[apps.bdag.theme]`);
+//! * bcode's saved choice;
+//! * bcode's configured `[tui.theme]`.
+//!
+//! The catalog is bcode's (bundled palettes and profiles, the user's theme
+//! files) plus bdag's own four themes as `bdag-*` palettes, written where
+//! discovery reads them.
+//!
+//! The picker ([`AppPicker`], shared with bcode's apps) restyles the whole UI
+//! as the cursor moves; `enter` saves bdag's choice (or, on Follow Bcode,
+//! removes it), `esc` restores what was presented. Contrast edits are saved
+//! per theme, shared with bcode and its other apps. A watcher restyles when
+//! configuration, the saved choices or theme files change, except while the
+//! picker previews.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use bcode_config_layers::user_state::{
+    SavedAppAppearance, SavedTuiAppearance, default_tui_state_path_with_environment,
+    load_saved_theme_overrides, save_app_tui_appearance, update_theme_override,
+};
+use bcode_config_layers::{ConfigEnvironment, ConfigLoadOverrides, ProcessConfigEnvironment};
+use bcode_tui_theme::appearance::{
+    AppearanceResolution, AppearanceSources, AppearanceWatcher, SavedAppearance, ThemePreferences,
+};
+use bcode_tui_theme::picker::LiveAppearance;
+use bcode_tui_theme::picker::app::{AppContrastOutcome, AppPicker};
+use bcode_tui_theme::picker::contrast::{ContrastKey, ContrastRow};
+use bdag_theme::Theme;
+use bmux_keyboard::{KeyCode, KeyStroke};
+use bmux_tui::capabilities::{TerminalBackground, TerminalCapabilities};
+
+use bmux_tui_runtime::Update;
+
+use crate::msg::Msg;
+use crate::state::{App, Modal};
+
+/// bdag's name in bcode's user state (`[apps.bdag.theme]`).
+pub const APPEARANCE_APP: &str = "bdag";
+
+/// How often the watcher checks the appearance inputs.
+const WATCH_INTERVAL: Duration = Duration::from_millis(750);
+
+/// What the theme is resolved from, and the appearance presented.
+#[derive(Debug, Clone)]
+pub struct Appearance {
+    /// The sources the presented theme came from.
+    pub sources: AppearanceSources,
+    /// The presented appearance, shared with the watcher.
+    pub live: Arc<LiveAppearance>,
+    /// bcode's user state file, where choices are saved.
+    pub state_file: PathBuf,
+    /// bdag's config (for re-reading the pin).
+    pub pinned: Option<String>,
+    /// Problems found while loading.
+    pub diagnostics: Vec<String>,
+}
+
+impl Appearance {
+    /// Load the appearance inputs for bdag's config.
+    #[must_use]
+    pub fn load(theme_pin: Option<&str>) -> Self {
+        let sources = sources(theme_pin, &ProcessConfigEnvironment);
+        let resolution = sources.0.resolve(TerminalCapabilities::detect().background);
+        Self {
+            live: Arc::new(LiveAppearance::new(resolution)),
+            state_file: default_tui_state_path_with_environment(&ProcessConfigEnvironment),
+            pinned: theme_pin.map(str::to_owned),
+            sources: sources.0,
+            diagnostics: sources.1,
+        }
+    }
+
+    /// Appearance from given sources (tests, or a host that resolved them).
+    #[must_use]
+    pub fn with_sources(sources: AppearanceSources, state_file: PathBuf) -> Self {
+        let resolution = sources.resolve(TerminalBackground::Unknown);
+        Self {
+            live: Arc::new(LiveAppearance::new(resolution)),
+            state_file,
+            pinned: None,
+            sources,
+            diagnostics: Vec::new(),
+        }
+    }
+
+    /// The theme for the presented appearance.
+    #[must_use]
+    pub fn theme(&self) -> Theme {
+        theme_of(&self.live.current())
+    }
+
+    /// Restyle on changes while bdag runs; `notify` is called (from the
+    /// watcher's thread) when a new appearance is ready to present.
+    #[must_use]
+    pub fn watch(&self, notify: impl Fn() + Send + 'static) -> AppearanceWatcher {
+        let live = Arc::clone(&self.live);
+        let pin = self.pinned.clone();
+        AppearanceWatcher::spawn(
+            self.sources.clone(),
+            TerminalCapabilities::detect().background,
+            WATCH_INTERVAL,
+            move || sources(pin.as_deref(), &ProcessConfigEnvironment).0,
+            move |resolution| {
+                if live.offer(resolution, |_| {}) {
+                    notify();
+                }
+            },
+        )
+    }
+}
+
+/// bdag's colors for a resolution (bdag's default when it does not resolve).
+#[must_use]
+pub fn theme_of(resolution: &AppearanceResolution) -> Theme {
+    resolution
+        .resolved
+        .as_ref()
+        .map_or(Theme::VAULT, Theme::from_definition)
+}
+
+/// Where bdag writes its own palettes for discovery.
+fn palette_dir() -> Option<PathBuf> {
+    bdag_config::state_dir().map(|dir| dir.join("palettes"))
+}
+
+/// Write bdag's palettes where discovery finds them (only when changed).
+fn install_palettes(dir: &Path) -> Result<(), std::io::Error> {
+    std::fs::create_dir_all(dir)?;
+    for (id, text) in bdag_theme::bcode::builtin_palettes() {
+        let path = dir.join(format!("{id}.toml"));
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+            std::fs::write(&path, text)?;
+        }
+    }
+    Ok(())
+}
+
+fn user_config_home(environment: &impl ConfigEnvironment) -> PathBuf {
+    if let Some(home) = environment.var_os("XDG_CONFIG_HOME") {
+        return PathBuf::from(home);
+    }
+    if let Some(home) = environment.var_os("HOME") {
+        return PathBuf::from(home).join(".config");
+    }
+    std::env::temp_dir()
+}
+
+/// The appearance sources: bcode's `[tui.theme]`, the saved choices, bdag's
+/// palettes, and bdag's pin. Returns diagnostics alongside.
+fn sources(
+    theme_pin: Option<&str>,
+    environment: &impl ConfigEnvironment,
+) -> (AppearanceSources, Vec<String>) {
+    let mut diagnostics = Vec::new();
+    let start = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let candidates =
+        bcode_config_layers::default_config_paths_from_with_environment(&start, environment);
+    let mut configured = ThemePreferences::default();
+    match bcode_config_layers::load_layered_from_paths(
+        &candidates,
+        &ConfigLoadOverrides::from_config_environment_with_cli(environment, None, None),
+        toml::Table::new(),
+    ) {
+        Ok(layered) => {
+            if let Some(theme) = layered.value.get("tui").and_then(|tui| tui.get("theme")) {
+                match ThemePreferences::from_toml(theme) {
+                    Ok(theme) => configured = theme,
+                    Err(error) => diagnostics.push(format!("bcode tui.theme: {error}")),
+                }
+            }
+        }
+        Err(error) => diagnostics.push(format!("bcode configuration not read: {error}")),
+    }
+    if let Some(dir) = palette_dir() {
+        match install_palettes(&dir) {
+            Ok(()) => configured.paths.push(dir),
+            Err(error) => diagnostics.push(format!("bdag palettes not installed: {error}")),
+        }
+    }
+    let state = default_tui_state_path_with_environment(environment);
+    let saved = |s: SavedTuiAppearance| SavedAppearance {
+        theme: s.theme,
+        profile: s.profile,
+    };
+    let (bcode_saved, app_saved) = match SavedAppAppearance::load(&state, APPEARANCE_APP) {
+        Ok(loaded) => (saved(loaded.bcode), loaded.app.map(saved)),
+        Err(error) => {
+            diagnostics.push(format!("saved appearance not read: {error}"));
+            (SavedAppearance::default(), None)
+        }
+    };
+    match load_saved_theme_overrides(&state) {
+        Ok(overrides) => configured.contrast.apply_saved(&overrides),
+        Err(error) => diagnostics.push(format!("saved contrast not read: {error}")),
+    }
+    let theme_pinned_by = theme_pin.map(|name| {
+        configured.name = bdag_theme::bcode::palette_id(name);
+        "bdag config: theme".to_owned()
+    });
+    let mut watched_files = candidates;
+    watched_files.push(state);
+    if let Ok(user) = bdag_config::user_config_path() {
+        watched_files.push(user);
+    }
+    (
+        AppearanceSources {
+            configured,
+            saved: bcode_saved,
+            app_saved,
+            watched_files,
+            user_config_dir: user_config_home(environment).join("bcode"),
+            project_root: start,
+            theme_pinned_by,
+            profile_pinned_by: None,
+        },
+        diagnostics,
+    )
+}
+
+/// The picker as it is open.
+#[derive(Debug, Clone)]
+pub struct Picker {
+    /// The shared picker model.
+    pub model: AppPicker,
+    /// A save failed.
+    pub error: Option<String>,
+}
+
+impl App {
+    /// Present an appearance.
+    fn present(&mut self, resolution: &AppearanceResolution) {
+        self.theme = theme_of(resolution);
+    }
+
+    /// The watcher has a new appearance: present it unless the picker previews.
+    pub fn appearance_changed(&mut self) -> Update<Msg> {
+        let Some(appearance) = &self.appearance else {
+            return Update::none();
+        };
+        if appearance.live.is_previewing() {
+            return Update::none();
+        }
+        let current = appearance.live.current();
+        self.present(&current);
+        Update::redraw()
+    }
+
+    /// Open the appearance picker.
+    pub fn open_appearance(&mut self) -> Update<Msg> {
+        let Some(appearance) = &self.appearance else {
+            self.toast(
+                bdag_theme::Tone::Info,
+                "Appearance comes from bcode's themes; none were loaded",
+            );
+            return Update::redraw();
+        };
+        let model = AppPicker::open(APPEARANCE_APP, &appearance.live, |path| {
+            path.display().to_string()
+        });
+        self.modal = Some(Modal::Appearance(Box::new(Picker { model, error: None })));
+        Update::redraw()
+    }
+
+    /// Keys in the open picker.
+    pub fn appearance_key(&mut self, key: KeyStroke) -> Update<Msg> {
+        let Some(live) = self.appearance.as_ref().map(|a| Arc::clone(&a.live)) else {
+            self.modal = None;
+            return Update::redraw();
+        };
+        let Some(Modal::Appearance(picker)) = self.modal.as_mut() else {
+            return Update::none();
+        };
+        let none = key.modifiers.is_empty();
+        let shift = bmux_keyboard::Modifiers {
+            shift: true,
+            ..bmux_keyboard::Modifiers::NONE
+        };
+        // Contrast rows: tab reaches them; while one has focus the
+        // horizontal keys adjust it.
+        let contrast = match (key.key, key.modifiers) {
+            (KeyCode::Tab, m) if m.is_empty() => Some(ContrastKey::Next),
+            (KeyCode::Tab, m) if m == shift => Some(ContrastKey::Previous),
+            _ if picker.model.contrast().focus().is_some() && none => match key.key {
+                KeyCode::Up | KeyCode::Char('k') => Some(ContrastKey::Up),
+                KeyCode::Down | KeyCode::Char('j') => Some(ContrastKey::Down),
+                KeyCode::Left | KeyCode::Char('h') => Some(ContrastKey::Lower),
+                KeyCode::Right | KeyCode::Char('l') => Some(ContrastKey::Raise),
+                KeyCode::Char('0') => Some(ContrastKey::Reset),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(contrast) = contrast {
+            if let AppContrastOutcome::Preview(preview) = picker.model.contrast_key(contrast, &live)
+            {
+                self.present(&preview);
+            }
+            return Update::redraw();
+        }
+        let ctrl = key.modifiers.ctrl;
+        let preview = match key.key {
+            KeyCode::Escape | KeyCode::Char('q') => {
+                let restored = picker.model.cancel(&live, |_| {});
+                self.modal = None;
+                self.present(&restored);
+                return Update::redraw();
+            }
+            KeyCode::Enter => return self.apply_appearance(),
+            KeyCode::Up | KeyCode::Char('k') if !ctrl => picker.model.step(-1, &live),
+            KeyCode::Down | KeyCode::Char('j') if !ctrl => picker.model.step(1, &live),
+            KeyCode::Char('p') if ctrl => picker.model.step(-1, &live),
+            KeyCode::Char('n') if ctrl => picker.model.step(1, &live),
+            KeyCode::PageUp => picker.model.step(-10, &live),
+            KeyCode::PageDown => picker.model.step(10, &live),
+            KeyCode::Char('f') if none => picker.model.select(0, &live),
+            _ => None,
+        };
+        if let Some(preview) = preview {
+            self.present(&preview);
+        }
+        Update::redraw()
+    }
+
+    /// Preview the picker row at `row` (a click); `apply` saves it too.
+    pub fn appearance_pick(&mut self, row: usize, apply: bool) -> Update<Msg> {
+        let Some(live) = self.appearance.as_ref().map(|a| Arc::clone(&a.live)) else {
+            return Update::none();
+        };
+        let Some(Modal::Appearance(picker)) = self.modal.as_mut() else {
+            return Update::none();
+        };
+        picker.model.focus_contrast(None);
+        if let Some(preview) = picker.model.select(row, &live) {
+            self.present(&preview);
+        }
+        if apply {
+            return self.apply_appearance();
+        }
+        Update::redraw()
+    }
+
+    /// A click (focus) or wheel notch (step) on a contrast row.
+    pub fn appearance_contrast(&mut self, row: ContrastRow, step: Option<bool>) -> Update<Msg> {
+        let Some(live) = self.appearance.as_ref().map(|a| Arc::clone(&a.live)) else {
+            return Update::none();
+        };
+        let Some(Modal::Appearance(picker)) = self.modal.as_mut() else {
+            return Update::none();
+        };
+        match step {
+            None => {
+                picker.model.focus_contrast(Some(row));
+            }
+            Some(raise) => {
+                if let Some(preview) = picker.model.step_contrast(row, raise, &live) {
+                    self.present(&preview);
+                }
+            }
+        }
+        Update::redraw()
+    }
+
+    /// Step the picker's cursor (the wheel).
+    pub fn appearance_step(&mut self, delta: isize) -> Update<Msg> {
+        let Some(live) = self.appearance.as_ref().map(|a| Arc::clone(&a.live)) else {
+            return Update::none();
+        };
+        let Some(Modal::Appearance(picker)) = self.modal.as_mut() else {
+            return Update::none();
+        };
+        if let Some(preview) = picker.model.step(delta, &live) {
+            self.present(&preview);
+        }
+        Update::redraw()
+    }
+
+    /// Save the previewed choice and close the picker.
+    fn apply_appearance(&mut self) -> Update<Msg> {
+        let Some((live, state_file)) = self
+            .appearance
+            .as_ref()
+            .map(|a| (Arc::clone(&a.live), a.state_file.clone()))
+        else {
+            return Update::none();
+        };
+        let Some(Modal::Appearance(picker)) = self.modal.as_mut() else {
+            return Update::none();
+        };
+        let saved = picker.model.apply(
+            &live,
+            |edits| {
+                edits.iter().try_for_each(|(theme, edits)| {
+                    update_theme_override(&state_file, theme, |prior| edits.saved_over(prior))
+                })
+            },
+            |own| {
+                let own = own.map(|own| SavedTuiAppearance {
+                    theme: own.theme.clone(),
+                    profile: own.profile.clone(),
+                });
+                save_app_tui_appearance(&state_file, APPEARANCE_APP, own.as_ref())
+            },
+            |_| {},
+        );
+        match saved {
+            Ok(applied) => {
+                self.modal = None;
+                self.present(&applied);
+                self.toast(
+                    bdag_theme::Tone::Success,
+                    format!("Appearance: {}", self.theme.name),
+                );
+            }
+            Err(error) => {
+                let current = live.current();
+                self.present(&current);
+                let model =
+                    AppPicker::open(APPEARANCE_APP, &live, |path| path.display().to_string());
+                self.modal = Some(Modal::Appearance(Box::new(Picker {
+                    model,
+                    error: Some(format!("could not save the appearance: {error}")),
+                })));
+            }
+        }
+        Update::redraw()
+    }
+}

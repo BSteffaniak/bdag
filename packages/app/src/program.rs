@@ -77,6 +77,15 @@ async fn run_in_terminal(guard: &mut TerminalGuard<Stdout>, app: App) -> Result<
     let terminal = Terminal::new(writer, Rect::new(0, 0, size.width, size.height));
     let presenter = TerminalPresenter::new(terminal, render_program);
     let hub = app.hub.clone();
+    let appearance_hub = app.hub.clone();
+    // Restyle when bcode's appearance inputs change (kept alive for the session).
+    let _watcher = app.appearance.as_ref().map(|appearance| {
+        appearance.watch(move || {
+            if let Some(handle) = appearance_hub.get() {
+                let _ = handle.try_send(Msg::Appearance);
+            }
+        })
+    });
     let (runtime, handle) = Runtime::new(BdagProgram { app }, presenter, RuntimeConfig::default());
     let _ = hub.set(handle.clone());
 

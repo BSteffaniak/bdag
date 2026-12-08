@@ -11,10 +11,18 @@ repository.workspace = true
 version.workspace    = true
 
 [dependencies]
-bmux_color = { workspace = true }
-bmux_tui   = { workspace = true }
+bcode_tui_theme = { workspace = true }
+bmux_color      = { workspace = true }
+bmux_tui        = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
 
 [features]
 default = []
 
-fail-on-warnings = ["bmux_color/fail-on-warnings", "bmux_tui/fail-on-warnings"]
+fail-on-warnings = [
+    "bcode_tui_theme/fail-on-warnings",
+    "bmux_color/fail-on-warnings",
+    "bmux_tui/fail-on-warnings",
+]

@@ -98,6 +98,10 @@ pub fn help_lines() -> Vec<HelpLine> {
 /// Render the open modal.
 #[allow(clippy::too_many_lines)] // one arm per modal
 pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
+    if matches!(app.modal, Some(Modal::Appearance(_))) {
+        super::appearance::render(app, cx, stage);
+        return;
+    }
     let theme = app.theme;
     let overlay = color(theme.overlay);
     let env_name = app.env_name.clone();
@@ -112,6 +116,7 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
     };
     pointer::backdrop(cx, stage);
     match modal {
+        Modal::Appearance(_) => {}
         Modal::Help { scroll } => {
             let lines = help_lines();
             let h = u16::try_from(lines.len() + 3)

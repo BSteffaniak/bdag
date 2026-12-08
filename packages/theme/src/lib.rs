@@ -9,6 +9,8 @@
 //! Every built-in theme keeps body text at WCAG AA contrast (≥ 4.5:1)
 //! against its background; a test enforces it.
 
+pub mod bcode;
+
 pub use bmux_color::Rgb;
 use bmux_tui::gradient::{ColorGradient, gradient_line};
 use bmux_tui::style::{Color, Modifier, Style};

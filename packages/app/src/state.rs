@@ -560,6 +560,8 @@ pub enum Modal {
     },
     /// Confirm a write.
     Confirm(Confirm),
+    /// The appearance picker.
+    Appearance(Box<crate::appearance::Picker>),
     /// A scrollable text (stack traces, run config, tick errors).
     Text {
         /// Title.
@@ -602,6 +604,10 @@ pub enum ListKind {
     Palette,
     /// Environment picker.
     Envs,
+    /// Appearance picker rows.
+    Appearance,
+    /// Appearance picker contrast rows (item = index in `ContrastRow::ALL`).
+    Contrast,
 }
 
 /// Rows of a list as drawn: row `i` of `rect` is item `first + i`.
@@ -666,6 +672,8 @@ pub struct Launch {
     pub bcode: Option<String>,
     /// Config warnings to show once.
     pub warnings: Vec<String>,
+    /// bcode's appearance for bdag (`None`: bdag's default theme).
+    pub appearance: Option<crate::appearance::Appearance>,
 }
 
 /// The whole application.
@@ -739,17 +747,24 @@ pub struct App {
     pub regions: std::cell::RefCell<Regions>,
     /// The last left click (time and cell), for double clicks.
     pub last_click: Option<(Instant, u16, u16)>,
+    /// bcode's appearance for bdag.
+    pub appearance: Option<crate::appearance::Appearance>,
 }
 
 impl App {
     /// A new app for `launch` (no network yet; `Msg::Start` connects).
     #[must_use]
     pub fn new(launch: Launch) -> Self {
-        let theme = launch
-            .config
-            .theme
-            .as_deref()
-            .map_or_else(Theme::default, Theme::by_name);
+        let theme = launch.appearance.as_ref().map_or_else(
+            || {
+                launch
+                    .config
+                    .theme
+                    .as_deref()
+                    .map_or_else(Theme::default, Theme::by_name)
+            },
+            crate::appearance::Appearance::theme,
+        );
         let (client, client_error) = match Client::for_env(&launch.env) {
             Ok(client) => (Some(client), None),
             Err(e) => (None, Some(e.to_string())),
@@ -789,6 +804,7 @@ impl App {
             launch_bcode: launch.bcode,
             regions: std::cell::RefCell::new(Regions::default()),
             last_click: None,
+            appearance: None,
         };
         if let Some((screen, filter)) = launch.filter {
             app.tab = screen;
@@ -801,6 +817,12 @@ impl App {
         }
         for warning in launch.warnings {
             app.toast(Tone::Warning, warning);
+        }
+        if let Some(appearance) = launch.appearance {
+            for problem in &appearance.diagnostics {
+                app.toast(Tone::Warning, problem.clone());
+            }
+            app.appearance = Some(appearance);
         }
         app
     }
