@@ -5,9 +5,10 @@ use bdag_client::models::{InstigationStatus, PartitionState, RunStatus};
 use bdag_graph::{AssetGraph, fuzzy_score};
 use bdag_theme::{Theme, Tone};
 use bmux_keyboard::{KeyCode, KeyStroke};
-use bmux_tui::event::{Event, MouseEventKind};
+use bmux_tui::event::Event;
 use bmux_tui_runtime::Update;
 
+use crate::commands::Command;
 use crate::field::FieldOutcome;
 use crate::msg::Msg;
 use crate::state::{
@@ -324,16 +325,10 @@ impl App {
         match event {
             Event::Key(key) => self.on_key(*key),
             Event::Paste(text) => Some(self.on_paste(text)),
-            Event::Mouse(mouse) => {
-                Some(
-                    self.on_graph_mouse(mouse)
-                        .unwrap_or_else(|| match mouse.kind {
-                            MouseEventKind::ScrollUp => self.move_focused(-3),
-                            MouseEventKind::ScrollDown => self.move_focused(3),
-                            _ => Update::none(),
-                        }),
-                )
-            }
+            Event::Mouse(mouse) => Some(
+                self.on_graph_mouse(mouse)
+                    .unwrap_or_else(|| self.on_mouse(mouse)),
+            ),
             Event::Resize(_) => Some(Update::redraw()),
             _ => Some(Update::none()),
         }
@@ -429,6 +424,11 @@ impl App {
         }
     }
 
+    /// Handle a key as if typed (commands, clicks on key hints).
+    pub fn dispatch_key(&mut self, stroke: KeyStroke) -> Update<Msg> {
+        self.on_key(stroke).unwrap_or_else(Update::exit)
+    }
+
     #[allow(clippy::too_many_lines)] // the global dispatch table reads best in one place
     fn on_key(&mut self, stroke: KeyStroke) -> Option<Update<Msg>> {
         // bmux reports Shift+letter as the lowercase letter with Shift; the
@@ -465,7 +465,7 @@ impl App {
             KeyCode::Char(':') => return Some(self.open_palette()),
             KeyCode::Char('p') if key.modifiers.ctrl => return Some(self.open_palette()),
             KeyCode::Char('?') => {
-                self.modal = Some(Modal::Help);
+                self.modal = Some(Modal::Help { scroll: 0 });
                 return Some(Update::redraw());
             }
             KeyCode::Char('E') => {
@@ -550,7 +550,7 @@ impl App {
         }
     }
 
-    fn switch_tab(&mut self, screen: Screen) -> Update<Msg> {
+    pub(crate) fn switch_tab(&mut self, screen: Screen) -> Update<Msg> {
         if self.tab == screen {
             if screen == Screen::Runs && self.runs.page.is_some() {
                 self.runs.page = None;
@@ -613,7 +613,7 @@ impl App {
         self.sidebar_rows > 0
     }
 
-    fn move_focused(&mut self, delta: isize) -> Update<Msg> {
+    pub(crate) fn move_focused(&mut self, delta: isize) -> Update<Msg> {
         match (self.tab, self.focus) {
             (_, Focus::Assistant) => {
                 let up = delta < 0;
@@ -780,7 +780,7 @@ impl App {
         self.set_asset_tab(AssetTab::ALL[next])
     }
 
-    fn set_asset_tab(&mut self, tab: AssetTab) -> Update<Msg> {
+    pub(crate) fn set_asset_tab(&mut self, tab: AssetTab) -> Update<Msg> {
         self.assets.tab = tab;
         if tab == AssetTab::Partitions
             && self.assets.partitions.data.is_none()
@@ -1453,7 +1453,11 @@ impl App {
             return Update::none();
         };
         match modal {
-            Modal::Help => {
+            Modal::Help { scroll } => {
+                if let Some(delta) = movement(key, 20) {
+                    step_cursor(scroll, delta, view::modals::help_lines().len());
+                    return Update::redraw();
+                }
                 self.modal = None;
                 Update::redraw()
             }
@@ -1520,6 +1524,7 @@ impl App {
                     let item = items.get(rows.selected).cloned();
                     self.modal = None;
                     match item.map(|i| i.target) {
+                        Some(PaletteTarget::Command(command)) => self.run_command(command),
                         Some(PaletteTarget::Open(target)) => self.open_target(target),
                         Some(PaletteTarget::Env(name)) => self.switch_env(&name),
                         None => Update::redraw(),
@@ -1554,7 +1559,9 @@ impl App {
 
     fn open_palette(&mut self) -> Update<Msg> {
         self.modal = Some(Modal::Palette {
-            query: crate::field::TextField::new("jump to asset, run, sensor, backfill, env…"),
+            query: crate::field::TextField::new(
+                "run a command, or jump to an asset, run, sensor, backfill…",
+            ),
             items: Vec::new(),
             rows: bmux_tui_components::uniform_list::UniformListState::default(),
         });
@@ -1648,33 +1655,50 @@ fn palette_items(app: &App, query: &str) -> Vec<PaletteItem> {
         }
     };
     let q = query.trim();
-    for screen in TABS {
-        let label = crate::state::tab_label(screen).to_owned();
+
+    // Commands: what works here, matched on label, keywords, and id; the
+    // current screen's first.
+    for command in Command::ALL {
+        if !command.available(app) {
+            continue;
+        }
+        let contextual = command.contextual(app);
+        let score = if q.is_empty() {
+            Some(if contextual { 2_000 } else { 1_000 })
+        } else {
+            // The label decides; keywords and the id only catch synonyms.
+            [
+                fuzzy_score(q, command.label()).map(|s| s + 40),
+                fuzzy_score(q, command.id()).map(|s| s + 15),
+                fuzzy_score(q, command.keywords()).map(|s| s - 20),
+            ]
+            .into_iter()
+            .flatten()
+            .max()
+            .map(|s| s + if contextual { 10 } else { 0 })
+        };
         push(
-            fuzzy_score(q, &label).map(|s| s + 5),
+            score,
             PaletteItem {
-                target: PaletteTarget::Open(Target::Screen {
-                    screen,
-                    filter: None,
-                }),
-                label,
-                hint: "tab".to_owned(),
+                target: PaletteTarget::Command(*command),
+                label: command.label().to_owned(),
+                hint: command.scope().label().to_lowercase(),
+                key: Some(command.key()),
             },
         );
     }
     for name in app.config.env.keys() {
-        let label = format!("env: {name}");
+        if *name == app.env_name {
+            continue;
+        }
+        let label = format!("Switch to {name}");
         push(
-            fuzzy_score(q, &label),
-            PaletteItem {
-                target: PaletteTarget::Env(name.clone()),
-                label,
-                hint: if *name == app.env_name {
-                    "current".to_owned()
-                } else {
-                    "switch".to_owned()
-                },
+            if q.is_empty() {
+                Some(500)
+            } else {
+                fuzzy_score(q, &format!("env {name}"))
             },
+            PaletteItem::open(PaletteTarget::Env(name.clone()), label, "env".to_owned()),
         );
     }
     if !q.is_empty() {
@@ -1683,25 +1707,25 @@ fn palette_items(app: &App, query: &str) -> Vec<PaletteItem> {
                 let key = node.asset_key.to_slash();
                 push(
                     fuzzy_score(q, &key),
-                    PaletteItem {
-                        target: PaletteTarget::Open(Target::Asset { key: key.clone() }),
-                        label: key,
-                        hint: format!("asset · {}", node.group_name),
-                    },
+                    PaletteItem::open(
+                        PaletteTarget::Open(Target::Asset { key: key.clone() }),
+                        key,
+                        format!("asset · {}", node.group_name),
+                    ),
                 );
             }
         }
         for i in app.automation.list.data.iter().flatten() {
             push(
                 fuzzy_score(q, &i.name),
-                PaletteItem {
-                    target: PaletteTarget::Open(Target::Instigator {
+                PaletteItem::open(
+                    PaletteTarget::Open(Target::Instigator {
                         name: i.name.clone(),
                         location: Some(i.address.location.clone()),
                     }),
-                    label: i.name.clone(),
-                    hint: format!("{:?} · {}", i.kind, i.address.location).to_lowercase(),
-                },
+                    i.name.clone(),
+                    format!("{:?} · {}", i.kind, i.address.location).to_lowercase(),
+                ),
             );
         }
         for r in app.runs.list.data.iter().flatten() {
@@ -1713,36 +1737,36 @@ fn palette_items(app: &App, query: &str) -> Vec<PaletteItem> {
             };
             push(
                 score,
-                PaletteItem {
-                    target: PaletteTarget::Open(Target::Run {
+                PaletteItem::open(
+                    PaletteTarget::Open(Target::Run {
                         run_id: r.run_id.clone(),
                     }),
                     label,
-                    hint: format!("run · {}", r.status.label()),
-                },
+                    format!("run · {}", r.status.label()),
+                ),
             );
         }
         for b in app.backfills.list.data.iter().flatten() {
             let label = format!("{} {}", b.id, b.target());
             push(
                 fuzzy_score(q, &label).map(|s| s - 20),
-                PaletteItem {
-                    target: PaletteTarget::Open(Target::Backfill { id: b.id.clone() }),
+                PaletteItem::open(
+                    PaletteTarget::Open(Target::Backfill { id: b.id.clone() }),
                     label,
-                    hint: format!("backfill · {}", b.status.label()),
-                },
+                    format!("backfill · {}", b.status.label()),
+                ),
             );
         }
         for l in app.locations.data.iter().flatten() {
             push(
                 fuzzy_score(q, &l.name),
-                PaletteItem {
-                    target: PaletteTarget::Open(Target::Location {
+                PaletteItem::open(
+                    PaletteTarget::Open(Target::Location {
                         name: l.name.clone(),
                     }),
-                    label: l.name.clone(),
-                    hint: "code location".to_owned(),
-                },
+                    l.name.clone(),
+                    "code location".to_owned(),
+                ),
             );
         }
         // A pasted link or run id.
@@ -1751,27 +1775,28 @@ fn palette_items(app: &App, query: &str) -> Vec<PaletteItem> {
             if let Some(target) = link.target {
                 scored.push((
                     10_000,
-                    PaletteItem {
-                        label: crate::assistant::describe(&target),
-                        target: PaletteTarget::Open(target),
-                        hint: "link".to_owned(),
-                    },
+                    PaletteItem::open(
+                        PaletteTarget::Open(target.clone()),
+                        crate::assistant::describe(&target),
+                        "link".to_owned(),
+                    ),
                 ));
             }
         } else if q.len() >= 8 && q.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
             scored.push((
                 900,
-                PaletteItem {
-                    target: PaletteTarget::Open(Target::Run {
+                PaletteItem::open(
+                    PaletteTarget::Open(Target::Run {
                         run_id: q.to_owned(),
                     }),
-                    label: format!("run {q}"),
-                    hint: "open by id".to_owned(),
-                },
+                    format!("run {q}"),
+                    "open by id".to_owned(),
+                ),
             ));
         }
     }
-    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.label.cmp(&b.1.label)));
+    // Stable: equal scores keep command order (help order).
+    scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
     scored.truncate(200);
     scored.into_iter().map(|(_, item)| item).collect()
 }

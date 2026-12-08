@@ -289,17 +289,19 @@ pub fn badge(text: &str, style: Style) -> Span {
     Span::styled(format!(" {text} "), style)
 }
 
-/// Key hints: `key` caps followed by labels.
+/// Key hints: `key` caps followed by labels. Returns each drawn hint's
+/// rectangle (cap and label), in order, for click routing.
 pub fn key_hints(
     cx: &mut PaintCx<'_, '_>,
     area: Rect,
     hints: &[(&str, &str)],
     theme: &Theme,
     bg: Color,
-) {
+) -> Vec<Rect> {
     fill(cx, area, Style::new().bg(bg));
     let mut spans = vec![Span::styled(" ", Style::new().bg(bg))];
     let mut used = 1usize;
+    let mut rects = Vec::new();
     for (key, label) in hints {
         let cap = format!(" {key} ");
         let text = format!(" {label}  ");
@@ -307,11 +309,18 @@ pub fn key_hints(
         if used + need > usize::from(area.width) {
             break;
         }
+        rects.push(Rect::new(
+            area.x + u16::try_from(used).unwrap_or(0),
+            area.y,
+            u16::try_from(need - 2).unwrap_or(0),
+            1,
+        ));
         used += need;
         spans.push(Span::styled(cap, theme.key()));
         spans.push(Span::styled(text, theme.muted().bg(bg)));
     }
     put(cx, area.x, area.y, area.width, &Line::from_spans(spans));
+    rects
 }
 
 /// A labeled section header: `FILES (3) ─────`.

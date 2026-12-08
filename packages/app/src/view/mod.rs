@@ -8,7 +8,8 @@ mod backfills;
 mod chrome;
 mod graph;
 mod locations;
-mod modals;
+pub mod modals;
+pub mod pointer;
 mod runs;
 
 use bdag_assistant_models::Screen;
@@ -18,7 +19,7 @@ use bmux_tui::geometry::Rect;
 use bmux_tui::paint::PaintCx;
 use bmux_tui::style::{Color, Modifier, Style};
 
-use crate::state::App;
+use crate::state::{App, Focus, ListKind, ListRegion};
 use crate::ui;
 
 /// Minimum width at which a detail pane docks beside a list.
@@ -26,6 +27,7 @@ pub const DOCK_WIDTH: u16 = 96;
 
 /// Render the whole UI.
 pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>) {
+    *app.regions.borrow_mut() = crate::state::Regions::default();
     let full = cx.clip();
     let theme = app.theme;
     ui::fill(cx, full, theme.base());
@@ -81,6 +83,21 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>) {
         modals::render(app, cx, stage);
     }
     chrome::toasts(app, cx, full);
+}
+
+/// Record a list's rows for the mouse.
+pub fn list_region(app: &App, kind: ListKind, rect: Rect, first: usize, len: usize) {
+    app.regions.borrow_mut().lists.push(ListRegion {
+        kind,
+        rect,
+        first,
+        len,
+    });
+}
+
+/// Record a pane a click focuses.
+pub fn pane_region(app: &App, focus: Focus, rect: Rect) {
+    app.regions.borrow_mut().panes.push((focus, rect));
 }
 
 /// Bold text in the theme color.

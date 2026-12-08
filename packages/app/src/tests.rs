@@ -762,3 +762,222 @@ async fn live_layout_stats() {
         .count();
     println!("isolated: {isolated}");
 }
+
+fn click_at(x: u16, y: u16) -> Event {
+    Event::Mouse(bmux_tui::event::MouseEvent::new(
+        bmux_tui::event::MouseEventKind::Down(bmux_tui::event::MouseButton::Left),
+        bmux_tui::geometry::Point::new(x, y),
+    ))
+}
+
+fn wheel_at(down: bool, x: u16, y: u16) -> Event {
+    Event::Mouse(bmux_tui::event::MouseEvent::new(
+        if down {
+            bmux_tui::event::MouseEventKind::ScrollDown
+        } else {
+            bmux_tui::event::MouseEventKind::ScrollUp
+        },
+        bmux_tui::geometry::Point::new(x, y),
+    ))
+}
+
+/// Draw, then click the middle of `rect`.
+fn click(app: &mut App, rect: bmux_tui::geometry::Rect) {
+    let _ = app.on_event(&click_at(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    let _ = screen(app, 160, 44);
+}
+
+/// Wait out the double-click window so the next click is a single one.
+fn forget_click(app: &mut App) {
+    app.last_click = None;
+}
+
+#[test]
+fn clicking_tabs_switches_screens() {
+    let mut app = app_with_data("staging");
+    let _ = screen(&mut app, 160, 44);
+    let runs = app
+        .regions
+        .borrow()
+        .tabs
+        .iter()
+        .find(|(s, _)| *s == Screen::Runs)
+        .map(|(_, r)| *r)
+        .unwrap();
+    click(&mut app, runs);
+    assert_eq!(app.tab, Screen::Runs);
+}
+
+#[test]
+fn clicking_rows_selects_and_double_click_opens() {
+    let mut app = app_with_data("staging");
+    let _ = screen(&mut app, 160, 44);
+    let list = *app
+        .regions
+        .borrow()
+        .lists
+        .iter()
+        .find(|l| l.kind == crate::state::ListKind::Assets)
+        .unwrap();
+    let row = |i: u16| bmux_tui::geometry::Rect::new(list.rect.x, list.rect.y + i, 4, 1);
+    click(&mut app, row(2));
+    assert_eq!(app.assets.rows.selected, 2);
+    assert_eq!(app.focus, Focus::List);
+    forget_click(&mut app);
+    click(&mut app, row(1));
+    click(&mut app, row(1));
+    assert_eq!(app.assets.rows.selected, 1);
+    assert_eq!(app.focus, Focus::Detail, "a double click opens the detail");
+}
+
+#[test]
+fn clicking_detail_tabs_and_key_hints() {
+    let mut app = app_with_data("staging");
+    let _ = screen(&mut app, 160, 44);
+    let lineage = app
+        .regions
+        .borrow()
+        .asset_tabs
+        .iter()
+        .find(|(t, _)| *t == AssetTab::Lineage)
+        .map(|(_, r)| *r)
+        .unwrap();
+    click(&mut app, lineage);
+    assert_eq!(app.assets.tab, AssetTab::Lineage);
+    // Back to the list, then click the "V graph" hint.
+    let _ = app.on_event(&key(KeyCode::Escape));
+    let _ = screen(&mut app, 160, 44);
+    let v = app
+        .regions
+        .borrow()
+        .keys
+        .iter()
+        .find(|(k, _)| k.key == KeyCode::Char('V'))
+        .map(|(_, r)| *r)
+        .expect("a clickable V hint");
+    click(&mut app, v);
+    assert!(app.graph_active());
+}
+
+#[test]
+fn wheel_scrolls_the_list_under_the_pointer() {
+    let mut app = app_with_big_graph();
+    let _ = screen(&mut app, 160, 44);
+    let list = *app
+        .regions
+        .borrow()
+        .lists
+        .iter()
+        .find(|l| l.kind == crate::state::ListKind::Assets)
+        .unwrap();
+    let _ = app.on_event(&wheel_at(true, list.rect.x + 2, list.rect.y + 2));
+    assert_eq!(app.assets.rows.selected, 3);
+}
+
+#[test]
+fn palette_runs_commands_by_name() {
+    let mut app = app_with_data("staging");
+    let _ = screen(&mut app, 160, 44);
+    let _ = app.on_event(&ch(':'));
+    let Some(Modal::Palette { items, .. }) = &app.modal else {
+        panic!("palette");
+    };
+    // With no query: commands for this screen first.
+    assert!(matches!(
+        items[0].target,
+        crate::state::PaletteTarget::Command(c) if c.scope() == crate::commands::Scope::Assets
+    ));
+    for c in "lineage graph".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    let text = screen(&mut app, 160, 44);
+    assert!(
+        text.contains("Toggle the list and the lineage graph"),
+        "{text}"
+    );
+    let _ = app.on_event(&key(KeyCode::Enter));
+    assert!(app.modal.is_none());
+    assert!(app.graph_active());
+
+    // A label match beats a keyword match, even from another scope.
+    let _ = app.on_event(&ch(':'));
+    for c in "fil".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    let Some(Modal::Palette { items, .. }) = &app.modal else {
+        panic!("palette");
+    };
+    assert_eq!(items[0].label, "Filter the list");
+    let _ = app.on_event(&key(KeyCode::Escape));
+
+    // A global command, from another context.
+    let theme = app.theme.name;
+    let _ = app.on_event(&ch(':'));
+    for c in "next color".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    let _ = app.on_event(&key(KeyCode::Enter));
+    assert_ne!(app.theme.name, theme);
+
+    // Navigation still works, and unavailable commands are not offered.
+    let _ = app.on_event(&ch(':'));
+    for c in "revenue".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    let Some(Modal::Palette { items, .. }) = &app.modal else {
+        panic!("palette");
+    };
+    assert!(
+        items
+            .iter()
+            .any(|i| matches!(&i.target, crate::state::PaletteTarget::Open(Target::Asset { key }) if key == "gold/sales/revenue"))
+    );
+    assert!(!items.iter().any(|i| matches!(
+        i.target,
+        crate::state::PaletteTarget::Command(crate::commands::Command::Terminate)
+    )));
+}
+
+#[test]
+fn clicking_palette_rows_and_outside_modals() {
+    let mut app = app_with_data("staging");
+    let _ = screen(&mut app, 160, 44);
+    let _ = app.on_event(&ch(':'));
+    for c in "go to runs".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    let _ = screen(&mut app, 160, 44);
+    let list = *app
+        .regions
+        .borrow()
+        .lists
+        .iter()
+        .find(|l| l.kind == crate::state::ListKind::Palette)
+        .unwrap();
+    let first = bmux_tui::geometry::Rect::new(list.rect.x, list.rect.y, 4, 1);
+    click(&mut app, first);
+    click(&mut app, first);
+    assert!(app.modal.is_none(), "a double click runs the entry");
+    assert_eq!(app.tab, Screen::Runs);
+
+    let _ = app.on_event(&ch('?'));
+    let _ = screen(&mut app, 160, 44);
+    forget_click(&mut app);
+    let _ = app.on_event(&click_at(0, 43));
+    assert!(app.modal.is_none(), "a click outside closes the modal");
+}
+
+#[test]
+fn help_lists_every_command() {
+    let mut app = app_with_data("staging");
+    let _ = app.on_event(&ch('?'));
+    let lines = crate::view::modals::help_lines();
+    for command in crate::commands::Command::ALL {
+        assert!(lines.iter().any(|l| matches!(
+            l,
+            crate::view::modals::HelpLine::Row(_, what) if *what == command.label()
+        )));
+    }
+    let text = screen(&mut app, 160, 44);
+    assert!(text.contains("Keys"), "{text}");
+}

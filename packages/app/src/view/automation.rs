@@ -10,7 +10,7 @@ use bmux_tui::text::{Line, Span};
 use bmux_tui_components::uniform_list::UniformList;
 
 use super::{panel_bg, placeholder, row_bg, strong, tick_tone};
-use crate::state::{App, Focus};
+use crate::state::{App, Focus, ListKind};
 use crate::ui;
 
 /// Render the automation tab.
@@ -34,7 +34,9 @@ const fn kind_label(kind: InstigationType) -> &'static str {
     }
 }
 
+#[allow(clippy::too_many_lines)] // one list painter, rows inline
 fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+    super::pane_region(app, Focus::List, area);
     let theme = app.theme;
     let bg = panel_bg(&theme);
     let focused = app.focus == Focus::List;
@@ -129,10 +131,18 @@ fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         },
     );
     app.automation.rows = rows;
+    super::list_region(
+        app,
+        ListKind::Instigators,
+        inner,
+        rows.offset(),
+        visible.len(),
+    );
 }
 
 #[allow(clippy::too_many_lines)] // definition facts then the tick list
 fn detail(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+    super::pane_region(app, Focus::Detail, area);
     let theme = app.theme;
     let bg = panel_bg(&theme);
     let focused = app.focus == Focus::Detail;
@@ -250,6 +260,7 @@ fn detail(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     let height = usize::from(area.height);
     let cursor = app.automation.tick_cursor.min(ticks.len() - 1);
     let first = cursor.saturating_sub(height.saturating_sub(1));
+    super::list_region(app, ListKind::Ticks, area, first, ticks.len());
     for (i, t) in ticks.iter().enumerate().skip(first).take(height) {
         let ty = area.y + u16::try_from(i - first).unwrap_or(0);
         let selected = i == cursor;

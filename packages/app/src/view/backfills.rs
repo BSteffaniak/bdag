@@ -9,7 +9,7 @@ use bmux_tui::text::{Line, Span};
 use bmux_tui_components::uniform_list::UniformList;
 
 use super::{backfill_tone, panel_bg, placeholder, row_bg, strong};
-use crate::state::{App, Focus};
+use crate::state::{App, Focus, ListKind};
 use crate::ui;
 
 /// Render the backfills tab.
@@ -37,6 +37,7 @@ fn bar(done: u64, failed: u64, running: u64, total: u64, width: usize) -> [(Stri
 }
 
 fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+    super::pane_region(app, Focus::List, area);
     let theme = app.theme;
     let bg = panel_bg(&theme);
     let focused = app.focus != Focus::Assistant;
@@ -103,6 +104,7 @@ fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         ui::put(cx, r.x, r.y, r.width, &Line::from_spans(spans));
     });
     app.backfills.rows = rows;
+    super::list_region(app, ListKind::Backfills, inner, rows.offset(), all.len());
 }
 
 #[allow(clippy::too_many_lines)] // a linear stack of fields

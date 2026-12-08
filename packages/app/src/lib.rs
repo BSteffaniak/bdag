@@ -19,10 +19,12 @@
 mod actions;
 mod assistant;
 mod assistant_backend;
+pub mod commands;
 pub mod deeplink;
 mod field;
 mod graph_input;
 pub mod graph_view;
+mod mouse;
 pub mod msg;
 mod nav;
 mod program;

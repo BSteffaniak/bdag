@@ -63,8 +63,17 @@ that name instead of the URL host. Nothing is skipped.
 | 4 Backfills | progress per asset, retry failed partitions, cancel |
 | 5 Locations | load status and errors, reload |
 
-`:` jumps to anything (assets, runs, sensors, backfills, envs; paste a web
-UI link). `?` shows every key. `^K` opens the assistant.
+`:` (or the header's ☰ button) opens the command palette: type what you want
+to do ("materialize", "assistant", "terminate", "next theme") and it runs, no
+key needed; the same box jumps to assets, runs, sensors, backfills, envs, or a
+pasted web UI link. Only commands that work on the current screen are
+offered, with their keys alongside. `?` lists every key. `^K` opens the
+assistant.
+
+The mouse works everywhere: click tabs, rows (double-click opens), detail
+tabs, partition cells, run steps and log lines, palette entries, confirm
+buttons, the env badge, and any key hint at the bottom; the wheel scrolls
+whatever is under the pointer; a click outside a dialog closes it.
 
 **The lineage graph.** `V` on the Assets tab swaps the list for a graph of
 whatever the scope and filter select (so `+key:revenue+` or `group:sales`

@@ -9,6 +9,7 @@ use bmux_tui::text::{Line, Span};
 
 use crate::state::{App, AssetTab, Focus, RunPane, TABS, tab_icon, tab_label};
 use crate::ui;
+use crate::view::pointer;
 
 #[allow(clippy::too_many_lines)] // one top-to-bottom layout reads best in one place
 pub fn header(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
@@ -44,6 +45,10 @@ pub fn header(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         top.width.saturating_sub(x + 1),
         &badge_line,
     );
+    if app.config.env.len() > 1 {
+        let rect = Rect::new(x + 1, top.y, ui::line_width(&badge_line), 1);
+        press(app, cx, "E", rect);
+    }
     x += ui::line_width(&badge_line) + 2;
 
     let mut right: Vec<Span> = Vec::new();
@@ -92,20 +97,32 @@ pub fn header(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         .unwrap_or_default()
         .to_owned();
     right.push(Span::styled(format!("{host} "), theme.muted().bg(raised)));
+    // Buttons at the far right: the palette, then the assistant.
+    let mut buttons: Vec<(&str, String)> = vec![(":", " ☰ commands ".to_owned())];
     if !matches!(app.assistant.status, crate::assistant::Status::Off(_)) {
-        right.push(Span::styled(
+        buttons.push((
+            "^K",
             if app.assistant.open {
-                " ✦ ask "
+                " ✦ ask ".to_owned()
             } else {
-                " ✦ ask ^K "
+                " ✦ ask ^K ".to_owned()
             },
-            theme.key(),
         ));
     }
+    let buttons_w: u16 = buttons.iter().map(|(_, t)| ui::width_of(t) + 1).sum();
     let right = Line::from_spans(right);
     let rw = ui::line_width(&right);
-    if rw + x < top.right() {
-        ui::put(cx, top.right() - rw, top.y, rw, &right);
+    if rw + buttons_w + x < top.right() {
+        ui::put(cx, top.right() - rw - buttons_w, top.y, rw, &right);
+    }
+    if buttons_w + x < top.right() {
+        let mut bx = top.right() - buttons_w;
+        for (key, text) in &buttons {
+            let w = ui::width_of(text);
+            ui::put_str(cx, bx, top.y, w, text, theme.key());
+            press(app, cx, key, Rect::new(bx, top.y, w, 1));
+            bx += w + 1;
+        }
     }
 
     // Tabs.
@@ -181,6 +198,9 @@ pub fn header(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             break;
         }
         ui::put(cx, x, tabs_row.y, w, &line);
+        let rect = Rect::new(x, tabs_row.y, w, 1);
+        app.regions.borrow_mut().tabs.push((*tab, rect));
+        pointer::action(cx, rect);
         if is_active {
             for j in 0..w {
                 ui::put_str(
@@ -253,6 +273,23 @@ pub fn status(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     let rw = ui::line_width(&right);
     if rw + ui::line_width(&left) + 2 < area.width {
         ui::put(cx, area.right() - rw, area.y, rw, &right);
+        if !app.back.is_empty() {
+            let back_w = ui::width_of(&format!("[ back ({})", app.back.len()));
+            press(
+                app,
+                cx,
+                "[",
+                Rect::new(area.right() - rw, area.y, back_w, 1),
+            );
+        }
+    }
+}
+
+/// Register a button that presses `key`.
+fn press(app: &App, cx: &mut PaintCx<'_, '_>, key: &str, rect: Rect) {
+    if let Some(stroke) = crate::commands::parse_key(key) {
+        app.regions.borrow_mut().keys.push((stroke, rect));
+        pointer::action(cx, rect);
     }
 }
 
@@ -298,7 +335,7 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                     ("enter", "scope"),
                     ("esc", "all"),
                     ("tab", "focus"),
-                    (":", "jump"),
+                    (":", "commands"),
                     ("?", "help"),
                 ],
                 Focus::Detail => match app.assets.tab {
@@ -346,7 +383,7 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                     ("m", "materialize"),
                     ("L", "lineage"),
                     ("P", "partitions"),
-                    (":", "jump"),
+                    (":", "commands"),
                     ("^K", "ask"),
                     ("?", "help"),
                 ],
@@ -376,7 +413,7 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                     ("enter", "open"),
                     ("R", "re-execute"),
                     ("X", "terminate"),
-                    (":", "jump"),
+                    (":", "commands"),
                     ("?", "help"),
                 ],
             },
@@ -396,7 +433,14 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             Screen::Locations => vec![("enter", "assets/error"), ("L", "reload"), ("?", "help")],
         }
     };
-    ui::key_hints(cx, area, &hints, &theme, bg);
+    let rects = ui::key_hints(cx, area, &hints, &theme, bg);
+    let mut regions = app.regions.borrow_mut();
+    for ((key, _), rect) in hints.iter().zip(rects) {
+        if let Some(stroke) = crate::commands::parse_key(key) {
+            regions.keys.push((stroke, rect));
+            pointer::action(cx, rect);
+        }
+    }
 }
 
 pub fn toasts(app: &App, cx: &mut PaintCx<'_, '_>, full: Rect) {

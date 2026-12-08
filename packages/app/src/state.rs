@@ -13,6 +13,7 @@ use bdag_client::{AssetDetail, Client};
 use bdag_config::{Config, EnvProfile};
 use bdag_graph::{AssetGraph, Direction};
 use bdag_theme::{Theme, Tone};
+use bmux_tui::geometry::Rect;
 use bmux_tui_components::uniform_list::UniformListState;
 use bmux_tui_runtime::RuntimeHandle;
 use tokio::sync::oneshot;
@@ -490,11 +491,28 @@ pub struct PaletteItem {
     pub label: String,
     /// Dim text after the label.
     pub hint: String,
+    /// The key that does the same (commands).
+    pub key: Option<&'static str>,
+}
+
+impl PaletteItem {
+    /// A navigation entry.
+    #[must_use]
+    pub const fn open(target: PaletteTarget, label: String, hint: String) -> Self {
+        Self {
+            target,
+            label,
+            hint,
+            key: None,
+        }
+    }
 }
 
 /// What a palette entry does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PaletteTarget {
+    /// Run a command.
+    Command(crate::commands::Command),
     /// Navigate.
     Open(Target),
     /// Switch environment.
@@ -521,8 +539,11 @@ pub struct Confirm {
 /// A modal overlay.
 #[derive(Debug)]
 pub enum Modal {
-    /// Key help.
-    Help,
+    /// Every command and key.
+    Help {
+        /// Scroll offset.
+        scroll: usize,
+    },
     /// Jump anywhere.
     Palette {
         /// Query.
@@ -548,6 +569,73 @@ pub enum Modal {
         /// Scroll offset.
         scroll: usize,
     },
+}
+
+/// A list the mouse can pick rows from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListKind {
+    /// Assets sidebar (locations and groups).
+    Sidebar,
+    /// Assets list.
+    Assets,
+    /// Asset lineage tree.
+    Lineage,
+    /// Asset events.
+    Events,
+    /// Asset partition grid (cells).
+    Partitions,
+    /// Runs list.
+    Runs,
+    /// Run page steps (row 0 is "all steps").
+    RunSteps,
+    /// Run page log lines.
+    RunLogs,
+    /// Sensors and schedules.
+    Instigators,
+    /// An instigator's ticks.
+    Ticks,
+    /// Backfills.
+    Backfills,
+    /// Code locations.
+    Locations,
+    /// Palette results.
+    Palette,
+    /// Environment picker.
+    Envs,
+}
+
+/// Rows of a list as drawn: row `i` of `rect` is item `first + i`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListRegion {
+    /// Which list.
+    pub kind: ListKind,
+    /// Its rows.
+    pub rect: Rect,
+    /// The item in the top row.
+    pub first: usize,
+    /// Items in the list.
+    pub len: usize,
+}
+
+/// What the last frame drew where, for mouse routing (layout write-back).
+#[derive(Debug, Default, Clone)]
+pub struct Regions {
+    /// Top-level tabs.
+    pub tabs: Vec<(Screen, Rect)>,
+    /// Buttons that press a key (key hints, header buttons, confirm).
+    pub keys: Vec<(bmux_keyboard::KeyStroke, Rect)>,
+    /// Focusable panes.
+    pub panes: Vec<(Focus, Rect)>,
+    /// Lists with one item per row.
+    pub lists: Vec<ListRegion>,
+    /// Items drawn at arbitrary rectangles (partition cells).
+    pub cells: Vec<(ListKind, usize, Rect)>,
+    /// The asset detail's tabs.
+    pub asset_tabs: Vec<(AssetTab, Rect)>,
+    /// The run page's steps and log panes.
+    pub run_panes: Vec<(RunPane, Rect)>,
+    /// The open modal's frame (a press outside closes it).
+    pub modal: Option<Rect>,
 }
 
 /// A transient message.
@@ -647,6 +735,10 @@ pub struct App {
     pub assistant: crate::assistant::Panel,
     /// Launch options (for the assistant).
     pub launch_bcode: Option<String>,
+    /// Clickable areas from the last frame.
+    pub regions: std::cell::RefCell<Regions>,
+    /// The last left click (time and cell), for double clicks.
+    pub last_click: Option<(Instant, u16, u16)>,
 }
 
 impl App {
@@ -695,6 +787,8 @@ impl App {
             hub: Arc::new(OnceLock::new()),
             pending_open: launch.open,
             launch_bcode: launch.bcode,
+            regions: std::cell::RefCell::new(Regions::default()),
+            last_click: None,
         };
         if let Some((screen, filter)) = launch.filter {
             app.tab = screen;

@@ -11,7 +11,7 @@ use bmux_tui::text::{Line, Span};
 use bmux_tui_components::uniform_list::UniformList;
 
 use super::{asset_dot, panel_bg, partition_tone, placeholder, row_bg, strong};
-use crate::state::{App, AssetTab, AssetView, Focus, LineageRow, Scope};
+use crate::state::{App, AssetTab, AssetView, Focus, LineageRow, ListKind, Scope};
 use crate::ui;
 
 /// One sidebar entry.
@@ -173,6 +173,7 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
 }
 
 fn sidebar(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+    super::pane_region(app, Focus::Sidebar, area);
     let theme = app.theme;
     let bg = panel_bg(&theme);
     let focused = app.focus == Focus::Sidebar;
@@ -226,9 +227,11 @@ fn sidebar(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         );
     });
     app.assets.sidebar = rows;
+    super::list_region(app, ListKind::Sidebar, inner, rows.offset(), entries.len());
 }
 
 fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+    super::pane_region(app, Focus::List, area);
     let theme = app.theme;
     let bg = panel_bg(&theme);
     let focused = matches!(app.focus, Focus::List);
@@ -322,9 +325,11 @@ fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         ui::put(cx, r.x, r.y, r.width, &Line::from_spans(spans));
     });
     app.assets.rows = rows;
+    super::list_region(app, ListKind::Assets, inner, rows.offset(), visible.len());
 }
 
 fn detail(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+    super::pane_region(app, Focus::Detail, area);
     let theme = app.theme;
     let bg = panel_bg(&theme);
     let focused = app.focus == Focus::Detail;
@@ -343,6 +348,7 @@ fn detail(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     }
     // Detail tabs.
     let mut spans = Vec::new();
+    let mut tab_x = inner.x;
     for tab in AssetTab::ALL {
         let active = tab == app.assets.tab;
         let style = if active {
@@ -350,7 +356,13 @@ fn detail(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         } else {
             theme.muted().bg(bg)
         };
-        spans.push(Span::styled(format!(" {} ", tab.label()), style));
+        let label = format!(" {} ", tab.label());
+        let w = ui::width_of(&label);
+        let rect = Rect::new(tab_x, inner.y, w, 1);
+        app.regions.borrow_mut().asset_tabs.push((tab, rect));
+        crate::view::pointer::action(cx, rect);
+        tab_x += w + 1;
+        spans.push(Span::styled(label, style));
         spans.push(Span::styled(" ", Style::new().bg(bg)));
     }
     ui::put(cx, inner.x, inner.y, inner.width, &Line::from_spans(spans));
@@ -607,6 +619,7 @@ fn lineage(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bool) {
     let cursor = app.assets.lineage_cursor;
     let start = cursor.saturating_sub(height.saturating_sub(1).min(height / 2));
     let start = start.min(rows.len().saturating_sub(height));
+    super::list_region(app, ListKind::Lineage, area, start, rows.len());
     for (row_i, row) in rows.iter().enumerate().skip(start).take(height) {
         let y = area.y + u16::try_from(row_i - start).unwrap_or(0);
         let selected = row_i == cursor;
@@ -770,6 +783,11 @@ fn partitions(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bool
         let col = i % cols;
         let x = grid.x + u16::try_from(col).unwrap_or(0) * cell_w;
         let y = grid.y + u16::try_from(row).unwrap_or(0);
+        app.regions.borrow_mut().cells.push((
+            ListKind::Partitions,
+            i,
+            Rect::new(x, y, cell_w.min(grid.right().saturating_sub(x)), 1),
+        ));
         let tone = partition_tone(p.state);
         let is_cursor = i == cursor;
         let style = if is_cursor && focused {
@@ -836,6 +854,13 @@ fn events(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bool) {
         .min(u16::try_from(detail.events.len()).unwrap_or(3));
     let cursor = app.assets.events_cursor.min(detail.events.len() - 1);
     let start = cursor.saturating_sub(usize::from(list_h).saturating_sub(1));
+    super::list_region(
+        app,
+        ListKind::Events,
+        Rect::new(area.x, area.y, area.width, list_h),
+        start,
+        detail.events.len(),
+    );
     for (i, e) in detail
         .events
         .iter()

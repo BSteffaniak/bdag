@@ -9,7 +9,7 @@ use bmux_tui::text::{Line, Span};
 use bmux_tui_components::uniform_list::UniformList;
 
 use super::{panel_bg, placeholder, row_bg, strong};
-use crate::state::{App, Focus};
+use crate::state::{App, Focus, ListKind};
 use crate::ui;
 
 /// Render the locations tab.
@@ -22,6 +22,7 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
 }
 
 fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+    super::pane_region(app, Focus::List, area);
     let theme = app.theme;
     let bg = panel_bg(&theme);
     let focused = app.focus != Focus::Assistant;
@@ -86,6 +87,7 @@ fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         );
     });
     app.locations_view.rows = rows;
+    super::list_region(app, ListKind::Locations, inner, rows.offset(), all.len());
 }
 
 fn detail(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {

@@ -11,7 +11,7 @@ use bmux_tui::text::{Line, Span};
 use bmux_tui_components::uniform_list::UniformList;
 
 use super::{panel_bg, placeholder, row_bg, run_glyph, run_tone, strong};
-use crate::state::{App, Focus, RunPage, RunPane, Stream};
+use crate::state::{App, Focus, ListKind, RunPage, RunPane, Stream};
 use crate::ui;
 
 /// Render the runs tab.
@@ -28,6 +28,7 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
 }
 
 fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+    super::pane_region(app, Focus::List, area);
     let theme = app.theme;
     let bg = panel_bg(&theme);
     let focused = app.focus != Focus::Assistant;
@@ -112,6 +113,7 @@ fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         ui::put(cx, r.x, r.y, r.width, &Line::from_spans(spans));
     });
     app.runs.rows = rows;
+    super::list_region(app, ListKind::Runs, inner, rows.offset(), visible.len());
 }
 
 fn summary_lines(theme: &Theme, detail: &RunDetail, width: u16) -> Vec<Line> {
@@ -343,6 +345,7 @@ const fn level_style(theme: &Theme, level: LogLevel, failure: bool) -> Style {
 
 #[allow(clippy::too_many_lines)] // header, timeline, and log in one layout
 fn page(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
+    super::pane_region(app, Focus::Detail, body);
     let theme = app.theme;
     let bg = panel_bg(&theme);
     let tick = app.tick;
@@ -422,6 +425,19 @@ fn page(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
         Some(page.step_cursor),
         focused && page.pane == RunPane::Steps,
     );
+    {
+        // Mirrors `timeline`'s scrolling: row 0 is "all steps".
+        let height = usize::from(steps_area.height);
+        let first = page.step_cursor.saturating_sub(height.saturating_sub(1));
+        let mut regions = app.regions.borrow_mut();
+        regions.run_panes.push((RunPane::Steps, steps_area));
+        regions.lists.push(crate::state::ListRegion {
+            kind: ListKind::RunSteps,
+            rect: steps_area,
+            first,
+            len: detail.step_stats.len() + 1,
+        });
+    }
 
     // Log header.
     let log_area = Rect::new(
@@ -523,6 +539,16 @@ fn page(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
             .saturating_sub(height / 2)
             .min(filtered.len().saturating_sub(height))
     };
+    {
+        let mut regions = app.regions.borrow_mut();
+        regions.run_panes.push((RunPane::Logs, log_area));
+        regions.lists.push(crate::state::ListRegion {
+            kind: ListKind::RunLogs,
+            rect: lines_area,
+            first,
+            len: filtered.len(),
+        });
+    }
     let msg_x = 9 + 6 + 1;
     for (row, index) in filtered.iter().enumerate().skip(first).take(height) {
         let event = &page.events[*index];

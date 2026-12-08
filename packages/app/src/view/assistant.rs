@@ -14,6 +14,7 @@ use crate::ui;
 
 /// Render the panel into `area`.
 pub fn render(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
+    super::pane_region(app, crate::state::Focus::Assistant, area);
     let theme = app.theme;
     let bg = panel_bg(&theme);
     let focused = app.focus == Focus::Assistant;
