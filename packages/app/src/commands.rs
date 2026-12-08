@@ -41,6 +41,7 @@ impl Action {
             | Self::Quit
             | Self::PaneLayout
             | Self::PaneReset => true,
+            Self::Instance => app.instance.data.is_some(),
             Self::Assistant => !matches!(app.assistant.status, crate::assistant::Status::Off(_)),
             Self::Env => app.config.env.len() > 1,
             Self::HistoryBack => !app.back.is_empty(),

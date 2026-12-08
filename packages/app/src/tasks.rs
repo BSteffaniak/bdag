@@ -368,6 +368,16 @@ pub fn backfills(client: &Client) -> Command<Msg> {
     })
 }
 
+/// The instance: daemons, the run queue, concurrency pools.
+pub fn instance(client: &Client) -> Command<Msg> {
+    let client = client.clone();
+    Command::replace(CommandKey::new("instance"), async move {
+        on_tokio(async move { Some(Msg::Instance(tracked(client.instance().await))) })
+            .await
+            .flatten()
+    })
+}
+
 /// Tags every write from bdag carries, so runs are traceable.
 fn tags(source: &str) -> Vec<(String, String)> {
     let user = std::env::var("USER").unwrap_or_else(|_| "unknown".to_owned());

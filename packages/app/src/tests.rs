@@ -2461,3 +2461,64 @@ fn sensor_cursors_and_partition_ranges_are_confirmed_writes() {
         other => panic!("expected a confirmation, got {other:?}"),
     }
 }
+
+#[test]
+fn the_run_queue_and_daemons_are_visible() {
+    use bdag_client::models::{ConcurrencyPool, DaemonStatus, InstanceInfo, RunQueueConfig};
+    let mut app = app_with_data("staging");
+    let info = InstanceInfo {
+        run_queuing_supported: true,
+        run_queue_config: Some(RunQueueConfig {
+            max_concurrent_runs: 10,
+            tag_concurrency_limits_yaml: None,
+        }),
+        supports_concurrency_limits: true,
+        concurrency_limits: vec![ConcurrencyPool {
+            concurrency_key: "warehouse".to_owned(),
+            slot_count: 4,
+            limit: Some(4),
+            active_slot_count: 3,
+            pending_step_count: 2,
+        }],
+        daemons: vec![
+            DaemonStatus {
+                daemon_type: "SCHEDULER".to_owned(),
+                required: true,
+                healthy: Some(false),
+                last_heartbeat_time: None,
+                error: Some("lost connection".to_owned()),
+            },
+            DaemonStatus {
+                daemon_type: "SENSOR".to_owned(),
+                required: true,
+                healthy: Some(true),
+                last_heartbeat_time: None,
+                error: None,
+            },
+        ],
+        queued: 3,
+        in_progress: 2,
+        ..InstanceInfo::default()
+    };
+    let _ = app.on_message(Msg::Instance(Ok(info)));
+    let _ = app.on_event(&ch('2'));
+    let text = screen(&mut app, 160, 40);
+    assert!(text.contains("2 running/10  3 queued"), "{text}");
+    assert!(text.contains("⚠ 1 daemon down"), "{text}");
+    let _ = app.on_event(&ch('I'));
+    match &app.modal {
+        Some(Modal::Text { lines, .. }) => {
+            let all = lines.join("\n");
+            assert!(
+                all.contains("SCHEDULER") && all.contains("not running"),
+                "{all}"
+            );
+            assert!(all.contains("lost connection"), "{all}");
+            assert!(
+                all.contains("warehouse") && all.contains("3/4 in use, 2 waiting"),
+                "{all}"
+            );
+        }
+        other => panic!("expected the instance overview, got {other:?}"),
+    }
+}

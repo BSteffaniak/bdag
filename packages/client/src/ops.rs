@@ -600,6 +600,51 @@ mutation StartSensor($selector: SensorSelector!) {
 }
 ";
 
+/// The instance: daemons, the run queue, concurrency pools.
+pub const INSTANCE: &str = r"
+query Instance {
+  instance {
+    runQueuingSupported
+    runQueueConfig {
+      maxConcurrentRuns
+      tagConcurrencyLimitsYaml
+    }
+    autoMaterializePaused
+    supportsConcurrencyLimits
+    concurrencyLimits {
+      concurrencyKey
+      slotCount
+      limit
+      activeSlotCount
+      pendingStepCount
+    }
+    daemonHealth {
+      allDaemonStatuses {
+        daemonType
+        required
+        healthy
+        lastHeartbeatTime
+        lastHeartbeatErrors {
+          message
+        }
+      }
+    }
+  }
+  queued: runsOrError(filter: { statuses: [QUEUED] }) {
+    __typename
+    ... on Runs {
+      count
+    }
+  }
+  inProgress: runsOrError(filter: { statuses: [STARTING, STARTED, CANCELING] }) {
+    __typename
+    ... on Runs {
+      count
+    }
+  }
+}
+";
+
 /// Set (or clear) a sensor's cursor.
 pub const SET_SENSOR_CURSOR: &str = r"
 mutation SetSensorCursor($selector: SensorSelector!, $cursor: String) {
@@ -661,7 +706,8 @@ mutation ReloadLocation($name: String!) {
 ";
 
 /// Every operation, for validation.
-pub const ALL: [&str; 29] = [
+pub const ALL: [&str; 30] = [
+    INSTANCE,
     SET_SENSOR_CURSOR,
     ASSET_CHECK_LATEST,
     SUBSCRIBE_RUN_LOGS,

@@ -321,6 +321,95 @@ pub struct AssetLatestInfo {
     pub health: Option<AssetHealth>,
 }
 
+/// The Dagster instance: daemons, the run queue, concurrency pools.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstanceInfo {
+    /// The instance queues runs.
+    #[serde(default)]
+    pub run_queuing_supported: bool,
+    /// How many runs may run at once, and per-tag limits.
+    #[serde(default)]
+    pub run_queue_config: Option<RunQueueConfig>,
+    /// Declarative automation is paused.
+    #[serde(default)]
+    pub auto_materialize_paused: bool,
+    /// Op/asset concurrency pools are supported.
+    #[serde(default)]
+    pub supports_concurrency_limits: bool,
+    /// Concurrency pools.
+    #[serde(default)]
+    pub concurrency_limits: Vec<ConcurrencyPool>,
+    /// Every daemon.
+    #[serde(default)]
+    pub daemons: Vec<DaemonStatus>,
+    /// Runs waiting in the queue.
+    #[serde(default)]
+    pub queued: u64,
+    /// Runs starting, running or canceling.
+    #[serde(default)]
+    pub in_progress: u64,
+}
+
+impl InstanceInfo {
+    /// Required daemons that are not healthy.
+    #[must_use]
+    pub fn unhealthy_daemons(&self) -> Vec<&DaemonStatus> {
+        self.daemons
+            .iter()
+            .filter(|d| d.required && d.healthy == Some(false))
+            .collect()
+    }
+}
+
+/// The run queue's limits.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunQueueConfig {
+    /// Runs at once (`-1`: unlimited).
+    pub max_concurrent_runs: i64,
+    /// Per-tag limits, as YAML.
+    #[serde(default)]
+    pub tag_concurrency_limits_yaml: Option<String>,
+}
+
+/// One concurrency pool.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConcurrencyPool {
+    /// The pool (concurrency key).
+    pub concurrency_key: String,
+    /// Slots.
+    pub slot_count: i64,
+    /// The limit, when set.
+    #[serde(default)]
+    pub limit: Option<i64>,
+    /// Slots in use.
+    pub active_slot_count: i64,
+    /// Steps waiting for a slot.
+    pub pending_step_count: i64,
+}
+
+/// One daemon's health.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DaemonStatus {
+    /// `SCHEDULER`, `SENSOR`, `QUEUED_RUN_COORDINATOR`, …
+    pub daemon_type: String,
+    /// The instance needs it.
+    #[serde(default)]
+    pub required: bool,
+    /// Heartbeating recently (`None`: unknown).
+    #[serde(default)]
+    pub healthy: Option<bool>,
+    /// Last heartbeat (epoch seconds).
+    #[serde(default)]
+    pub last_heartbeat_time: Option<f64>,
+    /// The latest heartbeat's error, if any.
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
 /// What live data says about an asset, for selection filters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AssetLive {

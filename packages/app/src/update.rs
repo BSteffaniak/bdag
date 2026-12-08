@@ -27,6 +27,87 @@ pub fn step_cursor(cursor: &mut usize, delta: isize, len: usize) {
 }
 
 impl App {
+    /// The instance overview: daemons, the run queue, concurrency pools.
+    pub(crate) fn show_instance(&mut self) -> Update<Msg> {
+        use bdag_client::models::format::{ago, now};
+        let Some(i) = self.instance.data.clone() else {
+            return Update::none();
+        };
+        let now = now();
+        let mut lines = vec!["Daemons".to_owned()];
+        for d in &i.daemons {
+            let state = match (d.healthy, d.required) {
+                (Some(true), _) => "✓ healthy",
+                (Some(false), true) => "✗ not running",
+                (Some(false), false) => "· off (not required)",
+                (None, _) => "? unknown",
+            };
+            let beat = d
+                .last_heartbeat_time
+                .map_or_default(|t| format!("  heartbeat {}", ago(t, now)));
+            lines.push(format!("  {:<28} {state}{beat}", d.daemon_type));
+            if let Some(e) = &d.error {
+                lines.push(format!("    {}", e.lines().next().unwrap_or_default()));
+            }
+        }
+        lines.push(String::new());
+        lines.push("Run queue".to_owned());
+        if i.run_queuing_supported {
+            let limit = i
+                .run_queue_config
+                .as_ref()
+                .map(|c| c.max_concurrent_runs)
+                .map_or_else(
+                    || "?".to_owned(),
+                    |m| {
+                        if m < 0 {
+                            "no limit".to_owned()
+                        } else {
+                            m.to_string()
+                        }
+                    },
+                );
+            lines.push(format!(
+                "  {} running (limit {limit}), {} queued",
+                i.in_progress, i.queued
+            ));
+            if let Some(yaml) = i
+                .run_queue_config
+                .as_ref()
+                .and_then(|c| c.tag_concurrency_limits_yaml.as_deref())
+                .filter(|y| !y.trim().is_empty())
+            {
+                lines.push("  tag limits:".to_owned());
+                lines.extend(yaml.lines().map(|l| format!("    {l}")));
+            }
+        } else {
+            lines.push(format!("  not queued · {} running", i.in_progress));
+        }
+        if i.auto_materialize_paused {
+            lines.push("  declarative automation is paused".to_owned());
+        }
+        if i.supports_concurrency_limits {
+            lines.push(String::new());
+            lines.push("Concurrency pools".to_owned());
+            if i.concurrency_limits.is_empty() {
+                lines.push("  none".to_owned());
+            }
+            for p in &i.concurrency_limits {
+                let limit = p.limit.unwrap_or(p.slot_count);
+                lines.push(format!(
+                    "  {:<28} {}/{limit} in use, {} waiting",
+                    p.concurrency_key, p.active_slot_count, p.pending_step_count
+                ));
+            }
+        }
+        self.modal = Some(crate::state::Modal::Text {
+            title: format!("Instance · {}", self.env_name),
+            lines,
+            scroll: 0,
+        });
+        Update::redraw()
+    }
+
     /// The config files changed: apply what can change while running (key
     /// bindings, UI settings, environments, assistant notes).
     pub fn config_reloaded(&mut self, result: Result<bdag_config::Loaded, String>) -> Update<Msg> {
@@ -133,6 +214,16 @@ impl App {
                 Update::redraw()
             }
             Msg::Locations(result) if unchanged(&mut self.locations, &result) => Update::none(),
+            Msg::Instance(result) if unchanged(&mut self.instance, &result) => Update::none(),
+            Msg::Instance(result) => {
+                // Errors (an older server, no permission) just leave it out.
+                if result.is_ok() {
+                    self.instance.finish(result);
+                } else {
+                    self.instance.loading = false;
+                }
+                Update::redraw()
+            }
             Msg::Locations(result) => {
                 self.locations.finish(result);
                 Update::redraw()

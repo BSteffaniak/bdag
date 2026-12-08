@@ -6,7 +6,7 @@ use bdag_client::models::{LogLevel, RunDetail, StepStatus};
 use bdag_theme::{Theme, Tone, color};
 use bmux_tui::geometry::Rect;
 use bmux_tui::paint::PaintCx;
-use bmux_tui::style::{Modifier, Style};
+use bmux_tui::style::{Color, Modifier, Style};
 use bmux_tui::text::{Line, Span};
 use bmux_tui_components::uniform_list::UniformList;
 
@@ -14,16 +14,48 @@ use super::{panel_bg, placeholder, row_bg, run_glyph, run_tone, strong};
 use crate::state::{App, Focus, ListKind, RunPage, Stream};
 use crate::ui;
 
+/// The run queue for the list's title: running against the limit, queued.
+fn queue_spans(app: &App, bg: Color) -> Vec<Span> {
+    let theme = app.theme;
+    let Some(i) = app
+        .instance
+        .data
+        .as_ref()
+        .filter(|i| i.run_queuing_supported)
+    else {
+        return Vec::new();
+    };
+    let limit = i
+        .run_queue_config
+        .as_ref()
+        .map(|c| c.max_concurrent_runs)
+        .filter(|m| *m >= 0)
+        .map_or_default(|m| format!("/{m}"));
+    let mut spans = vec![Span::styled(
+        format!("  ·  {} running{limit}", i.in_progress),
+        theme.tone_text(Tone::Info).bg(bg),
+    )];
+    if i.queued > 0 {
+        spans.push(Span::styled(
+            format!("  {} queued", i.queued),
+            theme.tone_text(Tone::Special).bg(bg),
+        ));
+    }
+    spans
+}
+
 pub(super) fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     super::pane_region(app, Focus::List, area);
     let theme = app.theme;
     let bg = panel_bg(&theme);
     let focused = app.focus != Focus::Assistant;
     let visible = app.visible_runs();
-    let title = Line::from_spans(vec![
+    let mut title = vec![
         Span::styled("▶ Runs", theme.title().bg(bg)),
         Span::styled(format!("  {}", visible.len()), theme.muted().bg(bg)),
-    ]);
+    ];
+    title.extend(queue_spans(app, bg));
+    let title = Line::from_spans(title);
     let inner = ui::panel(cx, area, &theme, Some(&title), focused, bg);
     app.viewport_rows = usize::from(inner.height.max(1));
     let Some(runs) = app.runs.list.data.clone() else {

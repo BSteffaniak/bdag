@@ -1073,6 +1073,34 @@ impl Client {
         expect_type(&data[field], ok)
     }
 
+    /// The instance: daemons, the run queue and concurrency pools, with the
+    /// number of queued and in-progress runs.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn instance(&self) -> Result<models::InstanceInfo, ClientError> {
+        let data = self.run(ops::INSTANCE, json!({})).await?;
+        let instance = &data["instance"];
+        let mut info: models::InstanceInfo = decode(instance.clone())?;
+        if let Some(daemons) = instance["daemonHealth"]["allDaemonStatuses"].as_array() {
+            info.daemons = daemons
+                .iter()
+                .filter_map(|d| {
+                    let mut status: models::DaemonStatus =
+                        serde_json::from_value(d.clone()).ok()?;
+                    status.error = d["lastHeartbeatErrors"][0]["message"]
+                        .as_str()
+                        .map(str::to_owned);
+                    Some(status)
+                })
+                .collect();
+        }
+        info.queued = data["queued"]["count"].as_u64().unwrap_or_default();
+        info.in_progress = data["inProgress"]["count"].as_u64().unwrap_or_default();
+        Ok(info)
+    }
+
     /// Set a sensor's cursor (`None` clears it).
     ///
     /// # Errors

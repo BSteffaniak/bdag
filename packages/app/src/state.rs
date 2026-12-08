@@ -818,6 +818,8 @@ pub struct App {
     pub client_error: Option<String>,
     /// Colors.
     pub theme: Theme,
+    /// The instance: daemons, the run queue, concurrency pools.
+    pub instance: Loadable<bdag_client::models::InstanceInfo>,
     /// How the terminal shows frames (colors, glyphs).
     pub output: crate::output::Output,
     /// Where the config came from (watched for changes).
@@ -920,6 +922,7 @@ impl App {
             client,
             client_error,
             theme,
+            instance: Loadable::default(),
             output: crate::output::Output::default(),
             config_source: launch.config_source,
             watched: BTreeMap::new(),

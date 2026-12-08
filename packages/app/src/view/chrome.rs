@@ -58,6 +58,21 @@ pub fn header(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             theme.accent().bg(raised),
         ));
     }
+    if let Some(down) = app
+        .instance
+        .data
+        .as_ref()
+        .map(bdag_client::models::InstanceInfo::unhealthy_daemons)
+        .filter(|d| !d.is_empty())
+    {
+        right.push(Span::styled(
+            format!(
+                "⚠ {} down  ",
+                bdag_client::models::format::plural(down.len(), "daemon", "daemons")
+            ),
+            theme.tone_text(Tone::Error).bg(raised),
+        ));
+    }
     let active = app.active_runs();
     if active > 0 {
         right.push(Span::styled(

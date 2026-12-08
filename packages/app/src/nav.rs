@@ -64,7 +64,9 @@ impl App {
     pub fn reload_runs(&mut self) -> Update<Msg> {
         self.runs.list.start();
         let filter = runs_filter(self.runs.filter.value());
+        // The queue and daemons refresh with the runs (the header shows both).
         self.with_client(|c| tasks::runs(c, filter))
+            .merge(self.with_client(tasks::instance))
     }
 
     /// Reload sensors and schedules.

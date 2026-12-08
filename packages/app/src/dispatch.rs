@@ -265,6 +265,7 @@ impl App {
             Action::HistoryForward => self.go_forward(),
             Action::OpenWeb => self.open_in_browser(),
             Action::Copy => self.yank(),
+            Action::Instance => self.show_instance(),
             Action::NextPane => self.cycle_focus(true),
             Action::PreviousPane => self.cycle_focus(false),
             Action::Filter => self.start_filter(),

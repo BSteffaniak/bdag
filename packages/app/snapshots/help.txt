@@ -30,7 +30,7 @@
 │                     │  k  ↑         Move to the nearest asset above                                                │                     │
 │                     │  j  ↓         Move to the nearest asset below                                                │                     │
 │                     │  H  shift+l…  Pan left                                                                       │                     │
-│                     │   j  scroll   ^D  page   q  close                                                     79/206 │                     │
+│                     │   j  scroll   ^D  page   q  close                                                     80/207 │                     │
 ╰─────────────────────╰──────────────────────────────────────────────────────────────────────────────────────────────╯─────────────────────╯
  asset bronze/eu/orders/orders_raw                                                                                              theme vault
 
