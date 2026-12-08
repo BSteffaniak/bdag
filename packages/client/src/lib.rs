@@ -299,6 +299,37 @@ pub enum PartitionSelection {
     All,
 }
 
+/// What an asset backfill launched from the launch dialog targets.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BackfillRequest {
+    /// Every asset in it (partitioned or not).
+    pub assets: Vec<AssetKey>,
+    /// Its partitions.
+    pub partitions: BackfillPartitions,
+    /// Shown on the Backfills page.
+    pub title: Option<String>,
+    /// Tags on every run.
+    pub tags: Vec<(String, String)>,
+    /// Run config YAML.
+    pub run_config: Option<String>,
+}
+
+/// An inclusive `(start, end)` partition key range.
+pub type KeyRange = (String, String);
+
+/// The partitions of a [`BackfillRequest`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum BackfillPartitions {
+    /// Every partition of every asset.
+    #[default]
+    All,
+    /// These keys of the selection's most upstream partitioned assets;
+    /// Dagster derives the downstream ones through partition mappings.
+    Keys(Vec<String>),
+    /// Inclusive key ranges per asset (`None`: an unpartitioned asset).
+    Ranges(Vec<(AssetKey, Option<Vec<KeyRange>>)>),
+}
+
 /// A Dagster GraphQL client.
 #[derive(Debug, Clone)]
 pub struct Client {
@@ -685,6 +716,75 @@ impl Client {
             &node["partitionKeysByDimension"],
             &node["assetPartitionStatuses"],
         ))
+    }
+
+    /// The partition spaces of `keys` that are partitioned (one request).
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn partition_spaces(
+        &self,
+        keys: &[AssetKey],
+    ) -> Result<Vec<models::partition_pick::PartitionSpace>, ClientError> {
+        let data = self
+            .run(ops::PARTITION_SPACES, json!({ "keys": key_inputs(keys) }))
+            .await?;
+        Ok(data["assetNodes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(partitions::partition_space)
+            .collect())
+    }
+
+    /// Add `key` to the dynamic partitions set `set` of the code location
+    /// at `address`.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::Refused`] if Dagster rejects the key (duplicate,
+    ///   unauthorized)
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn add_dynamic_partition(
+        &self,
+        address: &RepoAddress,
+        set: &str,
+        key: &str,
+    ) -> Result<(), ClientError> {
+        let data = self
+            .run(
+                ops::ADD_DYNAMIC_PARTITION,
+                json!({
+                    "partitionKey": key,
+                    "partitionsDefName": set,
+                    "repositorySelector": {
+                        "repositoryName": address.repository,
+                        "repositoryLocationName": address.location,
+                    },
+                }),
+            )
+            .await?;
+        union_ok(&data["addDynamicPartition"], "AddDynamicPartitionSuccess").map(|_| ())
+    }
+
+    /// Launch an asset backfill. Returns the backfill id.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::Refused`] if Dagster rejects the backfill
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn launch_asset_backfill(
+        &self,
+        request: &BackfillRequest,
+    ) -> Result<String, ClientError> {
+        let data = self
+            .run(
+                ops::LAUNCH_BACKFILL,
+                json!({ "params": backfill_params(request) }),
+            )
+            .await?;
+        backfill_id_from(&data["launchPartitionBackfill"])
     }
 
     /// A page of runs, newest first. Pass the last run id as `cursor` for
@@ -1353,6 +1453,55 @@ fn instigator_from(
 
 fn key_inputs(keys: &[AssetKey]) -> Value {
     keys.iter().map(|k| json!({ "path": k.path })).collect()
+}
+
+/// `LaunchBackfillParams` for a request.
+fn backfill_params(request: &BackfillRequest) -> Value {
+    let mut params = serde_json::Map::new();
+    match &request.partitions {
+        BackfillPartitions::All => {
+            params.insert("assetSelection".into(), key_inputs(&request.assets));
+            params.insert("allPartitions".into(), json!(true));
+        }
+        BackfillPartitions::Keys(keys) => {
+            params.insert("assetSelection".into(), key_inputs(&request.assets));
+            params.insert("partitionNames".into(), json!(keys));
+        }
+        BackfillPartitions::Ranges(by_asset) => {
+            let selectors: Vec<Value> = by_asset
+                .iter()
+                .map(|(key, ranges)| {
+                    json!({
+                        "assetKey": { "path": key.path },
+                        "partitions": ranges.as_ref().map(|ranges| json!({
+                            "ranges": ranges
+                                .iter()
+                                .map(|(start, end)| json!({ "start": start, "end": end }))
+                                .collect::<Vec<_>>(),
+                        })),
+                    })
+                })
+                .collect();
+            params.insert("partitionsByAssets".into(), Value::Array(selectors));
+        }
+    }
+    if let Some(title) = &request.title {
+        params.insert("title".into(), json!(title));
+    }
+    if !request.tags.is_empty() {
+        params.insert(
+            "tags".into(),
+            request
+                .tags
+                .iter()
+                .map(|(k, v)| json!({"key": k, "value": v}))
+                .collect(),
+        );
+    }
+    if let Some(config) = &request.run_config {
+        params.insert("runConfigData".into(), json!(config));
+    }
+    Value::Object(params)
 }
 
 fn decode<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, ClientError> {

@@ -1812,6 +1812,8 @@ mod tests {
 }
 
 /// Human formatting shared by the CLI, the TUI, and the assistant tools.
+pub mod partition_pick;
+
 pub mod format {
     /// Seconds since the Unix epoch, now.
     #[must_use]

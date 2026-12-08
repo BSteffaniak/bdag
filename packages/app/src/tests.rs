@@ -3356,3 +3356,57 @@ fn reasoning_folds_and_replies_render_as_markdown() {
         assert!(!frame.contains("## Cause"), "{frame}");
     }
 }
+
+/// The launch dialog's data, from a real env:
+/// `BDAG_PREVIEW_ENV=<env> cargo test -p bdag_app live_partition_spaces -- --ignored --nocapture`
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs network access to a Dagster env"]
+async fn live_partition_spaces() {
+    let env = std::env::var("BDAG_PREVIEW_ENV").ok();
+    let app = App::new(live_launch(env.as_deref()));
+    let client = app.client.clone().expect("client");
+    let nodes = client.asset_graph().await.expect("graph");
+    let keys: Vec<AssetKey> = nodes
+        .iter()
+        .filter(|n| n.is_partitioned)
+        .take(40)
+        .map(|n| n.asset_key.clone())
+        .collect();
+    let spaces = client.partition_spaces(&keys).await.expect("spaces");
+    assert_eq!(
+        spaces.len(),
+        keys.len(),
+        "every partitioned asset has a space"
+    );
+    let mut seen = std::collections::BTreeSet::new();
+    for space in &spaces {
+        if !seen.insert(space.scheme()) {
+            continue;
+        }
+        let all: Vec<usize> = (0..space.partitions.len()).collect();
+        let counts = space.counts(&all);
+        println!(
+            "{} {:?} {:?} dims={:?} keys={} failed={} missing={} policy={:?}",
+            space.asset,
+            space.kind,
+            space.description,
+            space
+                .dimensions
+                .iter()
+                .map(|d| (d.name.clone(), d.kind, d.keys.len(), d.dynamic_set.clone()))
+                .collect::<Vec<_>>(),
+            space.partitions.len(),
+            counts.failed,
+            counts.missing,
+            space.policy
+        );
+        assert_eq!(
+            space.partitions.len(),
+            space
+                .dimensions
+                .iter()
+                .map(|d| d.keys.len())
+                .product::<usize>()
+        );
+    }
+}

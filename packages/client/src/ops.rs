@@ -270,6 +270,98 @@ query AssetPartitions($key: AssetKeyInput!) {
 }
 ";
 
+/// Partition schemes, keys, statuses and backfill policies of several
+/// assets (the launch dialog).
+pub const PARTITION_SPACES: &str = r"
+query PartitionSpaces($keys: [AssetKeyInput!]) {
+  assetNodes(assetKeys: $keys) {
+    assetKey {
+      path
+    }
+    isPartitioned
+    partitionDefinition {
+      type
+      description
+      dimensionTypes {
+        name
+        type
+        dynamicPartitionsDefinitionName
+      }
+    }
+    backfillPolicy {
+      policyType
+      maxPartitionsPerRun
+    }
+    partitionKeysByDimension {
+      name
+      partitionKeys
+    }
+    assetPartitionStatuses {
+      __typename
+      ... on DefaultPartitionStatuses {
+        materializedPartitions
+        failedPartitions
+        unmaterializedPartitions
+        materializingPartitions
+      }
+      ... on TimePartitionStatuses {
+        ranges {
+          startKey
+          endKey
+          status
+        }
+      }
+      ... on MultiPartitionStatuses {
+        primaryDimensionName
+        ranges {
+          primaryDimStartKey
+          primaryDimEndKey
+          secondaryDim {
+            __typename
+            ... on DefaultPartitionStatuses {
+              materializedPartitions
+              failedPartitions
+              unmaterializedPartitions
+              materializingPartitions
+            }
+            ... on TimePartitionStatuses {
+              ranges {
+                startKey
+                endKey
+                status
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+";
+
+/// Add a key to a dynamic partitions set.
+pub const ADD_DYNAMIC_PARTITION: &str = r"
+mutation AddDynamicPartition(
+  $partitionKey: String!
+  $partitionsDefName: String!
+  $repositorySelector: RepositorySelector!
+) {
+  addDynamicPartition(
+    partitionKey: $partitionKey
+    partitionsDefName: $partitionsDefName
+    repositorySelector: $repositorySelector
+  ) {
+    __typename
+    ... on AddDynamicPartitionSuccess {
+      partitionKey
+    }
+    ... on Error {
+      message
+    }
+  }
+}
+";
+
 /// A page of runs.
 pub const RUNS: &str = r"
 query Runs($filter: RunsFilter, $cursor: String, $limit: Int!) {
@@ -762,7 +854,7 @@ mutation ReloadLocation($name: String!) {
 ";
 
 /// Every operation, for validation.
-pub const ALL: [&str; 32] = [
+pub const ALL: [&str; 34] = [
     JOBS,
     CONDITION_EVALUATIONS,
     INSTANCE,
@@ -776,6 +868,8 @@ pub const ALL: [&str; 32] = [
     ASSETS_LATEST,
     ASSET_DETAIL,
     ASSET_PARTITIONS,
+    PARTITION_SPACES,
+    ADD_DYNAMIC_PARTITION,
     RUNS,
     RUN,
     RUN_LOGS,

@@ -177,6 +177,69 @@ pub fn resolve_partition_statuses(dimensions: &Value, statuses: &Value) -> Vec<P
         .collect()
 }
 
+/// An asset's partition space from a `PartitionSpaces` node (`None` when it
+/// is not partitioned). Two-dimensional spaces list the primary dimension
+/// first, matching [`resolve_partition_statuses`]'s order.
+#[must_use]
+pub fn partition_space(node: &Value) -> Option<bdag_client_models::partition_pick::PartitionSpace> {
+    use bdag_client_models::partition_pick::{
+        BackfillPolicy, Dimension, PartitionKind, PartitionSpace,
+    };
+    if !node["isPartitioned"].as_bool().unwrap_or(false) {
+        return None;
+    }
+    let definition = &node["partitionDefinition"];
+    let kind = PartitionKind::from_graphql(definition["type"].as_str().unwrap_or_default());
+    let declared: Vec<&Value> = definition["dimensionTypes"]
+        .as_array()
+        .map_or_default(|a| a.iter().collect());
+    let mut dimensions: Vec<Dimension> = node["partitionKeysByDimension"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|d| {
+            let name = d["name"].as_str().unwrap_or_default().to_owned();
+            let typed = declared.iter().find(|t| t["name"] == name.as_str());
+            Dimension {
+                kind: typed.map_or(kind, |t| {
+                    PartitionKind::from_graphql(t["type"].as_str().unwrap_or_default())
+                }),
+                dynamic_set: typed
+                    .and_then(|t| t["dynamicPartitionsDefinitionName"].as_str())
+                    .map(str::to_owned),
+                keys: strings(&d["partitionKeys"]),
+                name,
+            }
+        })
+        .collect();
+    let statuses = &node["assetPartitionStatuses"];
+    if dimensions.len() == 2
+        && statuses["primaryDimensionName"].as_str() == Some(dimensions[1].name.as_str())
+    {
+        dimensions.swap(0, 1);
+    }
+    let policy = match node["backfillPolicy"]["policyType"].as_str() {
+        Some("SINGLE_RUN") => Some(BackfillPolicy::SingleRun),
+        Some("MULTI_RUN") => Some(BackfillPolicy::MultiRun(
+            node["backfillPolicy"]["maxPartitionsPerRun"]
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok()),
+        )),
+        _ => None,
+    };
+    Some(PartitionSpace {
+        asset: serde_json::from_value(node["assetKey"].clone()).ok()?,
+        kind,
+        description: definition["description"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+        partitions: resolve_partition_statuses(&node["partitionKeysByDimension"], statuses),
+        dimensions,
+        policy,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

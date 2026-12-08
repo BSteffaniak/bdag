@@ -272,3 +272,91 @@ async fn latest_info_carries_health_and_detail_carries_checks() {
             .is_warning()
     );
 }
+
+#[tokio::test]
+async fn partition_spaces_decode_and_backfills_send_ranges() {
+    use crate::{BackfillPartitions, BackfillRequest};
+    use bdag_client_models::partition_pick::{BackfillPolicy, PartitionKind};
+    let canned = Canned::new()
+        .with(
+            "PartitionSpaces",
+            json!({"assetNodes": [
+                {
+                    "assetKey": {"path": ["gold", "revenue"]},
+                    "isPartitioned": true,
+                    "partitionDefinition": {
+                        "type": "MULTIPARTITIONED",
+                        "description": "Multi",
+                        "dimensionTypes": [
+                            {"name": "date", "type": "TIME_WINDOW", "dynamicPartitionsDefinitionName": null},
+                            {"name": "region", "type": "DYNAMIC", "dynamicPartitionsDefinitionName": "regions"}
+                        ]
+                    },
+                    "backfillPolicy": {"policyType": "MULTI_RUN", "maxPartitionsPerRun": 5},
+                    "partitionKeysByDimension": [
+                        {"name": "date", "partitionKeys": ["2026-11-01", "2026-11-02"]},
+                        {"name": "region", "partitionKeys": ["eu", "us"]}
+                    ],
+                    "assetPartitionStatuses": {
+                        "__typename": "MultiPartitionStatuses",
+                        "primaryDimensionName": "region",
+                        "ranges": []
+                    }
+                },
+                {"assetKey": {"path": ["dims", "calendar"]}, "isPartitioned": false}
+            ]}),
+        )
+        .with(
+            "LaunchBackfill",
+            json!({"launchPartitionBackfill": {"__typename": "LaunchBackfillSuccess", "backfillId": "b1"}}),
+        );
+    let client = Client::new(Arc::new(canned.clone()));
+    let spaces = client
+        .partition_spaces(&[
+            AssetKey::parse("gold/revenue"),
+            AssetKey::parse("dims/calendar"),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(spaces.len(), 1, "unpartitioned assets have no space");
+    let space = &spaces[0];
+    assert_eq!(space.kind, PartitionKind::Multi);
+    assert_eq!(
+        space.dimensions[0].name, "region",
+        "the primary dimension first"
+    );
+    assert_eq!(space.dimensions[0].dynamic_set.as_deref(), Some("regions"));
+    assert_eq!(space.partitions.len(), 4);
+    assert_eq!(space.policy, Some(BackfillPolicy::MultiRun(Some(5))));
+
+    let id = client
+        .launch_asset_backfill(&BackfillRequest {
+            assets: vec![AssetKey::parse("silver/sales/orders")],
+            partitions: BackfillPartitions::Ranges(vec![
+                (
+                    AssetKey::parse("silver/sales/orders"),
+                    Some(vec![("2026-11-01".to_owned(), "2026-11-07".to_owned())]),
+                ),
+                (AssetKey::parse("dims/calendar"), None),
+            ]),
+            title: Some("November".to_owned()),
+            tags: vec![("team".to_owned(), "data".to_owned())],
+            run_config: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(id, "b1");
+    let (_, vars) = canned
+        .requests()
+        .into_iter()
+        .find(|(op, _)| op == "LaunchBackfill")
+        .unwrap();
+    let params = &vars["params"];
+    assert_eq!(
+        params["partitionsByAssets"][0]["partitions"]["ranges"][0],
+        json!({"start": "2026-11-01", "end": "2026-11-07"})
+    );
+    assert_eq!(params["partitionsByAssets"][1]["partitions"], json!(null));
+    assert_eq!(params["title"], "November");
+    assert_eq!(params["tags"][0]["key"], "team");
+}
