@@ -1,5 +1,7 @@
 # bdag
 
+[![CI](https://github.com/BSteffaniak/bdag/actions/workflows/ci.yml/badge.svg)](https://github.com/BSteffaniak/bdag/actions/workflows/ci.yml)
+
 A terminal client for Dagster, built on the bmux TUI stack, with an embedded
 bcode assistant. It talks to the Dagster webserver's GraphQL API (the same
 API the web UI uses), so it works against any deployment you can reach and
@@ -10,6 +12,14 @@ bdag                 # the TUI (default env from your config)
 bdag -e prod         # another env; protected envs need the name typed for writes
 bdag open '<dagster web URL>'   # jump straight to what a link shows
 bdag doctor          # check DNS, TLS, version, code locations
+```
+
+## Install
+
+```
+nix run github:BSteffaniak/bdag                  # try it without installing
+nix profile install github:BSteffaniak/bdag      # install with Nix
+cargo install --path packages/bdag               # from a checkout (inside `nix develop`)
 ```
 
 ## Configuration

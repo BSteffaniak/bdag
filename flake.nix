@@ -67,8 +67,199 @@
           libiconv
         ];
 
+        # The package builds with the dev shell's pinned toolchain, which also
+        # carries the wasm32 standard library the Mermaid guest needs.
+        rustPlatform = pkgs.makeRustPlatform {
+          cargo = rustToolchain;
+          rustc = rustToolchain;
+        };
+
+        cargoLock = {
+          lockFile = ./Cargo.lock;
+          # One hash per git revision in Cargo.lock. After `cargo update` moves
+          # an upstream crate, `nix build` reports the new hash to paste here.
+          outputHashes = {
+            "bcode_agent_permissions-0.0.1-alpha.0" = "sha256-tiVqYWR7CVYqo6GVQ6MsB5EweEPpQDtR1AfJY8OJmkA=";
+            "bmux_fonts-0.0.1-alpha.4" = "sha256-Quksj+niF+TSw480K4TFxMopFfkK5nkSTpO82om6Kyo=";
+            "sshenv_vault-0.0.1-alpha.6" = "sha256-NS/jhIlz2wHLe1nkIANG4QACuNN12RBKd7b8+IF1x78=";
+            "switchy-0.5.0" = "sha256-DuUuwyoAMmLQu53g0A79bL6O2lKlOvfrmG8I/WccEFI=";
+          };
+        };
+
+        lockToml = builtins.fromTOML (builtins.readFile ./Cargo.lock);
+
+        lockedVersion =
+          name:
+          (pkgs.lib.findFirst (p: p.name == name) (throw "${name} is not in Cargo.lock") lockToml.package)
+          .version;
+
+        # Cargo.lock records [patch] entries nothing uses; importCargoLock does
+        # not vendor them, so the offline build would fail looking for them.
+        unusedPatches = map (p: p.name) (lockToml.patch.unused or [ ]);
+
+        cargoDeps = rustPlatform.importCargoLock cargoLock;
+
+        # Git crates read files elsewhere in their repository (build scripts
+        # and include_str! reach "../.."), which vendoring each crate on its own
+        # drops. Keep every git crate inside a copy of its repository instead:
+        # the same checkouts importCargoLock fetched, with each crate's vendored
+        # Cargo.toml and checksum laid over it. `crates` maps vendored names to
+        # their place in the trees.
+        gitPackages = builtins.filter (p: pkgs.lib.hasPrefix "git+" (p.source or "")) lockToml.package;
+
+        gitTrees =
+          let
+            sources = pkgs.lib.unique (map (p: p.source) gitPackages);
+            checkout =
+              source:
+              let
+                parts = builtins.match "git\\+([^?#]+)(\\?[^#]*)?#(.+)" source;
+                url = builtins.elemAt parts 0;
+                rev = builtins.elemAt parts 2;
+                hashes = map (p: cargoLock.outputHashes."${p.name}-${p.version}" or null) (
+                  builtins.filter (p: p.source == source) gitPackages
+                );
+              in
+              {
+                dir = "${baseNameOf url}-${builtins.substring 0 7 rev}";
+                tree = pkgs.fetchgit {
+                  inherit url rev;
+                  sha256 = pkgs.lib.findFirst (h: h != null) (throw "no outputHash for ${source}") hashes;
+                };
+              };
+          in
+          pkgs.runCommand "cargo-git-trees"
+            {
+              nativeBuildInputs = [
+                rustToolchain
+                pkgs.jq
+              ];
+            }
+            ''
+              export CARGO_HOME=$TMPDIR/cargo
+              mkdir $out
+              ${pkgs.lib.concatMapStrings (
+                source:
+                let
+                  c = checkout source;
+                in
+                ''
+                  cp -r ${c.tree} $out/${c.dir}
+                  chmod -R u+w $out/${c.dir}
+                  cargo metadata --offline --format-version 1 --no-deps \
+                    --manifest-path $out/${c.dir}/Cargo.toml \
+                    | jq -r '.packages[] | "\(.name)-\(.version) \(.manifest_path)"' >> manifests
+                ''
+              ) sources}
+              for crate in ${pkgs.lib.concatMapStringsSep " " (p: "${p.name}-${p.version}") gitPackages}; do
+                manifest=$(awk -v crate="$crate" '$1 == crate { print $2; exit }' manifests)
+                if [ -z "$manifest" ]; then
+                  echo "cannot find $crate in its repository" >&2
+                  exit 1
+                fi
+                dir=$(dirname "$manifest")
+                cp ${cargoDeps}/$crate/Cargo.toml ${cargoDeps}/$crate/.cargo-checksum.json "$dir/"
+                echo "$crate ''${dir#$out/}" >> $out/crates
+              done
+            '';
+
+        # bmux_mermaid_render's build script compiles a wasm guest with a nested
+        # Cargo build that needs the network. As its packaging notes describe,
+        # build the guest separately from the vendored crate sources and hand
+        # the module to the main build through BMUX_MERMAID_WASM_PATH.
+        mermaidGuest =
+          let
+            render = "${cargoDeps}/bmux_mermaid_render-${lockedVersion "bmux_mermaid_render"}";
+            fonts = "${cargoDeps}/bmux_fonts-${lockedVersion "bmux_fonts"}";
+          in
+          rustPlatform.buildRustPackage {
+            pname = "bmux-mermaid-guest";
+            version = lockedVersion "bmux_mermaid_render";
+            src = pkgs.runCommand "bmux-mermaid-guest-src" { } ''
+              mkdir -p $out/src
+              cp ${render}/guest/Cargo.toml.in $out/Cargo.toml
+              cp ${render}/guest/Cargo.lock.in $out/Cargo.lock
+              cp ${render}/guest/src/lib.rs $out/src/lib.rs
+              cp ${fonts}/assets/diagram/BmuxDiagram-Regular.ttf $out/
+            '';
+            # Changes only when bmux changes the guest's Cargo.lock.in.
+            cargoHash = "sha256-xphvAMwUKgPyR343JVzDCEBwS3JocedYzLwHSACMvt4=";
+            buildPhase = ''
+              runHook preBuild
+              cargo build --frozen --release --target wasm32-unknown-unknown
+              runHook postBuild
+            '';
+            installPhase = ''
+              runHook preInstall
+              install -Dm644 target/wasm32-unknown-unknown/release/bmux_mermaid_guest.wasm \
+                $out/bmux_mermaid_guest.wasm
+              runHook postInstall
+            '';
+            doCheck = false;
+          };
+
+        bdag = rustPlatform.buildRustPackage {
+          pname = "bdag";
+          version = lockedVersion "bdag";
+          # Only what Cargo reads, so docs and CI edits do not rebuild.
+          src = pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.unions [
+              ./Cargo.toml
+              ./Cargo.lock
+              ./packages
+            ];
+          };
+          inherit cargoDeps;
+          postPatch = pkgs.lib.optionalString (unusedPatches != [ ]) ''
+            sed -i -E '/^\[patch\.crates-io\]/,/^\[/{/^(${pkgs.lib.concatStringsSep "|" unusedPatches})[[:space:]]*=/d;}' Cargo.toml
+          '';
+          # Point each vendored git crate at its place in gitTrees.
+          preBuild = ''
+            vendor="$NIX_BUILD_TOP/$(stripHash "$cargoDeps")"
+            while read -r crate dir; do
+              rm -rf "''${vendor:?}/$crate"
+              ln -s "${gitTrees}/$dir" "$vendor/$crate"
+            done < ${gitTrees}/crates
+          '';
+          cargoBuildFlags = [
+            "--package"
+            "bdag"
+          ];
+          nativeBuildInputs = [ pkgs.pkg-config ];
+          # nixpkgs' cargo setup hook makes the -sys crates link these system
+          # libraries instead of building their vendored copies.
+          buildInputs = with pkgs; [
+            aws-lc
+            libgit2
+            libiconv
+            oniguruma
+            sqlite
+            zlib
+            zstd
+          ];
+          env.BMUX_MERMAID_WASM_PATH = "${mermaidGuest}/bmux_mermaid_guest.wasm";
+          # CI runs the workspace tests in the dev shell.
+          doCheck = false;
+          meta = {
+            description = "A terminal client for Dagster";
+            homepage = "https://github.com/BSteffaniak/bdag";
+            license = pkgs.lib.licenses.mpl20;
+            mainProgram = "bdag";
+          };
+        };
+
       in
       {
+        packages = {
+          inherit bdag;
+          default = bdag;
+        };
+
+        apps.default = flake-utils.lib.mkApp { drv = bdag; } // {
+          inherit (bdag) meta;
+        };
+
         devShells.default = pkgs.mkShell {
           inherit buildInputs;
 
@@ -79,6 +270,8 @@
             taplo
             kubectl
             postgresql_17
+            # scripts/check-workspace-dependencies.sh needs tomllib (3.11+).
+            python3
             fish
           ];
 
