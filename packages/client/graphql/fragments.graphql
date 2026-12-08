@@ -47,6 +47,11 @@ fragment AssetNodeFields on AssetNode {
       team
     }
   }
+  tags {
+    key
+    value
+  }
+  changedReasons
   repository {
     name
     location {

@@ -235,8 +235,34 @@ pub struct AssetNode {
     /// Owners.
     #[serde(default)]
     pub owners: Vec<Owner>,
+    /// Definition tags.
+    #[serde(default)]
+    pub tags: Vec<Tag>,
+    /// How the asset differs from the base deployment, in a branch
+    /// deployment (`NEW`, `CODE_VERSION`, `DEPENDENCIES`, …).
+    #[serde(default)]
+    pub changed_reasons: Vec<String>,
     /// Where it is defined.
     pub repository: RepositoryRef,
+}
+
+/// An asset's table facts, from its definition metadata
+/// (`dagster/table_name`, `dagster/column_schema`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssetSchema {
+    /// The table it is stored in.
+    pub table_name: Option<String>,
+    /// Its columns.
+    pub columns: Vec<SchemaColumn>,
+}
+
+/// A column of an [`AssetSchema`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SchemaColumn {
+    /// Name.
+    pub name: String,
+    /// Column tags.
+    pub tags: Vec<Tag>,
 }
 
 impl AssetNode {

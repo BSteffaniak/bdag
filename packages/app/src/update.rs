@@ -290,6 +290,15 @@ impl App {
                 }
                 update
             }
+            Msg::Schemas(result) => {
+                self.schemas_loading = false;
+                let schemas = result.unwrap_or_else(|e| {
+                    self.toast(Tone::Error, format!("Table schemas: {e}"));
+                    std::collections::BTreeMap::new()
+                });
+                self.schemas = Some(std::sync::Arc::new(schemas));
+                self.recompute_assets()
+            }
             Msg::Latest(keys, result) => {
                 self.latest_loading = false;
                 match result {
@@ -550,6 +559,8 @@ impl App {
                 self.assets.graph.forget_layout();
             }
         }
+        // Schemas are fetched again when a filter next needs them.
+        self.schemas = None;
         self.graph.finish(Ok(std::sync::Arc::new(graph)));
     }
 

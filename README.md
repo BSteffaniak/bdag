@@ -86,11 +86,14 @@ that name instead of the URL host. Nothing is skipped.
 
 | Tab | What |
 |---|---|
-| 1 Assets | location/group sidebar, Dagster selection filter (`key:"*orders*"`, `group:x`, `+key:y`, `status:failed`, `health:unhealthy`, `materialized:>20h`, …), lineage tree, partition grid, materialization events, checks, staleness and freshness |
-| 2 Runs | filters (`running` or `status:running,queued`, `job:x`, `tag:k=v`, `partition:eu`, any other word matches the job, run id or launcher; terms combine, `and` optional), run page with step timeline, searchable live log, stdout/stderr |
+| 1 Assets | location/group sidebar, Dagster's asset selection syntax (`key:"*orders*"`, `group:x`, `tag:k=v`, `owner:x`, `column:x`, `+key:y+`, `roots(…)`, `sinks(…)`, `(a or b) and not c`) plus bdag's live terms (`status:failed`, `health:unhealthy`, `materialized:>20h`), lineage tree, partition grid, materialization events, checks, staleness and freshness |
+| 2 Runs | Dagster's run filters as terms (`running` or `status:queued,running`, `job:x`, `tag:k=v`, `partition:p`, `backfill:id`, `sensor:x`, `schedule:x`, `launched_by:email`, `created:<2h`, `created:>2026-12-01`), searched across the whole history; other words match the job, run id or launcher; run page with step timeline, searchable live log, stdout/stderr |
 | 3 Automation | sensors and schedules, ticks with skip reasons and errors, start/stop |
 | 4 Backfills | progress per asset, retry failed partitions, cancel |
 | 5 Locations | load status and errors, reload |
+
+Every term in a filter must match (`and` is optional). A term bdag doesn't
+understand is flagged with ⚠ beside the filter instead of being ignored.
 
 `:` (or the header's ☰ button) opens the command palette: type what you want
 to do ("materialize", "assistant", "terminate", "next theme") and it runs, no

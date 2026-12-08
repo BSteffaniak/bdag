@@ -360,6 +360,25 @@ fn filter_line(app: &App, area: Rect, field: &crate::field::TextField, editing: 
         Span::styled(" ", theme.text().bg(raised)),
     ];
     all.extend(spans);
+    if !editing || !field.is_empty() {
+        if app.tab == Screen::Assets && app.schemas_loading {
+            all.push(Span::styled(
+                "   loading table schemas…",
+                theme.muted().bg(raised),
+            ));
+        }
+        let problems = crate::nav::filter_problems(app);
+        if let Some(first) = problems.first() {
+            let more = match problems.len() {
+                1 => String::new(),
+                n => format!(" (+{} more)", n - 1),
+            };
+            all.push(Span::styled(
+                format!("   ⚠ {first}{more}"),
+                theme.tone_text(Tone::Warning).bg(raised),
+            ));
+        }
+    }
     Line::from_spans(all)
 }
 

@@ -4208,3 +4208,53 @@ fn a_failed_partition_load_says_why_and_offers_a_retry() {
     let _ = app.on_event(&click_at(retry.x + 1, retry.y));
     assert!(matches!(app.modal, Some(Modal::Launch(_))));
 }
+
+#[test]
+fn filters_say_what_they_cannot_use() {
+    let mut app = app_with_data("staging");
+    app.assets.filter.set("group:sales colour:red");
+    let _ = app.recompute_assets();
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("⚠ unknown filter `colour:`"), "{frame}");
+    app.tab = Screen::Runs;
+    app.runs.filter.set("failure or success");
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("every term must match"), "{frame}");
+    app.runs.filter.set("failure and job:x");
+    let frame = screen(&mut app, 160, 44);
+    assert!(!frame.contains('⚠'), "{frame}");
+}
+
+#[test]
+fn column_filters_fetch_schemas_once_and_use_them() {
+    use bdag_client::models::{AssetSchema, SchemaColumn};
+    let mut app = app_with_data("staging");
+    app.assets.filter.set("column:customer_id");
+    let _ = app.recompute_assets();
+    assert!(app.schemas_loading || app.client.is_none());
+    assert!(app.assets.visible.is_empty(), "no schemas yet: nothing");
+    let key = app.graph().unwrap().nodes()[0].asset_key.clone();
+    let schemas = std::collections::BTreeMap::from([(
+        key.clone(),
+        AssetSchema {
+            table_name: Some("analytics.orders".to_owned()),
+            columns: vec![SchemaColumn {
+                name: "customer_id".to_owned(),
+                tags: Vec::new(),
+            }],
+        },
+    )]);
+    let _ = app.on_message(Msg::Schemas(Ok(schemas)));
+    assert!(!app.schemas_loading);
+    let visible: Vec<_> = app
+        .assets
+        .visible
+        .iter()
+        .map(|i| app.graph().unwrap().nodes()[*i].asset_key.clone())
+        .collect();
+    assert_eq!(visible, [key]);
+    // A new graph drops them, to be fetched again when needed.
+    let nodes = app.graph().unwrap().nodes().to_vec();
+    let _ = app.on_message(Msg::Graph(Ok(nodes)));
+    assert!(app.schemas.is_none());
+}

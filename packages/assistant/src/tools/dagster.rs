@@ -42,8 +42,11 @@ pub(super) const SPECS: [ToolSpec; 15] = [
                       `health:unhealthy` (failing checks or overdue), \
                       `materialized:>20h` (not materialized in 20 hours, or never), \
                       `materialized:<1d`, `materialized:never`, \
-                      `partitioned`, `+key` upstream, `key+` downstream, `a or b`, `not x`) or \
-                      plain words (fuzzy-matched against keys). Returns key, group, code \
+                      `partitioned`, `tag:k=v`, `owner:x`, `column:name`, `column_tag:k`, \
+                      `table_name:x`, `changed_in_branch:any`, `+key` upstream, `key+` \
+                      downstream, `roots(...)`, `sinks(...)`, `(a or b) and not c`) or \
+                      plain words (fuzzy-matched against keys). A term bdag does not \
+                      understand is refused with the reason. Returns key, group, code \
                       location, whether each is partitioned, its status and when it was last \
                       materialized.",
         read_only: true,
@@ -357,8 +360,9 @@ async fn find_asset(
 
 async fn search_assets(env: &ToolEnv, input: SearchInput) -> Result<Value, ToolError> {
     let graph = env.graph(input.refresh.unwrap_or(false)).await?;
-    let selection = Selection::parse(&input.query);
+    let selection = parse_selection(&input.query)?;
     let client = env.env().client.clone();
+    let schemas = schemas_for(&client, &selection).await?;
     // Live data for what could match (the selection without its live terms).
     let mut latest: BTreeMap<AssetKey, AssetLatestInfo> = if selection.needs_status() {
         let candidates: Vec<AssetKey> = graph
@@ -371,13 +375,21 @@ async fn search_assets(env: &ToolEnv, input: SearchInput) -> Result<Value, ToolE
         BTreeMap::new()
     };
     let status = |key: &AssetKey| latest.get(key).map_or_default(AssetLatestInfo::live);
+    let facts = bdag_graph::Facts {
+        live: &status,
+        schemas: &schemas,
+    };
     let mut matched: Vec<&AssetNode> = graph
-        .select(&selection, &status)
+        .select_with(&selection, &facts)
         .into_iter()
         .map(|i| &graph.nodes()[i])
         .collect();
     let mut mode = "selection";
-    if matched.is_empty() && !input.query.trim().is_empty() && !selection.needs_status() {
+    if matched.is_empty()
+        && !input.query.trim().is_empty()
+        && !selection.needs_status()
+        && !selection.needs_schema()
+    {
         mode = "fuzzy";
         let keys = suggestions(&graph, &input.query, 200);
         matched = keys
@@ -441,6 +453,66 @@ pub(super) async fn fetch_latest(
 
 /// Assets per latest-info request.
 const LATEST_BATCH: usize = 400;
+
+/// Parse a selection, refusing one with terms bdag does not understand
+/// (they would silently select nothing).
+pub(super) fn parse_selection(text: &str) -> Result<Selection, ToolError> {
+    let selection = Selection::parse(text);
+    if selection.problems().is_empty() {
+        Ok(selection)
+    } else {
+        Err(tool_error(
+            "BAD_SELECTION",
+            format!("in `{text}`: {}", selection.problems().join("; ")),
+        ))
+    }
+}
+
+/// The keys a selection picks, fetching the live status (for the
+/// candidates) and schemas it needs.
+pub(super) async fn selected_keys(
+    client: &bdag_client::Client,
+    graph: &AssetGraph,
+    selection: &Selection,
+) -> Result<Vec<AssetKey>, ToolError> {
+    let candidates: Vec<AssetKey> = graph
+        .select(&selection.without_live(), &|_| AssetLive::default())
+        .into_iter()
+        .map(|i| graph.nodes()[i].asset_key.clone())
+        .collect();
+    if !selection.needs_status() && !selection.needs_schema() {
+        return Ok(candidates);
+    }
+    let latest = if selection.needs_status() {
+        fetch_latest(client, &candidates).await?
+    } else {
+        BTreeMap::new()
+    };
+    let schemas = schemas_for(client, selection).await?;
+    let live_of = |k: &AssetKey| latest.get(k).map_or_default(AssetLatestInfo::live);
+    let facts = bdag_graph::Facts {
+        live: &live_of,
+        schemas: &schemas,
+    };
+    Ok(graph
+        .select_with(selection, &facts)
+        .into_iter()
+        .map(|i| graph.nodes()[i].asset_key.clone())
+        .collect())
+}
+
+/// Table schemas when the selection has `column:`, `column_tag:` or
+/// `table_name:` terms (none otherwise).
+pub(super) async fn schemas_for(
+    client: &bdag_client::Client,
+    selection: &Selection,
+) -> Result<BTreeMap<AssetKey, bdag_client::models::AssetSchema>, ToolError> {
+    if selection.needs_schema() {
+        client.asset_schemas().await.map_err(dagster_error)
+    } else {
+        Ok(BTreeMap::new())
+    }
+}
 
 async fn get_asset(env: &ToolEnv, input: KeyInput) -> Result<Value, ToolError> {
     let (graph, key) = find_asset(env, &input.key).await?;

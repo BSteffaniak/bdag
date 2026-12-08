@@ -6,30 +6,34 @@
 //!
 //! * [`AssetGraph`] indexes every [`AssetNode`] by key, groups them by code
 //!   location and group, and walks lineage in either direction.
-//! * [`Selection`] parses a subset of Dagster's asset selection syntax, so
-//!   filters typed in the web UI work here too:
+//! * [`Selection`] parses Dagster's asset selection syntax, so filters typed
+//!   in the web UI work here too, plus a few of bdag's own:
 //!
 //!   | Term | Matches |
 //!   |---|---|
 //!   | `key:"*orders*"`, `key:silver/eu/*` | key glob (slash-joined) |
-//!   | `group:sales` | group glob |
-//!   | `code_location:analytics` (`location:`) | location glob |
-//!   | `kind:postgres` | kind |
-//!   | `owner:x` | owner email or team |
-//!   | `status:failed` (`running`, `queued`, `materialized`, `never`) | live status |
-//!   | `health:degraded` (`warning`, `healthy`, `unhealthy`) | Dagster asset health |
-//!   | `partitioned`, `job:name` | partitioned assets, job membership |
-//!   | `+term`, `term+`, `2+term`, `term+3` | add ancestors / descendants |
-//!   | `not term`, `-term` | negation |
-//!   | `a b` / `a and b` / `a or b` | conjunction / disjunction |
-//!   | any other word | case-insensitive substring of the key |
+//!   | `key_substring:orders`, any other word | case-insensitive part of the key |
+//!   | `group:sales`, `code_location:analytics` (`location:`) | group / location glob |
+//!   | `kind:postgres`, `owner:x`, `job:name` | kind, owner email or team, job |
+//!   | `tag:tier=gold`, `tag:pii` | definition tag (with any value) |
+//!   | `column:customer_id`, `column_tag:pii`, `table_name:sales.*` | table schema metadata |
+//!   | `changed_in_branch:code_version` (`any`) | branch deployment changes |
+//!   | `status:failed`, `health:degraded`, `materialized:>20h` | live state (bdag) |
+//!   | `partitioned` | partitioned assets (bdag) |
+//!   | `+term`, `term+`, `2+term`, `term+3`, `*term` | add ancestors / descendants |
+//!   | `roots(…)`, `sinks(…)` | members with nothing upstream / downstream in the set |
+//!   | `( … )`, `+( … )+` | grouping, with lineage |
+//!   | `not`, `-term`, `and` (or a space), `or` | in that order of precedence |
 //! * [`fuzzy_score`] ranks palette matches.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use bdag_client_models::{AssetKey, AssetLive, AssetNode, AssetStatus, HealthStatus};
+use bdag_client_models::{AssetKey, AssetNode};
 
 pub mod layout;
+mod selection;
+
+pub use selection::{Facts, Selection};
 
 pub use layout::{
     Bounds, Cluster, Fold, LaidEdge, LaidNode, Layout, LayoutOptions, Region, RegionLevel, layout,
@@ -185,405 +189,6 @@ impl AssetGraph {
         }
         out
     }
-
-    /// Evaluate a selection; returns matching indices in key order.
-    #[must_use]
-    pub fn select(
-        &self,
-        selection: &Selection,
-        status: &dyn Fn(&AssetKey) -> AssetLive,
-    ) -> Vec<usize> {
-        if selection.is_empty() {
-            return (0..self.nodes.len()).collect();
-        }
-        let mut out: BTreeSet<usize> = BTreeSet::new();
-        for alternative in &selection.alternatives {
-            let mut acc: Option<BTreeSet<usize>> = None;
-            for term in alternative {
-                let set = self.eval_term(term, status);
-                acc = Some(match acc {
-                    None => set,
-                    Some(prev) => prev.intersection(&set).copied().collect(),
-                });
-            }
-            // An alternative left empty by `without_live` matches everything.
-            out.extend(acc.unwrap_or_else(|| (0..self.nodes.len()).collect()));
-        }
-        out.into_iter().collect()
-    }
-
-    fn eval_term(&self, term: &Term, status: &dyn Fn(&AssetKey) -> AssetLive) -> BTreeSet<usize> {
-        let mut base: BTreeSet<usize> = self
-            .nodes
-            .iter()
-            .enumerate()
-            .filter(|(_, n)| term.matcher.matches(n, status))
-            .map(|(i, _)| i)
-            .collect();
-        if term.upstream.is_some() || term.downstream.is_some() {
-            let seeds: Vec<usize> = base.iter().copied().collect();
-            for i in seeds {
-                let key = self.nodes[i].asset_key.clone();
-                for (direction, depth) in [
-                    (Direction::Upstream, term.upstream),
-                    (Direction::Downstream, term.downstream),
-                ] {
-                    let Some(hops) = depth else { continue };
-                    for (_, k) in self.walk(&key, direction, hops.limit()) {
-                        if let Some(j) = self.index(&k) {
-                            base.insert(j);
-                        }
-                    }
-                }
-            }
-        }
-        if term.negated {
-            (0..self.nodes.len())
-                .filter(|i| !base.contains(i))
-                .collect()
-        } else {
-            base
-        }
-    }
-}
-
-/// A parsed selection: OR of ANDs of terms.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Selection {
-    alternatives: Vec<Vec<Term>>,
-}
-
-impl Selection {
-    /// Parse a selection string. Never fails: unknown words become key
-    /// substring matches.
-    #[must_use]
-    pub fn parse(text: &str) -> Self {
-        let tokens = tokenize(text);
-        let mut alternatives: Vec<Vec<Term>> = Vec::new();
-        let mut current: Vec<Term> = Vec::new();
-        let mut negate = false;
-        for token in tokens {
-            match token.to_ascii_lowercase().as_str() {
-                "or" | "|" => {
-                    if !current.is_empty() {
-                        alternatives.push(std::mem::take(&mut current));
-                    }
-                    continue;
-                }
-                "and" | "&" => continue,
-                "not" | "!" => {
-                    negate = !negate;
-                    continue;
-                }
-                _ => {}
-            }
-            let (inner, dash) = token
-                .strip_prefix('-')
-                .filter(|rest| !rest.is_empty())
-                .map_or((token.as_str(), false), |rest| (rest, true));
-            let mut term = Term::parse(inner);
-            term.negated = negate ^ dash;
-            negate = false;
-            current.push(term);
-        }
-        if !current.is_empty() {
-            alternatives.push(current);
-        }
-        Self { alternatives }
-    }
-
-    /// Whether nothing was given (selects everything).
-    #[must_use]
-    pub const fn is_empty(&self) -> bool {
-        self.alternatives.is_empty()
-    }
-
-    /// Whether any term needs live status.
-    #[must_use]
-    pub fn needs_status(&self) -> bool {
-        self.alternatives.iter().flatten().any(|t| {
-            matches!(
-                t.matcher,
-                Matcher::Status(_) | Matcher::Health(_) | Matcher::Materialized(_)
-            )
-        })
-    }
-
-    /// The selection without its live terms (`status:`, `health:`): a
-    /// superset of the full selection, for choosing what to fetch live data for.
-    #[must_use]
-    pub fn without_live(&self) -> Self {
-        Self {
-            alternatives: self
-                .alternatives
-                .iter()
-                .map(|terms| {
-                    terms
-                        .iter()
-                        .filter(|t| {
-                            !matches!(
-                                t.matcher,
-                                Matcher::Status(_) | Matcher::Health(_) | Matcher::Materialized(_)
-                            )
-                        })
-                        .cloned()
-                        .collect()
-                })
-                .collect(),
-        }
-    }
-}
-
-/// Split on whitespace, keeping quoted strings together (quotes kept).
-fn tokenize(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut current = String::new();
-    let mut quoted = false;
-    for c in text.chars() {
-        match c {
-            '"' => {
-                quoted = !quoted;
-                current.push(c);
-            }
-            c if c.is_whitespace() && !quoted => {
-                if !current.is_empty() {
-                    out.push(std::mem::take(&mut current));
-                }
-            }
-            c => current.push(c),
-        }
-    }
-    if !current.is_empty() {
-        out.push(current);
-    }
-    out
-}
-
-/// How far a lineage operator reaches.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Hops {
-    /// At most n hops.
-    Limited(usize),
-    /// Everything reachable (`*`).
-    Unlimited,
-}
-
-impl Hops {
-    const fn limit(self) -> Option<usize> {
-        match self {
-            Self::Limited(n) => Some(n),
-            Self::Unlimited => None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Term {
-    matcher: Matcher,
-    upstream: Option<Hops>,
-    downstream: Option<Hops>,
-    negated: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Matcher {
-    Key(String),
-    Group(String),
-    Location(String),
-    Kind(String),
-    Owner(String),
-    Job(String),
-    Status(AssetStatus),
-    /// One health status; `None` means any problem (warning or degraded).
-    Health(Option<HealthStatus>),
-    /// How long ago the latest materialization was.
-    Materialized(Age),
-    Partitioned,
-    Substring(String),
-    Nothing,
-}
-
-impl Term {
-    fn parse(token: &str) -> Self {
-        let (upstream, rest) = graph_prefix(token);
-        let (rest, downstream) = graph_suffix(rest);
-        let matcher = parse_matcher(rest);
-        Self {
-            matcher,
-            upstream,
-            downstream,
-            negated: false,
-        }
-    }
-}
-
-/// `+x` → 1 hop, `++x` → 2, `3+x` → 3, `*x` → unlimited.
-fn graph_prefix(token: &str) -> (Option<Hops>, &str) {
-    if let Some(rest) = token.strip_prefix('*')
-        && !rest.starts_with('"')
-        && !rest.is_empty()
-    {
-        return (Some(Hops::Unlimited), rest);
-    }
-    let digits: String = token.chars().take_while(char::is_ascii_digit).collect();
-    let after_digits = &token[digits.len()..];
-    if !digits.is_empty()
-        && let Some(rest) = after_digits.strip_prefix('+')
-    {
-        return (digits.parse().ok().map(Hops::Limited), rest);
-    }
-    let pluses = token.chars().take_while(|c| *c == '+').count();
-    if pluses > 0 && pluses < token.len() {
-        return (Some(Hops::Limited(pluses)), &token[pluses..]);
-    }
-    (None, token)
-}
-
-/// `x+` → 1 hop, `x++` → 2, `x+3` → 3, `x*` (unquoted, after a `:`
-/// value it would be a glob, so only `x+*`) → unlimited.
-fn graph_suffix(token: &str) -> (&str, Option<Hops>) {
-    if let Some(rest) = token.strip_suffix("+*") {
-        return (rest, Some(Hops::Unlimited));
-    }
-    let digits: String = token
-        .chars()
-        .rev()
-        .take_while(char::is_ascii_digit)
-        .collect();
-    let before_digits = &token[..token.len() - digits.len()];
-    if !digits.is_empty()
-        && let Some(rest) = before_digits.strip_suffix('+')
-        && !rest.is_empty()
-    {
-        let n: String = digits.chars().rev().collect();
-        return (rest, n.parse().ok().map(Hops::Limited));
-    }
-    let pluses = token.chars().rev().take_while(|c| *c == '+').count();
-    if pluses > 0 && pluses < token.len() {
-        return (&token[..token.len() - pluses], Some(Hops::Limited(pluses)));
-    }
-    (token, None)
-}
-
-fn unquote(value: &str) -> String {
-    value.trim().trim_matches('"').to_owned()
-}
-
-/// How long ago an asset was last materialized, for `materialized:`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Age {
-    /// Never materialized.
-    Never,
-    /// Not within this many seconds (or never): `materialized:>20h`.
-    OlderThan(u64),
-    /// Within this many seconds: `materialized:<1d`.
-    Within(u64),
-}
-
-/// `>20h`, `<1d`, `never` (units: s, m, h, d, w).
-fn parse_age(value: &str) -> Option<Age> {
-    let value = value.trim().to_ascii_lowercase();
-    if value == "never" {
-        return Some(Age::Never);
-    }
-    let older = match value.chars().next()? {
-        '>' => true,
-        '<' => false,
-        _ => return None,
-    };
-    let rest = &value[1..];
-    let rest = rest.trim_start_matches('=').trim();
-    let unit_at = rest.find(|c: char| !c.is_ascii_digit())?;
-    let (n, unit) = rest.split_at(unit_at);
-    let n: u64 = n.parse().ok()?;
-    let secs = n * match unit {
-        "s" | "sec" | "secs" => 1,
-        "m" | "min" | "mins" => 60,
-        "h" | "hr" | "hrs" | "hour" | "hours" => 3600,
-        "d" | "day" | "days" => 86_400,
-        "w" | "week" | "weeks" => 604_800,
-        _ => return None,
-    };
-    Some(if older {
-        Age::OlderThan(secs)
-    } else {
-        Age::Within(secs)
-    })
-}
-
-fn parse_matcher(text: &str) -> Matcher {
-    let Some((field, value)) = text.split_once(':') else {
-        return match text.to_ascii_lowercase().as_str() {
-            "" => Matcher::Nothing,
-            "partitioned" => Matcher::Partitioned,
-            _ => Matcher::Substring(unquote(text).to_ascii_lowercase()),
-        };
-    };
-    let value = unquote(value);
-    match field.to_ascii_lowercase().as_str() {
-        "key" | "asset" => Matcher::Key(value),
-        "group" => Matcher::Group(value),
-        "code_location" | "location" | "loc" => Matcher::Location(value),
-        "kind" | "compute_kind" => Matcher::Kind(value.to_ascii_lowercase()),
-        "owner" => Matcher::Owner(value.to_ascii_lowercase()),
-        "job" => Matcher::Job(value),
-        "status" => match value.to_ascii_lowercase().as_str() {
-            "failed" | "failure" | "error" => Matcher::Status(AssetStatus::Failed),
-            "running" | "in_progress" | "materializing" => Matcher::Status(AssetStatus::Running),
-            "queued" => Matcher::Status(AssetStatus::Queued),
-            "materialized" | "success" | "ok" => Matcher::Status(AssetStatus::Materialized),
-            "never" | "missing" | "unmaterialized" => Matcher::Status(AssetStatus::Never),
-            _ => Matcher::Nothing,
-        },
-        "materialized" | "materialised" | "last_materialized" => {
-            parse_age(&value).map_or(Matcher::Nothing, Matcher::Materialized)
-        }
-        "health" => match value.to_ascii_lowercase().as_str() {
-            "degraded" | "bad" => Matcher::Health(Some(HealthStatus::Degraded)),
-            "warning" | "warn" => Matcher::Health(Some(HealthStatus::Warning)),
-            "healthy" | "ok" | "good" => Matcher::Health(Some(HealthStatus::Healthy)),
-            "unhealthy" | "problem" | "problems" => Matcher::Health(None),
-            "unknown" => Matcher::Health(Some(HealthStatus::Unknown)),
-            _ => Matcher::Nothing,
-        },
-        _ => Matcher::Substring(text.to_ascii_lowercase()),
-    }
-}
-
-impl Matcher {
-    fn matches(&self, node: &AssetNode, status: &dyn Fn(&AssetKey) -> AssetLive) -> bool {
-        match self {
-            Self::Key(pattern) => glob(pattern, &node.asset_key.to_slash()),
-            Self::Group(pattern) => glob(pattern, &node.group_name),
-            Self::Location(pattern) => glob(pattern, &node.repository.location.name),
-            Self::Kind(kind) => node.kinds.iter().any(|k| k.eq_ignore_ascii_case(kind)),
-            Self::Owner(owner) => node
-                .owners
-                .iter()
-                .any(|o| o.display().to_ascii_lowercase().contains(owner.as_str())),
-            Self::Job(pattern) => node.job_names.iter().any(|j| glob(pattern, j)),
-            Self::Status(wanted) => status(&node.asset_key).status == *wanted,
-            Self::Health(Some(wanted)) => status(&node.asset_key).health == *wanted,
-            Self::Health(None) => status(&node.asset_key).health.is_problem(),
-            Self::Materialized(age) => {
-                let live = status(&node.asset_key);
-                // Without data the answer is unknown: match nothing.
-                live.status != AssetStatus::Unknown
-                    && match age {
-                        Age::Never => live.age.is_none(),
-                        Age::OlderThan(secs) => live.age.is_none_or(|a| a > *secs),
-                        Age::Within(secs) => live.age.is_some_and(|a| a <= *secs),
-                    }
-            }
-            Self::Partitioned => node.is_partitioned,
-            Self::Substring(needle) => node
-                .asset_key
-                .to_slash()
-                .to_ascii_lowercase()
-                .contains(needle.as_str()),
-            Self::Nothing => false,
-        }
-    }
 }
 
 /// Case-insensitive glob with `*` (any run) and `?` (one char). A pattern
@@ -655,7 +260,10 @@ pub fn fuzzy_score(query: &str, text: &str) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
-    use bdag_client_models::{NameRef, RepositoryRef};
+    use bdag_client_models::{
+        AssetLive, AssetSchema, AssetStatus, HealthStatus, NameRef, RepositoryRef, SchemaColumn,
+        Tag,
+    };
 
     use super::*;
 
@@ -676,6 +284,8 @@ mod tests {
             partition_definition: None,
             automation_condition: None,
             owners: Vec::new(),
+            tags: Vec::new(),
+            changed_reasons: Vec::new(),
             repository: RepositoryRef {
                 name: "__repository__".to_owned(),
                 location: NameRef {
@@ -897,6 +507,168 @@ mod tests {
         );
         assert_eq!(selected.len(), 1);
         assert!(Selection::parse("status:failed orders").needs_status());
+    }
+
+    fn problems(query: &str) -> Vec<String> {
+        Selection::parse(query).problems().to_vec()
+    }
+
+    #[test]
+    fn parentheses_group_and_precedence_follows_dagster() {
+        let g = graph();
+        assert_eq!(
+            keys(&g, "(group:billing or group:us_*) and kind:postgres"),
+            vec!["silver/us/orders"]
+        );
+        // Without parentheses `and` binds tighter.
+        assert_eq!(
+            keys(&g, "group:billing or group:us_* and kind:postgres"),
+            vec!["silver/eu/invoices", "silver/us/orders"]
+        );
+        assert_eq!(
+            keys(&g, "not (group:sales or group:billing)"),
+            vec!["silver/us/orders"]
+        );
+        assert_eq!(keys(&g, "-(group:sales)"), keys(&g, "not group:sales"));
+        assert_eq!(
+            problems("(group:sales or kind:postgres) key:x"),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn lineage_applies_to_groups_and_calls() {
+        let g = graph();
+        assert_eq!(
+            keys(&g, "+(key:silver/eu/orders or key:silver/us/orders)"),
+            vec!["bronze/eu/orders", "silver/eu/orders", "silver/us/orders"]
+        );
+        assert_eq!(
+            keys(&g, "(key:bronze/eu/orders)+2"),
+            vec!["bronze/eu/orders", "gold/orders", "silver/eu/orders"]
+        );
+        assert_eq!(keys(&g, "*(key:gold/orders)"), keys(&g, "*key:gold/orders"));
+    }
+
+    #[test]
+    fn roots_and_sinks() {
+        let g = graph();
+        assert_eq!(
+            keys(&g, "roots(*key:gold/orders)"),
+            vec!["bronze/eu/orders", "silver/us/orders"]
+        );
+        assert_eq!(keys(&g, "sinks(group:sales)"), vec!["gold/orders"]);
+        assert_eq!(
+            keys(&g, "roots(group:sales)+"),
+            vec!["bronze/eu/orders", "silver/eu/orders"]
+        );
+        assert_eq!(
+            keys(&g, "sinks(*)"),
+            vec!["gold/orders", "silver/eu/invoices"]
+        );
+    }
+
+    #[test]
+    fn tags_and_branch_changes() {
+        let mut nodes: Vec<AssetNode> = graph().nodes().to_vec();
+        for n in &mut nodes {
+            if n.asset_key.to_slash() == "gold/orders" {
+                n.tags = vec![Tag {
+                    key: "tier".to_owned(),
+                    value: "gold".to_owned(),
+                }];
+                n.changed_reasons = vec!["CODE_VERSION".to_owned()];
+            }
+        }
+        let g = AssetGraph::new(nodes);
+        assert_eq!(keys(&g, "tag:tier=gold"), vec!["gold/orders"]);
+        assert_eq!(keys(&g, r#"tag:"tier"="gold""#), vec!["gold/orders"]);
+        assert_eq!(keys(&g, "tag:tier"), vec!["gold/orders"]);
+        assert_eq!(keys(&g, "tag:tier=silver"), Vec::<String>::new());
+        assert_eq!(
+            keys(&g, "changed_in_branch:code_version"),
+            vec!["gold/orders"]
+        );
+        assert_eq!(keys(&g, "changed_in_branch:any"), vec!["gold/orders"]);
+    }
+
+    #[test]
+    fn schema_terms_use_schemas() {
+        let g = graph();
+        let schemas = BTreeMap::from([(
+            AssetKey::parse("gold/orders"),
+            AssetSchema {
+                table_name: Some("analytics.orders".to_owned()),
+                columns: vec![SchemaColumn {
+                    name: "customer_id".to_owned(),
+                    tags: vec![Tag {
+                        key: "pii".to_owned(),
+                        value: String::new(),
+                    }],
+                }],
+            },
+        )]);
+        let pick = |q: &str| -> Vec<String> {
+            g.select_with(
+                &Selection::parse(q),
+                &Facts {
+                    live: &|_| AssetLive::default(),
+                    schemas: &schemas,
+                },
+            )
+            .into_iter()
+            .map(|i| g.nodes()[i].asset_key.to_slash())
+            .collect()
+        };
+        assert_eq!(pick("column:customer_*"), ["gold/orders"]);
+        assert_eq!(pick("column_tag:pii"), ["gold/orders"]);
+        assert_eq!(pick("table_name:analytics.*"), ["gold/orders"]);
+        assert!(Selection::parse("column:x").needs_schema());
+        assert!(!Selection::parse("column:x").needs_status());
+        // Without schemas they match nothing, and the relaxed selection
+        // (for deciding what to fetch) keeps everything.
+        assert_eq!(keys(&g, "column:customer_id"), Vec::<String>::new());
+        assert_eq!(
+            keys_of(&g, &Selection::parse("column:customer_id").without_live()).len(),
+            g.len()
+        );
+        // Under a negation, a deferred term relaxes to nothing.
+        assert_eq!(
+            keys_of(
+                &g,
+                &Selection::parse("group:sales -column:x").without_live()
+            ),
+            keys(&g, "group:sales")
+        );
+    }
+
+    fn keys_of(g: &AssetGraph, s: &Selection) -> Vec<String> {
+        g.select(s, &|_| AssetLive::default())
+            .into_iter()
+            .map(|i| g.nodes()[i].asset_key.to_slash())
+            .collect()
+    }
+
+    #[test]
+    fn what_is_not_understood_is_reported_and_selects_nothing() {
+        let g = graph();
+        assert_eq!(keys(&g, "colour:red"), Vec::<String>::new());
+        assert!(problems("colour:red")[0].contains("unknown filter `colour:`"));
+        assert!(problems("status:sleepy")[0].contains("unknown status"));
+        assert!(problems("materialized:soon")[0].contains("materialized:soon"));
+        assert!(problems("(group:sales")[0].contains("missing `)`"));
+        assert!(problems("group:sales)")[0].contains("unmatched `)`"));
+        assert!(problems("group:sales or")[0].contains("both sides"));
+        assert!(problems("upstream(group:sales)")[0].contains("unknown function"));
+        // A bad term only spoils itself.
+        assert_eq!(
+            keys(&g, "group:billing or colour:red"),
+            vec!["silver/eu/invoices"]
+        );
+        assert_eq!(
+            problems("+key:x+ (group:a or not kind:b) roots(*)"),
+            Vec::<String>::new()
+        );
     }
 
     #[test]

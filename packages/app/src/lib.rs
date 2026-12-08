@@ -39,6 +39,7 @@ mod outside;
 pub mod panes;
 mod program;
 mod prompt;
+mod runs_filter;
 mod selection;
 pub mod session;
 pub mod state;

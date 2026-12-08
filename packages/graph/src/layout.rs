@@ -1204,6 +1204,8 @@ mod tests {
             partition_definition: None,
             automation_condition: None,
             owners: Vec::new(),
+            tags: Vec::new(),
+            changed_reasons: Vec::new(),
             repository: RepositoryRef {
                 name: "__repository__".to_owned(),
                 location: NameRef {

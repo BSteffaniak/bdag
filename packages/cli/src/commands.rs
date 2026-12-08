@@ -285,7 +285,21 @@ async fn assets(ctx: &Ctx, selection: &str) -> Result<()> {
     let client = ctx.client()?;
     let graph = AssetGraph::new(client.asset_graph().await?);
     let parsed = Selection::parse(selection);
-    let candidates = graph.select(&parsed, &|_| AssetLive::default());
+    if !parsed.problems().is_empty() {
+        bail!("{}", parsed.problems().join("\n"));
+    }
+    let schemas = if parsed.needs_schema() {
+        client.asset_schemas().await?
+    } else {
+        std::collections::BTreeMap::new()
+    };
+    let candidates = graph.select_with(
+        &parsed,
+        &bdag_graph::Facts {
+            live: &|_| AssetLive::default(),
+            schemas: &schemas,
+        },
+    );
     // Status terms need live data; fetch it for the candidates only.
     let selected: Vec<usize> = if parsed.needs_status() {
         let pre = graph.select(&parsed.without_live(), &|_| AssetLive::default());
@@ -299,7 +313,13 @@ async fn assets(ctx: &Ctx, selection: &str) -> Result<()> {
                 statuses.insert(info.asset_key.clone(), info.live());
             }
         }
-        graph.select(&parsed, &|k| statuses.get(k).copied().unwrap_or_default())
+        graph.select_with(
+            &parsed,
+            &bdag_graph::Facts {
+                live: &|k| statuses.get(k).copied().unwrap_or_default(),
+                schemas: &schemas,
+            },
+        )
     } else {
         candidates
     };

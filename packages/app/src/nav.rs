@@ -131,8 +131,13 @@ impl App {
             )
         };
         let scope = self.assets.scope.clone();
+        let no_schemas = std::collections::BTreeMap::new();
+        let facts = bdag_graph::Facts {
+            live: &status,
+            schemas: self.schemas.as_deref().unwrap_or(&no_schemas),
+        };
         self.assets.visible = graph
-            .select(&selection, &status)
+            .select_with(&selection, &facts)
             .into_iter()
             .filter(|i| {
                 let node = &graph.nodes()[*i];
@@ -154,6 +159,10 @@ impl App {
             .rows
             .clamp(self.assets.visible.len(), self.viewport_rows);
         let mut update = self.sync_graph().merge(self.after_asset_selection());
+        if selection.needs_schema() && self.schemas.is_none() && !self.schemas_loading {
+            self.schemas_loading = true;
+            update = update.merge(self.with_client(tasks::schemas));
+        }
         if selection.needs_status() {
             // Status filters need status for every candidate, not just the window.
             let keys: Vec<AssetKey> = graph
@@ -603,31 +612,30 @@ impl App {
     }
 }
 
-/// Split the runs filter into the server-side filter.
+/// The server-side part of the runs filter.
 #[must_use]
 pub fn runs_filter(text: &str) -> RunsFilter {
-    let mut filter = RunsFilter::default();
-    for word in text.split_whitespace() {
-        if let Some(status) = RunStatus::parse(word) {
-            filter.statuses.push(status);
-        } else if let Some(list) = word.strip_prefix("status:") {
-            // `status:running` or `status:queued,running`.
-            filter
-                .statuses
-                .extend(list.split(',').filter_map(RunStatus::parse));
-        } else if let Some(job) = word.strip_prefix("job:") {
-            filter.job_name = Some(job.to_owned());
-        } else if let Some(tag) = word.strip_prefix("tag:")
-            && let Some((k, v)) = tag.split_once('=')
-        {
-            filter.tags.push((k.to_owned(), v.to_owned()));
-        } else if let Some(p) = word.strip_prefix("partition:") {
-            filter
-                .tags
-                .push(("dagster/partition".to_owned(), p.to_owned()));
+    crate::runs_filter::parse(text, now()).filter
+}
+
+fn now() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
+}
+
+/// What the filter on the current screen could not use, one line each.
+#[must_use]
+pub fn filter_problems(app: &App) -> Vec<String> {
+    match app.tab {
+        Screen::Assets => Selection::parse(app.assets.filter.value())
+            .problems()
+            .to_vec(),
+        Screen::Runs if app.runs.page.is_none() => {
+            crate::runs_filter::parse(app.runs.filter.value(), now()).problems
         }
+        _ => Vec::new(),
     }
-    filter
 }
 
 /// The selection without `status:` terms.
@@ -648,15 +656,10 @@ impl UpdateExt for Update<Msg> {
 }
 
 /// The words of a runs filter matched against each run's text (id, job,
-/// launcher, partition): everything but statuses, `key:value` terms and the
-/// joining word `and`, lowercased.
+/// launcher, partition), lowercased.
 #[must_use]
 pub fn runs_text_words(text: &str) -> Vec<String> {
-    text.split_whitespace()
-        .filter(|w| RunStatus::parse(w).is_none() && !w.contains(':'))
-        .filter(|w| !w.eq_ignore_ascii_case("and"))
-        .map(str::to_ascii_lowercase)
-        .collect()
+    crate::runs_filter::parse(text, now()).words
 }
 
 #[cfg(test)]

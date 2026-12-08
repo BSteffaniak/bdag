@@ -224,6 +224,54 @@ const fn transient(error: &ClientError) -> bool {
 /// Pauses before retrying a read that failed transiently.
 const READ_RETRIES: [u64; 2] = [500, 1500];
 
+/// [`Client::asset_schemas`]'s decoding: `dagster/table_name` and
+/// `dagster/column_schema` entries of each asset.
+fn decode_schemas(nodes: &Value) -> BTreeMap<AssetKey, bdag_client_models::AssetSchema> {
+    use bdag_client_models::{AssetSchema, SchemaColumn, Tag};
+    let mut out = BTreeMap::new();
+    for node in nodes.as_array().into_iter().flatten() {
+        let Some(path) = node["assetKey"]["path"].as_array() else {
+            continue;
+        };
+        let key = AssetKey {
+            path: path
+                .iter()
+                .filter_map(|p| p.as_str().map(str::to_owned))
+                .collect(),
+        };
+        let mut schema = AssetSchema::default();
+        for entry in node["metadataEntries"].as_array().into_iter().flatten() {
+            match entry["label"].as_str() {
+                Some("dagster/table_name") => {
+                    schema.table_name = entry["text"].as_str().map(str::to_owned);
+                }
+                Some("dagster/column_schema") => {
+                    let columns = entry["schema"]["columns"].as_array().into_iter().flatten();
+                    schema.columns = columns
+                        .map(|c| SchemaColumn {
+                            name: c["name"].as_str().unwrap_or_default().to_owned(),
+                            tags: c["tags"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .map(|t| Tag {
+                                    key: t["key"].as_str().unwrap_or_default().to_owned(),
+                                    value: t["value"].as_str().unwrap_or_default().to_owned(),
+                                })
+                                .collect(),
+                        })
+                        .collect();
+                }
+                _ => {}
+            }
+        }
+        if schema.table_name.is_some() || !schema.columns.is_empty() {
+            out.insert(key, schema);
+        }
+    }
+    out
+}
+
 fn network_error(e: &switchy_http::native::Error) -> ClientError {
     use switchy_http::native::Error;
     ClientError::Network(match e {
@@ -688,6 +736,20 @@ impl Client {
     pub async fn asset_graph(&self) -> Result<Vec<AssetNode>, ClientError> {
         let data = self.run(ops::ASSET_GRAPH, json!({})).await?;
         decode(data["assetNodes"].clone())
+    }
+
+    /// Every asset's table name and columns (from definition metadata), for
+    /// the selection terms that need them. Assets without either are left
+    /// out.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn asset_schemas(
+        &self,
+    ) -> Result<BTreeMap<AssetKey, bdag_client_models::AssetSchema>, ClientError> {
+        let data = self.run(ops::ASSET_SCHEMAS, json!({})).await?;
+        Ok(decode_schemas(&data["assetNodes"]))
     }
 
     /// Latest status for `keys` (batched by the caller; ~200 per call is fine).

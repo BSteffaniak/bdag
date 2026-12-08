@@ -14,12 +14,12 @@ use bdag_client::models::{
     AssetKey, AssetLatestInfo, AssetLive, AssetNode, MaterializationSummary, PartitionStats,
 };
 use bdag_client::models::{RunStatus, RunSummary};
-use bdag_graph::{Direction, Selection};
+use bdag_graph::Direction;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::dagster::{fetch_latest, when};
+use super::dagster::{fetch_latest, parse_selection, schemas_for, selected_keys, when};
 use super::{ToolEnv, ToolError, ToolSpec, dagster_error, limit, run, schema, tool_error};
 
 pub(super) const SPECS: [ToolSpec; 5] = [
@@ -240,7 +240,8 @@ const MAX_MATCHED: usize = 3000;
 async fn asset_query(env: &ToolEnv, input: AssetQueryInput) -> Result<Value, ToolError> {
     let graph = env.graph(false).await?;
     let client = env.env().client.clone();
-    let selection = Selection::parse(&input.selection);
+    let selection = parse_selection(&input.selection)?;
+    let schemas = schemas_for(&client, &selection).await?;
     let columns = input.columns.unwrap_or_else(|| {
         vec![
             Column::Key,
@@ -273,8 +274,12 @@ async fn asset_query(env: &ToolEnv, input: AssetQueryInput) -> Result<Value, Too
         BTreeMap::new()
     };
     let live_of = |key: &AssetKey| latest.get(key).map_or_default(AssetLatestInfo::live);
+    let facts = bdag_graph::Facts {
+        live: &live_of,
+        schemas: &schemas,
+    };
     let matched: Vec<&AssetNode> = graph
-        .select(&selection, &live_of)
+        .select_with(&selection, &facts)
         .into_iter()
         .map(|i| &graph.nodes()[i])
         .collect();
@@ -663,24 +668,9 @@ struct AssetEventsInput {
 
 async fn asset_events(env: &ToolEnv, input: AssetEventsInput) -> Result<Value, ToolError> {
     let graph = env.graph(false).await?;
-    let selection = Selection::parse(&input.selection);
+    let selection = parse_selection(&input.selection)?;
     let client = env.env().client.clone();
-    let candidates: Vec<AssetKey> = graph
-        .select(&selection.without_live(), &|_| AssetLive::default())
-        .into_iter()
-        .map(|i| graph.nodes()[i].asset_key.clone())
-        .collect();
-    let keys: Vec<AssetKey> = if selection.needs_status() {
-        let latest = fetch_latest(&client, &candidates).await?;
-        let live_of = |k: &AssetKey| latest.get(k).map_or_default(AssetLatestInfo::live);
-        graph
-            .select(&selection, &live_of)
-            .into_iter()
-            .map(|i| graph.nodes()[i].asset_key.clone())
-            .collect()
-    } else {
-        candidates
-    };
+    let keys = selected_keys(&client, &graph, &selection).await?;
     if keys.len() > 200 {
         return Err(tool_error(
             "TOO_MANY",

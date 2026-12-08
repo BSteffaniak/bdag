@@ -54,6 +54,36 @@ query AssetGraph {
 }
 ";
 
+/// Every asset's table name and column schema (definition metadata), for
+/// `table_name:`, `column:` and `column_tag:` selections.
+pub const ASSET_SCHEMAS: &str = r"
+query AssetSchemas {
+  assetNodes {
+    assetKey {
+      path
+    }
+    metadataEntries {
+      __typename
+      label
+      ... on TextMetadataEntry {
+        text
+      }
+      ... on TableSchemaMetadataEntry {
+        schema {
+          columns {
+            name
+            tags {
+              key
+              value
+            }
+          }
+        }
+      }
+    }
+  }
+}
+";
+
 /// Latest status for some assets.
 pub const ASSETS_LATEST: &str = r"
 query AssetsLatest($keys: [AssetKeyInput!]!) {
@@ -928,7 +958,8 @@ mutation ReloadLocation($name: String!) {
 ";
 
 /// Every operation, for validation.
-pub const ALL: [&str; 36] = [
+pub const ALL: [&str; 37] = [
+    ASSET_SCHEMAS,
     JOBS,
     CONDITION_EVALUATIONS,
     INSTANCE,

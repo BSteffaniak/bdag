@@ -214,6 +214,16 @@ pub fn graph(client: &Client) -> Command<Msg> {
     })
 }
 
+/// Every asset's table name and columns.
+pub fn schemas(client: &Client) -> Command<Msg> {
+    let client = client.clone();
+    Command::replace(CommandKey::new("schemas"), async move {
+        on_tokio(async move { Some(Msg::Schemas(client.asset_schemas().await.map_err(err))) })
+            .await
+            .flatten()
+    })
+}
+
 /// Lay out a large graph off the UI thread.
 pub fn graph_layout(graph: Arc<AssetGraph>, key: crate::graph_view::LayoutKey) -> Command<Msg> {
     Command::replace(CommandKey::new("graph-layout"), async move {

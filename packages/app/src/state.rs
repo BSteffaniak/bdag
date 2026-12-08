@@ -930,6 +930,11 @@ pub struct App {
     pub latest_requested: BTreeMap<AssetKey, Instant>,
     /// A latest-status request is in flight.
     pub latest_loading: bool,
+    /// Table names and columns, fetched when a filter first needs them
+    /// (`column:`, `table_name:`); dropped with the graph.
+    pub schemas: Option<Arc<BTreeMap<AssetKey, bdag_client::models::AssetSchema>>>,
+    /// A schema request is in flight.
+    pub schemas_loading: bool,
     /// Assets tab.
     pub assets: AssetsState,
     /// Runs tab.
@@ -1026,6 +1031,8 @@ impl App {
             latest: BTreeMap::new(),
             latest_requested: BTreeMap::new(),
             latest_loading: false,
+            schemas: None,
+            schemas_loading: false,
             assets: AssetsState::default(),
             runs: RunsState::default(),
             automation: AutomationState::default(),
