@@ -1966,3 +1966,29 @@ fn groups_fold_into_one_node_and_find_unfolds_to_the_asset() {
     let _ = app.on_event(&ch('Z'));
     assert!(app.assets.graph.folded.is_empty());
 }
+
+#[test]
+fn running_assets_pulse_only_while_the_terminal_has_focus() {
+    use bdag_client::models::AssetLatestInfo;
+    use bmux_tui_runtime::Invalidation;
+    let mut app = graph_app();
+    let idle = |app: &mut App| {
+        (0..4)
+            .map(|_| app.on_tick().invalidation)
+            .all(|i| i == Invalidation::None)
+    };
+    assert!(!app.graph_pulsing());
+    let key = AssetKey::parse("silver/us/payments");
+    let info: AssetLatestInfo = serde_json::from_value(json!({
+        "assetKey": {"path": key.path}, "unstartedRunIds": [], "inProgressRunIds": ["r1"]
+    }))
+    .unwrap();
+    let _ = app.on_message(Msg::Latest(vec![key], Ok(vec![info])));
+    let index = graph_index(&app, "silver/us/payments");
+    let _ = app.go_to_asset(index);
+    let _ = screen(&mut app, 160, 44);
+    assert!(app.graph_pulsing());
+    assert!(!idle(&mut app), "the canvas redraws while something runs");
+    app.terminal_focused = false;
+    assert!(!app.graph_pulsing());
+}

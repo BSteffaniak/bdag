@@ -232,6 +232,10 @@ struct Scene<'a> {
     status: Vec<AssetStatus>,
     /// The multi-selection, by layout position.
     marked: BTreeSet<usize>,
+    /// Positions whose health (or, folded, any member's) needs attention.
+    unhealthy: BTreeSet<usize>,
+    /// Where running assets are in their pulse, 0 (dim) to 1 (bright).
+    pulse: f64,
 }
 
 impl Scene<'_> {
@@ -254,6 +258,16 @@ impl Scene<'_> {
     /// Faded when tracing and outside the lineage.
     fn faded(&self, i: usize) -> bool {
         self.view.trace && self.selected.is_some() && self.role(i) == Role::Other
+    }
+
+    /// A node's status color; running ones breathe.
+    fn status_ink(&self, i: usize) -> Rgb {
+        let rgb = status_rgb(&self.theme, self.status[i]);
+        if self.status[i] == AssetStatus::Running {
+            mix(self.card_bg, rgb, self.pulse.mul_add(0.6, 0.4))
+        } else {
+            rgb
+        }
     }
 
     fn fade(&self, rgb: Rgb, faded: bool) -> Rgb {
@@ -384,6 +398,22 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             .iter()
             .filter_map(|i| layout.position(*i))
             .collect(),
+        unhealthy: layout
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(i, n)| {
+                let members = layout
+                    .folds
+                    .get(i)
+                    .map_or_else(|| vec![n.index], |f| f.members.clone());
+                members.iter().any(|m| {
+                    super::health_mark(app.asset_health(&graph.nodes()[*m].asset_key)).is_some()
+                })
+            })
+            .map(|(i, _)| i)
+            .collect(),
+        pulse: pulse(app.tick),
     };
 
     let mut minimap = None;
@@ -411,7 +441,7 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                 if node_h >= 3.0 && o.node_width * zoom >= 10.0 {
                     draw_card(app, &scene, cx, i);
                 } else {
-                    draw_pill(app, &scene, cx, i);
+                    draw_pill(&scene, cx, i);
                 }
             }
         }
@@ -475,6 +505,20 @@ fn edge_ink(scene: &Scene<'_>, from: usize, to: usize) -> (u8, Rgb) {
     }
     let base = mix(t.border, t.muted, 0.35);
     let faded = scene.view.trace && sel.is_some();
+    // Live state: data flowing into a running asset, and what a failed or
+    // unhealthy asset feeds.
+    if scene.status[to] == AssetStatus::Running {
+        return (
+            4,
+            scene.fade(mix(base, t.info, scene.pulse.mul_add(0.4, 0.35)), faded),
+        );
+    }
+    if scene.status[from] == AssetStatus::Failed {
+        return (3, scene.fade(mix(base, t.error, 0.55), faded));
+    }
+    if scene.unhealthy.contains(&from) {
+        return (2, scene.fade(mix(base, t.warning, 0.45), faded));
+    }
     (1, scene.fade(base, faded))
 }
 
@@ -533,6 +577,16 @@ fn draw_edges(scene: &Scene<'_>, braille: &mut Braille, canvas: Rect) {
             }
         }
     }
+}
+
+/// Ticks per pulse of a running asset.
+const PULSE_TICKS: u64 = 16;
+
+/// The pulse at `tick`: 0 (dim) to 1 (bright), smoothly.
+fn pulse(tick: u64) -> f64 {
+    #[allow(clippy::cast_precision_loss)] // small numbers
+    let phase = (tick % PULSE_TICKS) as f64 / PULSE_TICKS as f64;
+    0.5f64.mul_add(-(phase * std::f64::consts::TAU).cos(), 0.5)
 }
 
 /// How urgent a status is for a folded cluster's color (lower first).
@@ -661,10 +715,7 @@ fn draw_dot(scene: &Scene<'_>, braille: &mut Braille, canvas: Rect, i: usize) {
         Role::Selected => (20, t.accent),
         Role::Hovered => (19, t.text),
         Role::Marked => (18, t.special),
-        _ => (
-            12,
-            scene.fade(status_rgb(t, scene.status[i]), scene.faded(i)),
-        ),
+        _ => (12, scene.fade(scene.status_ink(i), scene.faded(i))),
     };
     let (px1, py1) = (px1.max(px0 + 1), py1.max(py0 + 1));
     braille.fill(px0, py0, px1, py1, priority, rgb);
@@ -901,6 +952,7 @@ fn draw_card(app: &App, scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
         Role::Marked => t.special,
         Role::Upstream => mix(t.accent, t.border, 0.45),
         Role::Downstream => mix(t.accent2, t.border, 0.45),
+        Role::Other if status == AssetStatus::Running => scene.status_ink(i),
         Role::Other => t.border,
     };
     let border = scene.fade(border, faded);
@@ -935,7 +987,7 @@ fn draw_card(app: &App, scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
     cx.set_cell(x0i, y1 - 1, bl, line);
     cx.set_cell(x1i - 1, y1 - 1, br, line);
     // A status stripe down the left edge inside the border.
-    let stripe = scene.fade(status_rgb(t, status), faded);
+    let stripe = scene.fade(scene.status_ink(i), faded);
     for y in (y0 + 1)..(y1 - 1) {
         cx.set_cell(
             x0i + 1,
@@ -963,7 +1015,7 @@ fn draw_card(app: &App, scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
 }
 
 #[allow(clippy::many_single_char_names)] // geometry: x/y/w, node, options
-fn draw_pill(app: &App, scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
+fn draw_pill(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
     let o = scene.layout.options;
     let n = &scene.layout.nodes[i];
     let view = scene.view;
@@ -975,8 +1027,7 @@ fn draw_pill(app: &App, scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
     let w = (x1 - x0).max(1);
     let role = scene.role(i);
     let faded = scene.faded(i);
-    let status = status_of(app, scene, i);
-    let tone_rgb = status_rgb(t, status);
+    let tone_rgb = scene.status_ink(i);
     let (bg, fg, name_fg) = match role {
         Role::Selected => (t.accent, t.bg, t.bg),
         Role::Hovered => (mix(scene.card_bg, t.text, 0.18), tone_rgb, t.text),

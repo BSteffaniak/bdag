@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use crate::keymap::Action;
 use bdag_assistant_models::Screen;
-use bdag_client::models::AssetKey;
+use bdag_client::models::{AssetKey, AssetStatus};
 use bdag_graph::Bounds;
 use bmux_tui::event::{MouseButton, MouseEvent, MouseEventKind};
 use bmux_tui_runtime::{TimerId, Update};
@@ -296,6 +296,26 @@ impl App {
             }
             _ => Update::none(),
         }
+    }
+
+    /// Whether a running asset is on the graph canvas (it pulses, so the
+    /// canvas redraws a few times a second while the terminal has focus).
+    #[must_use]
+    pub fn graph_pulsing(&self) -> bool {
+        if !self.graph_active() || !self.terminal_focused || self.modal.is_some() {
+            return false;
+        }
+        let (Some(layout), Some(graph)) = (self.assets.graph.layout.as_ref(), self.graph()) else {
+            return false;
+        };
+        self.assets.graph.visible_nodes().into_iter().any(|i| {
+            let running =
+                |g: usize| self.asset_status(&graph.nodes()[g].asset_key) == AssetStatus::Running;
+            layout.folds.get(&i).map_or_else(
+                || running(layout.nodes[i].index),
+                |f| f.members.iter().any(|m| running(*m)),
+            )
+        })
     }
 
     /// The folded cluster the cursor's asset is drawn in, if any.

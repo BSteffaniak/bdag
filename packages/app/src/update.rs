@@ -331,11 +331,13 @@ impl App {
         let before = self.toasts.len();
         let tick = self.tick;
         self.toasts.retain(|t| t.expires_at > tick);
-        let mut update = if before != self.toasts.len() || self.busy() || self.assistant.busy() {
-            Update::redraw()
-        } else {
-            Update::none()
-        };
+        let pulsing = tick.is_multiple_of(2) && self.graph_pulsing();
+        let mut update =
+            if before != self.toasts.len() || self.busy() || self.assistant.busy() || pulsing {
+                Update::redraw()
+            } else {
+                Update::none()
+            };
         // Unreachable: one banner, retries with backoff, no other polling.
         let health = self
             .client
