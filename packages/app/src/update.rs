@@ -556,7 +556,7 @@ impl App {
         match &mut self.modal {
             Some(Modal::Palette { query, .. }) => return Some(query),
             Some(Modal::Confirm(confirm)) => return confirm.typed.as_mut(),
-            Some(Modal::Partition { field, .. }) => return Some(field),
+            Some(Modal::Prompt { field, .. }) => return Some(field),
             Some(_) => return None,
             None => {}
         }

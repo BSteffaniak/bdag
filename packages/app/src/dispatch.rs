@@ -55,7 +55,7 @@ impl App {
                 scopes.extend([Scope::Appearance, Scope::ListMenu, Scope::Menu]);
             }
             Some(Modal::Help { .. } | Modal::Text { .. }) => scopes.push(Scope::Pager),
-            Some(Modal::Partition { .. }) => scopes.push(Scope::Input),
+            Some(Modal::Prompt { .. }) => scopes.push(Scope::Input),
             None if self.focus == Focus::Assistant && self.assistant.open => {
                 if self.assistant.pending_permission().is_some() {
                     scopes.extend([Scope::Permission, Scope::Global]);
@@ -90,7 +90,7 @@ impl App {
     /// Whether a text box has the keyboard (printable keys type into it).
     fn typing(&self) -> bool {
         match &self.modal {
-            Some(Modal::Palette { .. } | Modal::Partition { .. }) => true,
+            Some(Modal::Palette { .. } | Modal::Prompt { .. }) => true,
             Some(Modal::Confirm(confirm)) => confirm.typed.is_some(),
             Some(_) => false,
             None => self.editing(),
@@ -176,7 +176,7 @@ impl App {
             Some(Modal::Confirm(confirm)) if confirm.typed.is_some() => Action::InputCancel,
             Some(Modal::Confirm(_)) => Action::ConfirmNo,
             Some(Modal::Help { .. } | Modal::Text { .. }) => Action::PagerClose,
-            Some(Modal::Partition { .. }) => Action::InputCancel,
+            Some(Modal::Prompt { .. }) => Action::InputCancel,
             Some(_) => Action::MenuClose,
             None => return Update::none(),
         };
@@ -333,8 +333,8 @@ impl App {
             Action::BackfillMissing if self.assets.tab == AssetTab::Partitions => {
                 self.backfill_partitions(&[PartitionState::Failed, PartitionState::Missing])
             }
-            Action::LineageFold | Action::BackfillFailed | Action::BackfillMissing => {
-                Update::none()
+            Action::BackfillRange if self.assets.tab == AssetTab::Partitions => {
+                self.prompt_backfill_range()
             }
 
             // Graph
@@ -380,6 +380,7 @@ impl App {
 
             // Automation, backfills, locations
             Action::ToggleInstigator => self.toggle_instigator(),
+            Action::SensorCursor => self.prompt_sensor_cursor(),
             Action::InstigatorRuns => self.instigator_runs(),
             Action::RetryBackfill | Action::CancelBackfill => {
                 let Some(id) = self.selected_backfill().map(|b| b.id.clone()) else {
@@ -467,7 +468,12 @@ impl App {
             | Action::HalfPageUp
             | Action::HalfPageDown
             | Action::Top
-            | Action::Bottom => Update::none(),
+            | Action::Bottom
+            // Detail actions on another detail tab.
+            | Action::LineageFold
+            | Action::BackfillFailed
+            | Action::BackfillMissing
+            | Action::BackfillRange => Update::none(),
         }
     }
 
@@ -499,9 +505,7 @@ impl App {
     /// Leave a text box: submit a prompt, or keep a filter.
     fn submit_field(&mut self, action: Action) -> Update<Msg> {
         match &self.modal {
-            Some(Modal::Partition { .. }) if action == Action::InputSubmit => {
-                self.submit_partition()
-            }
+            Some(Modal::Prompt { .. }) if action == Action::InputSubmit => self.submit_prompt(),
             Some(Modal::Confirm(_)) if action == Action::InputSubmit => self.confirm_action(),
             Some(_) => Update::none(),
             None => {
@@ -514,7 +518,7 @@ impl App {
     /// Cancel a text box: a filter clears, a prompt closes.
     fn cancel_field(&mut self) -> Update<Msg> {
         match &self.modal {
-            Some(Modal::Partition { .. }) => {
+            Some(Modal::Prompt { .. }) => {
                 self.modal = None;
                 Update::redraw()
             }

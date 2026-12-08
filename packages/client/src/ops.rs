@@ -429,7 +429,7 @@ query Instigators($tickLimit: Int!) {
           scheduleState {
             ...InstigationStateFields
           }
-          futureTicks(limit: 1) {
+          futureTicks(limit: 5) {
             results {
               timestamp
             }
@@ -600,6 +600,18 @@ mutation StartSensor($selector: SensorSelector!) {
 }
 ";
 
+/// Set (or clear) a sensor's cursor.
+pub const SET_SENSOR_CURSOR: &str = r"
+mutation SetSensorCursor($selector: SensorSelector!, $cursor: String) {
+  setSensorCursor(sensorSelector: $selector, cursor: $cursor) {
+    __typename
+    ... on Error {
+      message
+    }
+  }
+}
+";
+
 /// Stop a sensor.
 pub const STOP_SENSOR: &str = r"
 mutation StopSensor($id: String!, $selectorId: String!) {
@@ -649,7 +661,8 @@ mutation ReloadLocation($name: String!) {
 ";
 
 /// Every operation, for validation.
-pub const ALL: [&str; 28] = [
+pub const ALL: [&str; 29] = [
+    SET_SENSOR_CURSOR,
     ASSET_CHECK_LATEST,
     SUBSCRIBE_RUN_LOGS,
     SUBSCRIBE_LOCATIONS,

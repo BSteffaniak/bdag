@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::{ToolEnv, ToolError, ToolSpec, run, schema, tool_error};
 
-pub(super) const SPECS: [ToolSpec; 8] = [
+pub(super) const SPECS: [ToolSpec; 9] = [
     ToolSpec {
         name: "materialize",
         description: "Materialize assets (one partition, or none for unpartitioned assets) \
@@ -55,6 +55,13 @@ pub(super) const SPECS: [ToolSpec; 8] = [
         description: "Start or stop a sensor or schedule after the user confirms in bdag.",
         read_only: false,
         schema: schema::<SetInstigatorInput>,
+    },
+    ToolSpec {
+        name: "set_sensor_cursor",
+        description: "Set a sensor's cursor (or clear it, to start over) after the user \
+                      confirms in bdag.",
+        read_only: false,
+        schema: schema::<SensorCursorInput>,
     },
     ToolSpec {
         name: "reload_location",
@@ -134,6 +141,16 @@ pub(super) async fn call(
                     name: input.name,
                     location: input.location,
                     running: input.running,
+                }))
+            })
+            .await
+        }
+        "set_sensor_cursor" => {
+            run(arguments, |input: SensorCursorInput| {
+                action(Ok(AppAction::SetSensorCursor {
+                    name: input.name,
+                    location: input.location,
+                    cursor: input.cursor,
                 }))
             })
             .await
@@ -219,6 +236,16 @@ struct SetInstigatorInput {
     location: Option<String>,
     /// Start (true) or stop (false).
     running: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct SensorCursorInput {
+    /// Sensor name.
+    name: String,
+    /// Its code location (when the name is not unique).
+    location: Option<String>,
+    /// The new cursor; omit to clear it.
+    cursor: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

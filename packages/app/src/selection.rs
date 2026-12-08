@@ -267,30 +267,10 @@ impl App {
         {
             field.set(&p.key);
         }
-        self.modal = Some(Modal::Partition {
+        self.modal = Some(Modal::Prompt {
             field,
-            assets: keys,
+            purpose: crate::state::PromptFor::Materialize { assets: keys },
         });
         Update::redraw()
-    }
-
-    /// Materialize at the partition typed in the prompt.
-    pub(crate) fn submit_partition(&mut self) -> Update<Msg> {
-        let Some(Modal::Partition { field, assets }) = self.modal.as_mut() else {
-            return Update::none();
-        };
-        let partition = field.value().trim().to_owned();
-        if partition.is_empty() {
-            return Update::none();
-        }
-        let assets = std::mem::take(assets);
-        self.modal = None;
-        self.request_action(
-            AppAction::Materialize {
-                assets,
-                partition: Some(partition),
-            },
-            None,
-        )
     }
 }

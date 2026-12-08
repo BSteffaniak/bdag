@@ -594,6 +594,29 @@ pub enum PaletteTarget {
     Find(usize),
 }
 
+/// What a one-line prompt's answer is for (each leads to a confirmed write).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PromptFor {
+    /// Materialize these assets (slash keys) at one partition.
+    Materialize {
+        /// The assets.
+        assets: Vec<String>,
+    },
+    /// Backfill these assets over partitions: `from..to`, or keys
+    /// separated by commas.
+    BackfillRange {
+        /// The assets.
+        assets: Vec<String>,
+    },
+    /// Set a sensor's cursor (empty clears it).
+    SensorCursor {
+        /// The sensor.
+        name: String,
+        /// Its code location.
+        location: String,
+    },
+}
+
 /// A write waiting for confirmation.
 #[derive(Debug)]
 pub struct Confirm {
@@ -640,11 +663,11 @@ pub enum Modal {
     /// The appearance picker.
     Appearance(Box<crate::appearance::Picker>),
     /// The partition to materialize a selection of partitioned assets at.
-    Partition {
-        /// The partition key.
+    Prompt {
+        /// The answer.
         field: TextField,
-        /// The assets (slash keys).
-        assets: Vec<String>,
+        /// What it is for.
+        purpose: PromptFor,
     },
     /// Panes of this screen: reopen closed ones, reset the layout.
     Layout {

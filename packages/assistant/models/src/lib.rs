@@ -169,6 +169,17 @@ pub enum AppAction {
         /// Name.
         name: String,
     },
+    /// Set a sensor's cursor, or clear it.
+    SetSensorCursor {
+        /// The sensor.
+        name: String,
+        /// Code location (optional when unique).
+        #[serde(default)]
+        location: Option<String>,
+        /// The new cursor; `None` clears it.
+        #[serde(default)]
+        cursor: Option<String>,
+    },
 }
 
 /// A question an assistant tool asks the app.

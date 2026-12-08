@@ -1231,6 +1231,9 @@ pub struct Instigator {
     pub description: Option<String>,
     /// Next tick (epoch seconds).
     pub next_tick: Option<f64>,
+    /// The next few ticks (schedules; epoch seconds).
+    #[serde(default)]
+    pub upcoming: Vec<f64>,
     /// Current cursor (sensors).
     pub cursor: Option<String>,
     /// Recent ticks, newest first.

@@ -33,6 +33,7 @@ mod nav;
 pub mod output;
 pub mod panes;
 mod program;
+mod prompt;
 mod selection;
 pub mod session;
 pub mod state;

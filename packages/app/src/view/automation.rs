@@ -199,7 +199,20 @@ pub(super) fn detail(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             duration(f64::from(u32::try_from(interval).unwrap_or(u32::MAX))),
         );
     }
-    if let Some(next) = it.next_tick {
+    if it.upcoming.len() > 1 {
+        // The next few, with their local time.
+        for (i, at) in it.upcoming.iter().enumerate() {
+            kv(
+                cx,
+                if i == 0 { "next ticks" } else { "" },
+                format!(
+                    "{}  {}",
+                    ago(*at, now),
+                    bdag_client::models::format::timestamp(*at)
+                ),
+            );
+        }
+    } else if let Some(next) = it.next_tick {
         kv(cx, "next tick", ago(next, now));
     }
     if !it.targets.is_empty() {

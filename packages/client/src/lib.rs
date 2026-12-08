@@ -1073,6 +1073,34 @@ impl Client {
         expect_type(&data[field], ok)
     }
 
+    /// Set a sensor's cursor (`None` clears it).
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::Refused`] if the server refuses
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn set_sensor_cursor(
+        &self,
+        sensor: &Instigator,
+        cursor: Option<&str>,
+    ) -> Result<(), ClientError> {
+        let address = &sensor.address;
+        let data = self
+            .run(
+                ops::SET_SENSOR_CURSOR,
+                json!({
+                    "selector": {
+                        "repositoryName": address.repository,
+                        "repositoryLocationName": address.location,
+                        "sensorName": sensor.name,
+                    },
+                    "cursor": cursor,
+                }),
+            )
+            .await?;
+        expect_type(&data["setSensorCursor"], "Sensor")
+    }
+
     /// Reload a code location.
     ///
     /// # Errors
@@ -1171,6 +1199,9 @@ fn instigator_from(
             .filter(|d| !d.is_empty())
             .map(str::to_owned),
         next_tick,
+        upcoming: def["futureTicks"]["results"]
+            .as_array()
+            .map_or_default(|r| r.iter().filter_map(|t| t["timestamp"].as_f64()).collect()),
         cursor: state["typeSpecificData"]["lastCursor"]
             .as_str()
             .map(str::to_owned),

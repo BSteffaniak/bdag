@@ -116,8 +116,8 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         layout(app, cx, stage);
         return;
     }
-    if matches!(app.modal, Some(Modal::Partition { .. })) {
-        partition(app, cx, stage);
+    if matches!(app.modal, Some(Modal::Prompt { .. })) {
+        prompt(app, cx, stage);
         return;
     }
     let theme = app.theme;
@@ -136,7 +136,7 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
     };
     pointer::backdrop(cx, stage);
     match modal {
-        Modal::Appearance(_) | Modal::Layout { .. } | Modal::Partition { .. } => {}
+        Modal::Appearance(_) | Modal::Layout { .. } | Modal::Prompt { .. } => {}
         Modal::Help { scroll } => {
             let lines = &help;
             let h = u16::try_from(lines.len() + 3)
@@ -524,9 +524,28 @@ fn layout(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
 }
 
 /// The partition prompt for materializing a selection with partitioned assets.
-fn partition(app: &App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
-    let Some(Modal::Partition { field, assets }) = &app.modal else {
+fn prompt(app: &App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
+    use crate::state::PromptFor;
+    use bdag_client::models::format::plural;
+    let Some(Modal::Prompt { field, purpose }) = &app.modal else {
         return;
+    };
+    let (title, note, label) = match purpose {
+        PromptFor::Materialize { assets } => (
+            format!(" Materialize {} ", plural(assets.len(), "asset", "assets")),
+            "Some are partitioned; one run materializes one partition.".to_owned(),
+            "partition",
+        ),
+        PromptFor::BackfillRange { assets } => (
+            format!(" Backfill {} ", plural(assets.len(), "asset", "assets")),
+            "A range `first..last` (inclusive), or keys separated by commas.".to_owned(),
+            "partitions",
+        ),
+        PromptFor::SensorCursor { name, .. } => (
+            format!(" Cursor of {name} "),
+            "The sensor resumes from this cursor; leave it empty to clear it.".to_owned(),
+            "cursor",
+        ),
     };
     let theme = app.theme;
     let overlay = color(theme.overlay);
@@ -534,21 +553,13 @@ fn partition(app: &App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
     pointer::backdrop(cx, stage);
     app.regions.borrow_mut().modal = Some(area);
     ui::shadow(cx, area, &theme);
-    let inner = frame(
-        cx,
-        area,
-        &theme,
-        &format!(
-            " Materialize {} ",
-            bdag_client::models::format::plural(assets.len(), "asset", "assets")
-        ),
-    );
+    let inner = frame(cx, area, &theme, &title);
     ui::put_str(
         cx,
         inner.x,
         inner.y,
         inner.width,
-        "Some are partitioned; one run materializes one partition.",
+        &note,
         theme.muted().bg(overlay),
     );
     let shown = if field.is_empty() {
@@ -562,7 +573,7 @@ fn partition(app: &App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         inner.y + 2,
         inner.width,
         &Line::from_spans(vec![
-            Span::styled("partition › ", theme.accent().bg(overlay)),
+            Span::styled(format!("{label} › "), theme.accent().bg(overlay)),
             shown,
             Span::styled("▏", theme.accent().bg(overlay)),
         ]),

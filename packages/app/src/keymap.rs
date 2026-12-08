@@ -311,6 +311,7 @@ actions! {
     LineageFold => AssetDetail, "fold", "fold", "Fold or unfold a lineage branch", "expand collapse", false, ["space"];
     BackfillFailed => AssetDetail, "backfill-failed", "backfill failed", "Backfill failed partitions", "retry", true, ["f"];
     BackfillMissing => AssetDetail, "backfill-missing", "backfill missing", "Backfill failed and missing partitions", "fill", true, ["shift+b"];
+    BackfillRange => AssetDetail, "backfill-range", "backfill range", "Backfill a range or list of partitions", "partitions from to", true, ["b"];
 
     // Graph
     GraphLeft => Graph, "left", "move", "Move to the nearest asset to the left", "", false, ["h", "left"];
@@ -358,6 +359,7 @@ actions! {
     // Automation
     ToggleInstigator => Automation, "toggle", "start/stop", "Start or stop the sensor or schedule", "enable disable on off", true, ["space"];
     InstigatorRuns => Automation, "runs", "runs", "Runs launched by the sensor or schedule", "history", true, ["n"];
+    SensorCursor => Automation, "cursor", "cursor", "Set or clear the sensor's cursor", "reset rewind", true, ["c"];
 
     // Backfills
     RetryBackfill => Backfills, "retry", "retry failed", "Retry the backfill's failed partitions", "rerun", true, ["shift+r"];

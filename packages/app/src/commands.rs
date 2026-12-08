@@ -63,7 +63,7 @@ impl Action {
             | Self::AssetRuns => assets && asset,
             // In the graph, the lineage key pans unless the detail has focus.
             Self::AssetLineage => assets && asset && (!graph || detail),
-            Self::BackfillFailed | Self::BackfillMissing => {
+            Self::BackfillFailed | Self::BackfillMissing | Self::BackfillRange => {
                 assets && detail && app.assets.tab == AssetTab::Partitions
             }
             Self::MarkToggle | Self::MarkRange | Self::MarkUpstream | Self::MarkDownstream => {
@@ -101,6 +101,12 @@ impl Action {
 
             Self::ToggleInstigator | Self::InstigatorRuns => {
                 app.tab == Screen::Automation && app.selected_instigator().is_some()
+            }
+            Self::SensorCursor => {
+                app.tab == Screen::Automation
+                    && app
+                        .selected_instigator()
+                        .is_some_and(|i| i.kind != bdag_client::models::InstigationType::Schedule)
             }
             Self::RetryBackfill | Self::CancelBackfill => {
                 app.tab == Screen::Backfills && app.selected_backfill().is_some()

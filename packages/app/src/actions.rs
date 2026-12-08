@@ -222,6 +222,38 @@ pub fn preview(app: &App, action: &AppAction) -> Result<Preview, String> {
                 ],
             })
         }
+        AppAction::SetSensorCursor {
+            name,
+            location,
+            cursor,
+        } => {
+            let all = app
+                .automation
+                .list
+                .data
+                .as_deref()
+                .ok_or("sensors and schedules are still loading")?;
+            let sensor = find_instigator(all, name, location.as_deref())?;
+            if sensor.kind == bdag_client::models::InstigationType::Schedule {
+                return Err(format!(
+                    "`{name}` is a schedule; only sensors have a cursor"
+                ));
+            }
+            let show = |c: Option<&str>| c.map_or_else(|| "(none)".to_owned(), str::to_owned);
+            Ok(Preview {
+                title: if cursor.is_some() {
+                    "Set sensor cursor".to_owned()
+                } else {
+                    "Clear sensor cursor".to_owned()
+                },
+                lines: vec![
+                    env_line,
+                    format!("{name}  ({})", sensor.address.location),
+                    format!("from: {}", show(sensor.cursor.as_deref())),
+                    format!("to:   {}", show(cursor.as_deref())),
+                ],
+            })
+        }
         AppAction::ReloadLocation { name } => Ok(Preview {
             title: "Reload code location".to_owned(),
             lines: vec![
@@ -353,7 +385,9 @@ impl App {
             }));
         }
         update = update.merge(match action {
-            AppAction::SetInstigator { .. } => self.reload_instigators(),
+            AppAction::SetInstigator { .. } | AppAction::SetSensorCursor { .. } => {
+                self.reload_instigators()
+            }
             AppAction::Backfill { .. }
             | AppAction::RetryBackfill { .. }
             | AppAction::CancelBackfill { .. } => self.reload_backfills(),

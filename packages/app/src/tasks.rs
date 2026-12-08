@@ -480,6 +480,24 @@ async fn run_action(
                 .map(|()| format!("{} {name}", if *running { "started" } else { "stopped" }))
                 .map_err(failed)
         }
+        AppAction::SetSensorCursor {
+            name,
+            location,
+            cursor,
+        } => {
+            let sensor = crate::actions::find_instigator(instigators, name, location.as_deref())?;
+            client
+                .set_sensor_cursor(sensor, cursor.as_deref())
+                .await
+                .map(|()| {
+                    if cursor.is_some() {
+                        format!("cursor of {name} set")
+                    } else {
+                        format!("cursor of {name} cleared")
+                    }
+                })
+                .map_err(failed)
+        }
         AppAction::ReloadLocation { name } => client
             .reload_location(name)
             .await

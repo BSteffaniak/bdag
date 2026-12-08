@@ -194,6 +194,7 @@ pub fn app_with_data(env: &str) -> App {
         min_interval_secs: None,
         description: None,
         next_tick: None,
+        upcoming: Vec::new(),
         cursor: None,
         ticks: Vec::new(),
         targets: vec!["orders_job".to_owned()],
@@ -1468,7 +1469,7 @@ fn partitioned_selections_ask_for_the_partition() {
         .insert(graph_index(&app, "silver/eu/payments"));
     let _ = screen(&mut app, 160, 44);
     let _ = app.on_event(&ch('m'));
-    assert!(matches!(app.modal, Some(Modal::Partition { .. })));
+    assert!(matches!(app.modal, Some(Modal::Prompt { .. })));
     let text = screen(&mut app, 160, 44);
     assert!(text.contains("partition ›"), "{text}");
     for c in "2026-12-01".chars() {
@@ -2380,4 +2381,83 @@ pub fn open_sample_run(app: &mut App) {
             has_more: false,
         }),
     ));
+}
+
+#[test]
+fn sensor_cursors_and_partition_ranges_are_confirmed_writes() {
+    use bdag_client::models::{
+        InstigationStatus, InstigationType, PartitionState, PartitionStatus,
+    };
+    let mut app = app_with_data("staging");
+    // A sensor with a cursor, and schedule ticks ahead.
+    let mut sensor = app.automation.list.data.as_ref().unwrap()[0].clone();
+    sensor.name = "orders_sensor".to_owned();
+    sensor.kind = InstigationType::Sensor;
+    sensor.status = InstigationStatus::Running;
+    sensor.cursor = Some("41".to_owned());
+    let mut schedule = app.automation.list.data.as_ref().unwrap()[0].clone();
+    let now = bdag_client::models::format::now();
+    schedule.upcoming = vec![now + 3600.0, now + 7200.0];
+    let _ = app.on_message(Msg::Instigators(Ok(vec![sensor, schedule])));
+    let _ = app.on_event(&ch('3'));
+    let _ = app.on_event(&key(KeyCode::Down));
+    let text = screen(&mut app, 160, 40);
+    assert!(text.contains("next ticks"), "{text}");
+    let _ = app.on_event(&key(KeyCode::Up));
+    let _ = app.on_event(&ch('c'));
+    for _ in 0..2 {
+        let _ = app.on_event(&key(KeyCode::Backspace));
+    }
+    for c in "100".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    let _ = app.on_event(&key(KeyCode::Enter));
+    match &app.modal {
+        Some(Modal::Confirm(c)) => {
+            assert!(
+                c.lines.iter().any(|l| l.contains("from: 41")),
+                "{:?}",
+                c.lines
+            );
+            assert!(
+                c.lines.iter().any(|l| l.contains("to:   100")),
+                "{:?}",
+                c.lines
+            );
+        }
+        other => panic!("expected a confirmation, got {other:?}"),
+    }
+    app.modal = None;
+
+    // b on the Partitions tab asks for a range from the cursor.
+    let _ = app.on_event(&ch('1'));
+    let key_ = AssetKey::parse("bronze/eu/orders/orders_raw");
+    let _ = app.go(Target::Asset {
+        key: key_.to_slash(),
+    });
+    app.assets.tab = AssetTab::Partitions;
+    app.focus = Focus::Detail;
+    let parts: Vec<PartitionStatus> = ["2026-12-01", "2026-12-02", "2026-12-03"]
+        .iter()
+        .map(|k| PartitionStatus {
+            key: (*k).to_owned(),
+            state: PartitionState::Missing,
+        })
+        .collect();
+    let _ = app.on_message(Msg::AssetPartitions(key_, Ok(parts)));
+    app.assets.partition_cursor = 1;
+    let _ = app.on_event(&ch('b'));
+    for c in "2026-12-03".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    let _ = app.on_event(&key(KeyCode::Enter));
+    match &app.modal {
+        Some(Modal::Confirm(c)) => match &c.action {
+            AppAction::Backfill { partitions, .. } => {
+                assert_eq!(partitions, &["2026-12-02", "2026-12-03"]);
+            }
+            other => panic!("expected a backfill, got {other:?}"),
+        },
+        other => panic!("expected a confirmation, got {other:?}"),
+    }
 }
