@@ -11,6 +11,7 @@ repository.workspace = true
 version.workspace    = true
 
 [dependencies]
+apollo-compiler          = { workspace = true }
 bdag_client_models       = { workspace = true }
 bdag_config_models       = { workspace = true }
 futures-util             = { workspace = true }
@@ -25,8 +26,7 @@ tokio                    = { workspace = true, features = ["rt", "sync"] }
 tokio-tungstenite        = { workspace = true }
 
 [dev-dependencies]
-apollo-compiler = { workspace = true }
-tokio           = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [features]
 default = []

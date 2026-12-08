@@ -3747,3 +3747,33 @@ fn edges_meet_their_arrowheads_at_any_camera_offset() {
         "{arrows} arrowheads, {straight} straight runs checked"
     );
 }
+
+/// The assistant's GraphQL path against a real env:
+/// `BDAG_PREVIEW_ENV=<env> cargo test -p bdag_app live_graphql -- --ignored --nocapture`
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs network access to a Dagster env"]
+async fn live_graphql() {
+    let env = std::env::var("BDAG_PREVIEW_ENV").ok();
+    let app = App::new(live_launch(env.as_deref()));
+    let client = app.client.clone().expect("client");
+    let query = "query Latest($keys: [AssetKeyInput!]!) { assetsLatestInfo(assetKeys: $keys) \
+                 { assetKey { path } latestMaterialization { timestamp } } }";
+    bdag_client::graphql::check_read_only(query, true).expect("valid");
+    let nodes = client.asset_graph().await.expect("graph");
+    let keys: Vec<serde_json::Value> = nodes
+        .iter()
+        .filter(|n| !n.is_partitioned)
+        .take(5)
+        .map(|n| json!({ "path": n.asset_key.path }))
+        .collect();
+    let data = client
+        .raw(query, json!({ "keys": keys }))
+        .await
+        .expect("query");
+    println!("{data:#}");
+    assert!(
+        data["assetsLatestInfo"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty())
+    );
+}

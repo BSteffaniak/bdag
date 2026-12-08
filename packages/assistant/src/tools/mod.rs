@@ -9,6 +9,7 @@
 mod actions;
 mod dagster;
 mod ops;
+mod query;
 mod source;
 
 use std::future::Future;
@@ -228,6 +229,7 @@ pub fn specs() -> impl Iterator<Item = ToolSpec> {
         .chain(source::SPECS)
         .chain(actions::SPECS)
         .chain(ops::SPECS)
+        .chain(query::SPECS)
 }
 
 /// bdag's tools as Bcode app tools (`bdag.<tool>`).
@@ -308,7 +310,10 @@ async fn call(
     if let Some(result) = actions::call(env, name, arguments.clone()).await {
         return result;
     }
-    if let Some(result) = ops::call(env, name, arguments).await {
+    if let Some(result) = ops::call(env, name, arguments.clone()).await {
+        return result;
+    }
+    if let Some(result) = query::call(env, name, arguments).await {
         return result;
     }
     Err(tool_error(
@@ -470,6 +475,8 @@ mod tests {
             "bdag.pod_logs",
             "bdag.describe_pod",
             "bdag.k8s_events",
+            "bdag.graphql",
+            "bdag.graphql_schema",
         ] {
             assert_eq!(class(read), Some(ToolPolicy::ReadOnly), "{read}");
         }
@@ -487,7 +494,7 @@ mod tests {
         ] {
             assert_eq!(class(write), Some(ToolPolicy::Mutating), "{write}");
         }
-        assert_eq!(descriptors.len(), 31);
+        assert_eq!(descriptors.len(), 33);
     }
 
     /// Strict providers (`OpenAI`'s structured outputs) reject a turn whose

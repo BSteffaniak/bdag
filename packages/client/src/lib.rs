@@ -12,6 +12,7 @@
 //!   decoding into `bdag_client_models` types and turning GraphQL error union
 //!   members (`PythonError`, `RunNotFoundError`, …) into [`ClientError`]s.
 
+pub mod graphql;
 pub mod live;
 pub mod ops;
 mod partitions;

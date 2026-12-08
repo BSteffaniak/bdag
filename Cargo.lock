@@ -3498,6 +3498,7 @@ dependencies = [
  "bcode_session_bridge_runtime",
  "bdag_assistant_models",
  "bdag_client",
+ "bdag_config",
  "bdag_config_models",
  "bdag_graph",
  "bdag_ops",
