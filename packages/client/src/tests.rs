@@ -204,3 +204,71 @@ async fn health_follows_network_failures_and_recovers() {
     assert!(client.version().await.is_err());
     assert_eq!(client.health(), crate::Health::default());
 }
+
+#[tokio::test]
+async fn latest_info_carries_health_and_detail_carries_checks() {
+    let canned = Canned::new()
+        .with(
+            "AssetsLatest",
+            json!({
+                "assetsLatestInfo": [
+                    {"assetKey": {"path": ["silver", "sales", "orders"]}, "unstartedRunIds": [], "inProgressRunIds": []},
+                    {"assetKey": {"path": ["gold", "revenue"]}, "unstartedRunIds": [], "inProgressRunIds": []}
+                ],
+                "assetsOrError": {"__typename": "AssetConnection", "nodes": [
+                    {"key": {"path": ["silver", "sales", "orders"]}, "assetHealth": {
+                        "assetHealth": "DEGRADED", "materializationStatus": "HEALTHY",
+                        "assetChecksStatus": "DEGRADED", "freshnessStatus": "NOT_APPLICABLE",
+                        "assetChecksStatusMetadata": {"__typename": "AssetHealthCheckDegradedMeta",
+                            "numFailedChecks": 1, "numWarningChecks": 1, "totalNumChecks": 4}
+                    }},
+                    {"key": {"path": ["gold", "revenue"]}, "assetHealth": null}
+                ]}
+            }),
+        )
+        .with(
+            "AssetDetail",
+            json!({"assetNodeOrError": {
+                "__typename": "AssetNode",
+                "partitionStats": null,
+                "staleStatus": "STALE",
+                "staleCauses": [{"category": "CODE", "reason": "has a new code version", "dependency": null}],
+                "freshnessInfo": {"currentMinutesLate": 90.0},
+                "freshnessPolicy": null,
+                "internalFreshnessPolicy": {"__typename": "TimeWindowFreshnessPolicy", "failWindowSeconds": 7200, "warnWindowSeconds": null},
+                "assetChecksOrError": {"__typename": "AssetChecks", "checks": [
+                    {"name": "not_empty", "description": null, "blocking": true,
+                     "executionForLatestMaterialization": {"runId": "r1", "status": "FAILED", "timestamp": 1.0,
+                        "evaluation": {"severity": "WARN", "description": "0 rows"}}}
+                ]},
+                "assetMaterializations": [],
+                "assetObservations": []
+            }}),
+        );
+    let client = Client::new(Arc::new(canned));
+    let keys = [
+        AssetKey::parse("silver/sales/orders"),
+        AssetKey::parse("gold/revenue"),
+    ];
+    let latest = client.assets_latest(&keys).await.unwrap();
+    let health = latest[0].health.as_ref().unwrap();
+    assert_eq!(health.problems(), vec!["checks 2/4 failing".to_owned()]);
+    assert_eq!(
+        latest[0].live().health,
+        crate::models::HealthStatus::Degraded
+    );
+    assert!(latest[1].health.is_none());
+
+    let detail = client.asset_detail(&keys[0], 5).await.unwrap();
+    assert_eq!(detail.stale, Some(crate::models::StaleStatus::Stale));
+    assert_eq!(detail.stale_causes[0].reason, "has a new code version");
+    assert_eq!(detail.freshness.policy.as_deref(), Some("within 2h 00m"));
+    assert_eq!(detail.freshness.minutes_late, Some(90.0));
+    assert!(
+        detail.checks[0]
+            .execution_for_latest_materialization
+            .as_ref()
+            .unwrap()
+            .is_warning()
+    );
+}

@@ -17,6 +17,7 @@
 //!   | `kind:postgres` | kind |
 //!   | `owner:x` | owner email or team |
 //!   | `status:failed` (`running`, `queued`, `materialized`, `never`) | live status |
+//!   | `health:degraded` (`warning`, `healthy`, `unhealthy`) | Dagster asset health |
 //!   | `partitioned`, `job:name` | partitioned assets, job membership |
 //!   | `+term`, `term+`, `2+term`, `term+3` | add ancestors / descendants |
 //!   | `not term`, `-term` | negation |
@@ -26,7 +27,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use bdag_client_models::{AssetKey, AssetNode, AssetStatus};
+use bdag_client_models::{AssetKey, AssetLive, AssetNode, AssetStatus, HealthStatus};
 
 pub mod layout;
 
@@ -187,7 +188,7 @@ impl AssetGraph {
     pub fn select(
         &self,
         selection: &Selection,
-        status: &dyn Fn(&AssetKey) -> AssetStatus,
+        status: &dyn Fn(&AssetKey) -> AssetLive,
     ) -> Vec<usize> {
         if selection.is_empty() {
             return (0..self.nodes.len()).collect();
@@ -202,12 +203,13 @@ impl AssetGraph {
                     Some(prev) => prev.intersection(&set).copied().collect(),
                 });
             }
-            out.extend(acc.unwrap_or_default());
+            // An alternative left empty by `without_live` matches everything.
+            out.extend(acc.unwrap_or_else(|| (0..self.nodes.len()).collect()));
         }
         out.into_iter().collect()
     }
 
-    fn eval_term(&self, term: &Term, status: &dyn Fn(&AssetKey) -> AssetStatus) -> BTreeSet<usize> {
+    fn eval_term(&self, term: &Term, status: &dyn Fn(&AssetKey) -> AssetLive) -> BTreeSet<usize> {
         let mut base: BTreeSet<usize> = self
             .nodes
             .iter()
@@ -299,7 +301,26 @@ impl Selection {
         self.alternatives
             .iter()
             .flatten()
-            .any(|t| matches!(t.matcher, Matcher::Status(_)))
+            .any(|t| matches!(t.matcher, Matcher::Status(_) | Matcher::Health(_)))
+    }
+
+    /// The selection without its live terms (`status:`, `health:`): a
+    /// superset of the full selection, for choosing what to fetch live data for.
+    #[must_use]
+    pub fn without_live(&self) -> Self {
+        Self {
+            alternatives: self
+                .alternatives
+                .iter()
+                .map(|terms| {
+                    terms
+                        .iter()
+                        .filter(|t| !matches!(t.matcher, Matcher::Status(_) | Matcher::Health(_)))
+                        .cloned()
+                        .collect()
+                })
+                .collect(),
+        }
     }
 }
 
@@ -363,6 +384,8 @@ enum Matcher {
     Owner(String),
     Job(String),
     Status(AssetStatus),
+    /// One health status; `None` means any problem (warning or degraded).
+    Health(Option<HealthStatus>),
     Partitioned,
     Substring(String),
     Nothing,
@@ -458,12 +481,20 @@ fn parse_matcher(text: &str) -> Matcher {
             "never" | "missing" | "unmaterialized" => Matcher::Status(AssetStatus::Never),
             _ => Matcher::Nothing,
         },
+        "health" => match value.to_ascii_lowercase().as_str() {
+            "degraded" | "bad" => Matcher::Health(Some(HealthStatus::Degraded)),
+            "warning" | "warn" => Matcher::Health(Some(HealthStatus::Warning)),
+            "healthy" | "ok" | "good" => Matcher::Health(Some(HealthStatus::Healthy)),
+            "unhealthy" | "problem" | "problems" => Matcher::Health(None),
+            "unknown" => Matcher::Health(Some(HealthStatus::Unknown)),
+            _ => Matcher::Nothing,
+        },
         _ => Matcher::Substring(text.to_ascii_lowercase()),
     }
 }
 
 impl Matcher {
-    fn matches(&self, node: &AssetNode, status: &dyn Fn(&AssetKey) -> AssetStatus) -> bool {
+    fn matches(&self, node: &AssetNode, status: &dyn Fn(&AssetKey) -> AssetLive) -> bool {
         match self {
             Self::Key(pattern) => glob(pattern, &node.asset_key.to_slash()),
             Self::Group(pattern) => glob(pattern, &node.group_name),
@@ -474,7 +505,9 @@ impl Matcher {
                 .iter()
                 .any(|o| o.display().to_ascii_lowercase().contains(owner.as_str())),
             Self::Job(pattern) => node.job_names.iter().any(|j| glob(pattern, j)),
-            Self::Status(wanted) => status(&node.asset_key) == *wanted,
+            Self::Status(wanted) => status(&node.asset_key).status == *wanted,
+            Self::Health(Some(wanted)) => status(&node.asset_key).health == *wanted,
+            Self::Health(None) => status(&node.asset_key).health.is_problem(),
             Self::Partitioned => node.is_partitioned,
             Self::Substring(needle) => node
                 .asset_key
@@ -631,7 +664,7 @@ mod tests {
     }
 
     fn keys(g: &AssetGraph, query: &str) -> Vec<String> {
-        g.select(&Selection::parse(query), &|_| AssetStatus::Unknown)
+        g.select(&Selection::parse(query), &|_| AssetLive::default())
             .into_iter()
             .map(|i| g.nodes()[i].asset_key.to_slash())
             .collect()
@@ -712,13 +745,35 @@ mod tests {
     fn status_terms_use_the_callback() {
         let g = graph();
         let failed = AssetKey::parse("gold/orders");
-        let selected = g.select(&Selection::parse("status:failed"), &|k| {
-            if *k == failed {
+        let live = |k: &AssetKey| AssetLive {
+            status: if *k == failed {
                 AssetStatus::Failed
             } else {
                 AssetStatus::Materialized
-            }
-        });
+            },
+            health: if *k == failed {
+                HealthStatus::Degraded
+            } else {
+                HealthStatus::Healthy
+            },
+        };
+        let selected = g.select(&Selection::parse("status:failed"), &live);
+        assert_eq!(
+            selected,
+            g.select(&Selection::parse("health:unhealthy"), &live)
+        );
+        assert_eq!(
+            g.select(&Selection::parse("status:failed").without_live(), &live)
+                .len(),
+            g.nodes().len()
+        );
+        assert_eq!(
+            g.select(
+                &Selection::parse("orders health:degraded").without_live(),
+                &live
+            ),
+            g.select(&Selection::parse("orders"), &live)
+        );
         assert_eq!(selected.len(), 1);
         assert!(Selection::parse("status:failed orders").needs_status());
     }

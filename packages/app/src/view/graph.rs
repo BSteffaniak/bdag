@@ -27,7 +27,7 @@ use bmux_tui::style::{Modifier, Style};
 use bmux_tui::text::{Line, Span};
 use bmux_tui::text_width::display_width;
 
-use super::{asset_dot, panel_bg, placeholder};
+use super::{asset_dot, health_mark, panel_bg, placeholder};
 use crate::graph_view::{CARD_ZOOM, GraphView, MAX_ZOOM, MIN_ZOOM};
 use crate::keymap::Action;
 use crate::state::{App, Focus, Scope};
@@ -604,8 +604,9 @@ fn card_lines(app: &App, scene: &Scene<'_>, i: usize, width: usize, bg: Rgb) -> 
 
     // Name.
     let name = scene.layout.labels[i].as_str();
+    let health = health_mark(app.asset_health(&node.asset_key));
     let marks = if node.is_partitioned { " ▦" } else { "" };
-    let name_w = width.saturating_sub(2 + display_width(marks));
+    let name_w = width.saturating_sub(2 + display_width(marks) + usize::from(health.is_some()) * 2);
     let check = scene.marked.contains(&i);
     lines.push(Line::from_spans(vec![
         if check {
@@ -618,6 +619,15 @@ fn card_lines(app: &App, scene: &Scene<'_>, i: usize, width: usize, bg: Rgb) -> 
             ink(t.text).add_modifier(Modifier::BOLD),
         ),
         Span::styled(marks, ink(t.muted)),
+        health.map_or_else(
+            || Span::styled("", ink(t.muted)),
+            |(mark, tone)| {
+                Span::styled(
+                    format!(" {mark}"),
+                    ink(t.tone(tone)).add_modifier(Modifier::BOLD),
+                )
+            },
+        ),
     ]));
 
     // Status.
@@ -646,6 +656,18 @@ fn card_lines(app: &App, scene: &Scene<'_>, i: usize, width: usize, bg: Rgb) -> 
             t.tone(tone)
         }),
     )]));
+    // What is wrong, when Dagster's health says something is.
+    if let Some((problems, (_, tone))) = app
+        .asset_health(&node.asset_key)
+        .map(bdag_client::models::AssetHealth::problems)
+        .filter(|p| !p.is_empty())
+        .zip(health)
+    {
+        lines.push(Line::from_spans(vec![Span::styled(
+            ui::ellipsize(&problems.join(" · "), width),
+            ink(t.tone(tone)),
+        )]));
+    }
 
     // Path and group.
     let path = &node.asset_key.path;

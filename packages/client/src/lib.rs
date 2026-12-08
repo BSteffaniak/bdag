@@ -18,6 +18,7 @@ mod partitions;
 pub mod testing;
 pub mod tls;
 
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -25,9 +26,10 @@ use std::time::Duration;
 
 pub use bdag_client_models as models;
 use bdag_client_models::{
-    AssetEvent, AssetKey, AssetLatestInfo, AssetNode, Backfill, CapturedLogs, InstigationStatus,
-    InstigationType, Instigator, LocationStatus, LogsPage, PartitionStats, PartitionStatus,
-    PythonError, RepoAddress, RunDetail, RunStatus, RunSummary, Tick,
+    AssetCheck, AssetEvent, AssetHealth, AssetKey, AssetLatestInfo, AssetNode, Backfill,
+    CapturedLogs, Freshness, InstigationStatus, InstigationType, Instigator, LocationStatus,
+    LogsPage, PartitionStats, PartitionStatus, PythonError, RepoAddress, RunDetail, RunStatus,
+    RunSummary, StaleCause, StaleStatus, Tick,
 };
 use bdag_config_models::EnvProfile;
 pub use partitions::resolve_partition_statuses;
@@ -255,6 +257,14 @@ pub struct AssetDetail {
     pub partition_stats: Option<PartitionStats>,
     /// Materializations and observations, newest first.
     pub events: Vec<AssetEvent>,
+    /// Whether it is up to date with code and upstream data.
+    pub stale: Option<StaleStatus>,
+    /// Why it is stale.
+    pub stale_causes: Vec<StaleCause>,
+    /// Its checks, with results for the latest materialization.
+    pub checks: Vec<AssetCheck>,
+    /// Its freshness policy and lateness.
+    pub freshness: Freshness,
 }
 
 /// What to re-execute.
@@ -563,7 +573,24 @@ impl Client {
         let data = self
             .run(ops::ASSETS_LATEST, json!({ "keys": key_inputs(keys) }))
             .await?;
-        decode(data["assetsLatestInfo"].clone())
+        let mut latest: Vec<AssetLatestInfo> = decode(data["assetsLatestInfo"].clone())?;
+        // Health comes from `assetsOrError`; an instance without it (or an
+        // error there) just leaves health unknown.
+        let mut health: BTreeMap<Vec<String>, AssetHealth> = BTreeMap::new();
+        if let Some(nodes) = data["assetsOrError"]["nodes"].as_array() {
+            for node in nodes {
+                let Ok(key) = serde_json::from_value::<AssetKey>(node["key"].clone()) else {
+                    continue;
+                };
+                if let Ok(h) = serde_json::from_value::<AssetHealth>(node["assetHealth"].clone()) {
+                    health.insert(key.path, h);
+                }
+            }
+        }
+        for info in &mut latest {
+            info.health = health.remove(&info.asset_key.path);
+        }
+        Ok(latest)
     }
 
     /// Partition stats and the latest `limit` materializations/observations.
@@ -597,10 +624,47 @@ impl Client {
                 .total_cmp(&a.epoch_secs().unwrap_or_default())
         });
         events.truncate(limit as usize);
+        let mut checks: Vec<AssetCheck> =
+            if node["assetChecksOrError"]["__typename"] == "AssetChecks" {
+                decode(node["assetChecksOrError"]["checks"].clone())?
+            } else {
+                Vec::new()
+            };
+        self.fill_check_executions(key, &mut checks).await;
         Ok(AssetDetail {
             partition_stats,
             events,
+            stale: serde_json::from_value(node["staleStatus"].clone()).ok(),
+            stale_causes: serde_json::from_value(node["staleCauses"].clone()).unwrap_or_default(),
+            checks,
+            freshness: freshness(node),
         })
+    }
+
+    /// Checks that ran apart from the latest materialization show their
+    /// latest execution instead of none (the first few, concurrently; a
+    /// failure leaves the check as it was).
+    async fn fill_check_executions(&self, key: &AssetKey, checks: &mut [AssetCheck]) {
+        const MAX: usize = 10;
+        let missing: Vec<usize> = (0..checks.len())
+            .filter(|i| checks[*i].execution_for_latest_materialization.is_none())
+            .take(MAX)
+            .collect();
+        let fetches = missing.iter().map(|i| {
+            self.run(
+                ops::ASSET_CHECK_LATEST,
+                json!({ "key": {"path": key.path}, "name": checks[*i].name }),
+            )
+        });
+        let results = futures_util::future::join_all(fetches).await;
+        for (i, result) in missing.into_iter().zip(results) {
+            if let Ok(data) = result
+                && let Some(latest) = data["assetCheckExecutions"].get(0)
+            {
+                checks[i].execution_for_latest_materialization =
+                    serde_json::from_value(latest.clone()).ok();
+            }
+        }
     }
 
     /// Every partition of an asset with its status, in key order.
@@ -1135,6 +1199,50 @@ fn decode_events(list: &Value) -> Vec<bdag_client_models::RunEvent> {
 }
 
 /// The value of a `…OrError` union when it is `expected`, else the error.
+/// An asset node's freshness policy, described, and how late it is.
+fn freshness(node: &Value) -> Freshness {
+    let internal = &node["internalFreshnessPolicy"];
+    let legacy = &node["freshnessPolicy"];
+    let hours = |secs: f64| models::format::duration(secs);
+    let policy = match internal["__typename"].as_str() {
+        Some("TimeWindowFreshnessPolicy") => internal["failWindowSeconds"].as_f64().map(|fail| {
+            internal["warnWindowSeconds"].as_f64().map_or_else(
+                || format!("within {}", hours(fail)),
+                |warn| format!("within {} (warn after {})", hours(fail), hours(warn)),
+            )
+        }),
+        Some("CronFreshnessPolicy") => internal["deadlineCron"].as_str().map(|cron| {
+            format!(
+                "by {cron} {} (window {})",
+                internal["timezone"].as_str().unwrap_or("UTC"),
+                hours(
+                    internal["lowerBoundDeltaSeconds"]
+                        .as_f64()
+                        .unwrap_or_default()
+                )
+            )
+        }),
+        _ => legacy["maximumLagMinutes"].as_f64().map(|lag| {
+            let base = format!("lag under {}", hours(lag * 60.0));
+            legacy["cronSchedule"].as_str().map_or_else(
+                || base.clone(),
+                |cron| {
+                    format!(
+                        "{base} by {cron} {}",
+                        legacy["cronScheduleTimezone"].as_str().unwrap_or("UTC")
+                    )
+                },
+            )
+        }),
+    };
+    Freshness {
+        policy,
+        minutes_late: node["freshnessInfo"]["currentMinutesLate"]
+            .as_f64()
+            .filter(|m| *m > 0.0),
+    }
+}
+
 fn union_ok<'a>(value: &'a Value, expected: &str) -> Result<&'a Value, ClientError> {
     match value["__typename"].as_str() {
         Some(t) if t == expected => Ok(value),

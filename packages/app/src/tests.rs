@@ -1838,3 +1838,73 @@ fn unchanged_polls_skip_the_redraw_and_repeat_errors_do_not_toast() {
     assert_eq!(update.invalidation, Invalidation::None);
     assert_eq!(app.toasts.len(), toasts);
 }
+
+#[test]
+fn unhealthy_assets_are_marked_and_the_overview_explains_why() {
+    use bdag_client::models::{
+        AssetCheck, AssetHealth, AssetLatestInfo, CheckCounts, CheckEvaluation, CheckExecution,
+        CheckStatus, Freshness, HealthStatus, StaleStatus,
+    };
+    let mut app = app_with_data("staging");
+    let key = AssetKey::parse("silver/eu/orders/orders_daily");
+    let info: AssetLatestInfo = serde_json::from_value(json!({
+        "assetKey": {"path": key.path}, "unstartedRunIds": [], "inProgressRunIds": []
+    }))
+    .unwrap();
+    let info = AssetLatestInfo {
+        health: Some(AssetHealth {
+            asset_health: HealthStatus::Degraded,
+            asset_checks_status: HealthStatus::Degraded,
+            freshness_status: HealthStatus::Degraded,
+            asset_checks_status_metadata: Some(CheckCounts {
+                num_failed_checks: 1,
+                total_num_checks: 2,
+                ..CheckCounts::default()
+            }),
+            ..AssetHealth::default()
+        }),
+        ..info
+    };
+    let _ = app.on_message(Msg::Latest(vec![key.clone()], Ok(vec![info])));
+    let _ = app.go(Target::Asset {
+        key: key.to_slash(),
+    });
+    let _ = app.on_message(Msg::AssetDetail(
+        key,
+        Ok(bdag_client::AssetDetail {
+            stale: Some(StaleStatus::Stale),
+            freshness: Freshness {
+                policy: Some("within 2h".to_owned()),
+                minutes_late: Some(30.0),
+            },
+            checks: vec![AssetCheck {
+                name: "row_count".to_owned(),
+                description: None,
+                blocking: true,
+                execution_for_latest_materialization: Some(CheckExecution {
+                    run_id: "r".to_owned(),
+                    status: CheckStatus::Failed,
+                    timestamp: 1.0,
+                    evaluation: Some(CheckEvaluation {
+                        severity: "ERROR".to_owned(),
+                        description: Some("0 rows".to_owned()),
+                    }),
+                }),
+            }],
+            ..bdag_client::AssetDetail::default()
+        }),
+    ));
+    let text = screen(&mut app, 180, 50);
+    assert!(text.contains("○!silver/eu/orders/orders_daily"), "{text}");
+    assert!(
+        text.contains("degraded · checks 1/2 failing · overdue"),
+        "{text}"
+    );
+    assert!(text.contains("stale"), "{text}");
+    assert!(text.contains("30m 00s late within 2h"), "{text}");
+    assert!(text.contains("✗ row_count blocking · 0 rows"), "{text}");
+    // The health filter finds it.
+    app.assets.filter.set("health:unhealthy");
+    let _ = app.recompute_assets();
+    assert_eq!(app.assets.visible.len(), 1);
+}

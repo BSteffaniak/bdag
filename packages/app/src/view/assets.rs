@@ -10,7 +10,9 @@ use bmux_tui::style::{Modifier, Style};
 use bmux_tui::text::{Line, Span};
 use bmux_tui_components::uniform_list::UniformList;
 
-use super::{asset_dot, panel_bg, partition_tone, placeholder, row_bg, strong};
+use super::{
+    asset_dot, check_mark, health_mark, panel_bg, partition_tone, placeholder, row_bg, strong,
+};
 use crate::state::{App, AssetTab, Focus, LineageRow, ListKind, Scope};
 use crate::ui;
 
@@ -264,6 +266,7 @@ pub(super) fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         let group_w = if w > 90 { 20 } else { 0 };
         let when_w = 9;
         let key_w = w.saturating_sub(3 + group_w + when_w + 3);
+        let health = health_mark(app_ref.asset_health(&node.asset_key));
         let key_style = if selected {
             strong(&theme).bg(bg)
         } else {
@@ -282,7 +285,16 @@ pub(super) fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             } else {
                 Span::styled(if selected { "▌" } else { " " }, theme.accent().bg(bg))
             },
-            Span::styled(format!("{dot} "), theme.tone_text(tone).bg(bg)),
+            Span::styled(dot, theme.tone_text(tone).bg(bg)),
+            health.map_or_else(
+                || Span::styled(" ", Style::new().bg(bg)),
+                |(mark, tone)| {
+                    Span::styled(
+                        mark,
+                        theme.tone_text(tone).bg(bg).add_modifier(Modifier::BOLD),
+                    )
+                },
+            ),
             Span::styled(
                 ui::pad(&ui::ellipsize_middle(&key, key_w), key_w),
                 key_style,
@@ -447,6 +459,114 @@ fn overview(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect, key: &AssetKey) {
                     info.unstarted_run_ids.len()
                 )),
             );
+        }
+    }
+    let detail = app.assets.detail.data.as_ref();
+    let health = app.asset_health(key);
+    if let Some(h) = health.filter(|h| h.asset_health != bdag_client::models::HealthStatus::Unknown)
+    {
+        let tone = match h.asset_health {
+            bdag_client::models::HealthStatus::Healthy => Tone::Success,
+            bdag_client::models::HealthStatus::Warning => Tone::Warning,
+            bdag_client::models::HealthStatus::Degraded => Tone::Error,
+            _ => Tone::Muted,
+        };
+        let problems = h.problems();
+        let mut spans = vec![Span::styled(
+            h.asset_health.label().to_owned(),
+            theme.tone_text(tone).bg(bg).add_modifier(Modifier::BOLD),
+        )];
+        if !problems.is_empty() {
+            spans.push(Span::styled(
+                format!(" · {}", problems.join(" · ")),
+                theme.tone_text(tone).bg(bg),
+            ));
+        }
+        put(cx, &mut y, "health", Line::from_spans(spans));
+    }
+    if let Some(stale) = detail.and_then(|d| d.stale) {
+        use bdag_client::models::StaleStatus;
+        let (label, tone) = match stale {
+            StaleStatus::Fresh => ("up to date", Tone::Success),
+            StaleStatus::Stale => ("stale", Tone::Warning),
+            StaleStatus::Missing => ("missing", Tone::Muted),
+        };
+        put(
+            cx,
+            &mut y,
+            "data",
+            Line::from_spans(vec![Span::styled(label, theme.tone_text(tone).bg(bg))]),
+        );
+        for cause in detail
+            .map_or(&[][..], |d| d.stale_causes.as_slice())
+            .iter()
+            .take(3)
+        {
+            let dep = cause
+                .dependency
+                .as_ref()
+                .map_or_default(|d| format!(" ({})", d.to_slash()));
+            put(cx, &mut y, "", muted(format!("{}{dep}", cause.reason)));
+        }
+    }
+    if let Some(f) = detail
+        .map(|d| &d.freshness)
+        .filter(|f| f.policy.is_some() || f.minutes_late.is_some())
+    {
+        let mut spans = Vec::new();
+        if let Some(late) = f.minutes_late {
+            spans.push(Span::styled(
+                format!(
+                    "{} late ",
+                    bdag_client::models::format::duration(late * 60.0)
+                ),
+                theme
+                    .tone_text(Tone::Error)
+                    .bg(bg)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        }
+        if let Some(policy) = &f.policy {
+            spans.push(Span::styled(policy.clone(), theme.text().bg(bg)));
+        }
+        put(cx, &mut y, "freshness", Line::from_spans(spans));
+    }
+    if let Some(checks) = detail.map(|d| &d.checks).filter(|c| !c.is_empty()) {
+        let passed = checks
+            .iter()
+            .filter(|c| {
+                c.execution_for_latest_materialization
+                    .as_ref()
+                    .is_some_and(|e| e.status == bdag_client::models::CheckStatus::Succeeded)
+            })
+            .count();
+        put(
+            cx,
+            &mut y,
+            "checks",
+            muted(format!("{passed}/{} passing", checks.len())),
+        );
+        for check in checks {
+            let execution = check.execution_for_latest_materialization.as_ref();
+            let (mark, tone) = check_mark(execution);
+            let mut spans = vec![
+                Span::styled(format!("{mark} "), theme.tone_text(tone).bg(bg)),
+                Span::styled(check.name.clone(), theme.text().bg(bg)),
+            ];
+            if check.blocking {
+                spans.push(Span::styled(" blocking", theme.muted().bg(bg)));
+            }
+            if let Some(message) = execution
+                .and_then(|e| e.evaluation.as_ref())
+                .and_then(|e| e.description.as_deref())
+                .filter(|_| tone != Tone::Success)
+            {
+                spans.push(Span::styled(
+                    format!(" · {}", message.lines().next().unwrap_or_default()),
+                    theme.tone_text(tone).bg(bg),
+                ));
+            }
+            put(cx, &mut y, "", Line::from_spans(spans));
         }
     }
     y += 1;

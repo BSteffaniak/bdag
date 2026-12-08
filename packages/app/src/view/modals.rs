@@ -34,7 +34,7 @@ const NOTES: &[(Scope, &str, &str)] = &[
     (
         Scope::Assets,
         "filter",
-        "key:\"*orders*\" group:x location:y kind:z +key:a key:b+2 status:failed not x",
+        "key:\"*orders*\" group:x location:y kind:z +key:a key:b+2 status:failed health:unhealthy not x",
     ),
     (
         Scope::Assets,

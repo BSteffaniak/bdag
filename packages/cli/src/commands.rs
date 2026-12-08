@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use bdag_client::models::format::{ago, duration, now};
-use bdag_client::models::{AssetStatus, RunStatus, RunSummary};
+use bdag_client::models::{AssetLive, RunStatus, RunSummary};
 use bdag_client::{Client, ClientError, RunsFilter, SCHEMA_VERSION};
 use bdag_config::{EnvProfile, Loaded};
 use bdag_graph::{AssetGraph, Selection};
@@ -283,10 +283,10 @@ async fn assets(ctx: &Ctx, selection: &str) -> Result<()> {
     let client = ctx.client()?;
     let graph = AssetGraph::new(client.asset_graph().await?);
     let parsed = Selection::parse(selection);
-    let candidates = graph.select(&parsed, &|_| AssetStatus::Unknown);
+    let candidates = graph.select(&parsed, &|_| AssetLive::default());
     // Status terms need live data; fetch it for the candidates only.
     let selected: Vec<usize> = if parsed.needs_status() {
-        let pre = graph.select(&strip_status(selection), &|_| AssetStatus::Unknown);
+        let pre = graph.select(&parsed.without_live(), &|_| AssetLive::default());
         let keys: Vec<_> = pre
             .iter()
             .map(|i| graph.nodes()[*i].asset_key.clone())
@@ -294,12 +294,10 @@ async fn assets(ctx: &Ctx, selection: &str) -> Result<()> {
         let mut statuses = std::collections::BTreeMap::new();
         for chunk in keys.chunks(200) {
             for info in client.assets_latest(chunk).await? {
-                statuses.insert(info.asset_key.clone(), info.status());
+                statuses.insert(info.asset_key.clone(), info.live());
             }
         }
-        graph.select(&parsed, &|k| {
-            statuses.get(k).copied().unwrap_or(AssetStatus::Unknown)
-        })
+        graph.select(&parsed, &|k| statuses.get(k).copied().unwrap_or_default())
     } else {
         candidates
     };
@@ -324,17 +322,6 @@ async fn assets(ctx: &Ctx, selection: &str) -> Result<()> {
     }
     eprintln!("{DIM}{} of {} assets{RESET}", selected.len(), graph.len());
     Ok(())
-}
-
-/// The selection without `status:` terms (to narrow the status fetch).
-fn strip_status(selection: &str) -> Selection {
-    Selection::parse(
-        &selection
-            .split_whitespace()
-            .filter(|t| !t.to_ascii_lowercase().contains("status:"))
-            .collect::<Vec<_>>()
-            .join(" "),
-    )
 }
 
 const fn status_color(status: RunStatus) -> &'static str {

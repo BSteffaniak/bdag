@@ -132,6 +132,36 @@ pub const fn asset_dot(status: AssetStatus) -> (&'static str, Tone) {
     }
 }
 
+/// A mark for an unhealthy asset (failing checks, overdue, failing
+/// materializations), or `None` when healthy or unknown.
+#[must_use]
+pub fn health_mark(
+    health: Option<&bdag_client::models::AssetHealth>,
+) -> Option<(&'static str, Tone)> {
+    use bdag_client::models::HealthStatus;
+    match health.map(|h| h.asset_health)? {
+        HealthStatus::Degraded => Some(("!", Tone::Error)),
+        HealthStatus::Warning => Some(("!", Tone::Warning)),
+        _ => None,
+    }
+}
+
+/// Glyph and tone for a check execution (or a check that never ran).
+#[must_use]
+pub fn check_mark(execution: Option<&bdag_client::models::CheckExecution>) -> (&'static str, Tone) {
+    use bdag_client::models::CheckStatus;
+    match execution {
+        None => ("○", Tone::Muted),
+        Some(e) if e.is_warning() => ("✗", Tone::Warning),
+        Some(e) => match e.status {
+            CheckStatus::Succeeded => ("✓", Tone::Success),
+            CheckStatus::Failed | CheckStatus::ExecutionFailed => ("✗", Tone::Error),
+            CheckStatus::InProgress => ("●", Tone::Info),
+            CheckStatus::Skipped | CheckStatus::Unknown => ("·", Tone::Muted),
+        },
+    }
+}
+
 /// Tone for a partition state.
 #[must_use]
 pub const fn partition_tone(state: PartitionState) -> Tone {

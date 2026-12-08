@@ -6,7 +6,7 @@ use bdag_assistant_models::{HostQuery, Screen, Target};
 use bdag_client::RunsFilter;
 use bdag_client::models::format::{ago, clock, duration, now, timestamp};
 use bdag_client::models::{
-    AssetKey, AssetNode, AssetStatus, InstigationStatus, InstigationType, Instigator, LogLevel,
+    AssetKey, AssetLive, AssetNode, InstigationStatus, InstigationType, Instigator, LogLevel,
     PartitionState, RunEvent, RunStatus, RunSummary, StepStatus, TickStatus,
 };
 use bdag_graph::{AssetGraph, Direction, Selection, fuzzy_score};
@@ -38,6 +38,7 @@ pub(super) const SPECS: [ToolSpec; 15] = [
         name: "search_assets",
         description: "Find assets with Dagster's selection syntax (`key:*orders*`, \
                       `group:x`, `code_location:analytics`, `kind:dbt`, `status:failed`, \
+                      `health:unhealthy` (failing checks or overdue), \
                       `partitioned`, `+key` upstream, `key+` downstream, `a or b`, `not x`) or \
                       plain words (fuzzy-matched against keys). Returns key, group, code \
                       location and whether each is partitioned.",
@@ -350,7 +351,7 @@ async fn find_asset(
 async fn search_assets(env: &ToolEnv, input: SearchInput) -> Result<Value, ToolError> {
     let graph = env.graph(input.refresh.unwrap_or(false)).await?;
     let selection = Selection::parse(&input.query);
-    let statuses: BTreeMap<AssetKey, AssetStatus> = if selection.needs_status() {
+    let statuses: BTreeMap<AssetKey, AssetLive> = if selection.needs_status() {
         let keys: Vec<AssetKey> = graph.nodes().iter().map(|n| n.asset_key.clone()).collect();
         env.env()
             .client
@@ -358,12 +359,12 @@ async fn search_assets(env: &ToolEnv, input: SearchInput) -> Result<Value, ToolE
             .await
             .map_err(dagster_error)?
             .into_iter()
-            .map(|info| (info.asset_key.clone(), info.status()))
+            .map(|info| (info.asset_key.clone(), info.live()))
             .collect()
     } else {
         BTreeMap::new()
     };
-    let status = |key: &AssetKey| statuses.get(key).copied().unwrap_or(AssetStatus::Unknown);
+    let status = |key: &AssetKey| statuses.get(key).copied().unwrap_or_default();
     let mut matched: Vec<&AssetNode> = graph
         .select(&selection, &status)
         .into_iter()
@@ -452,6 +453,15 @@ async fn get_asset(env: &ToolEnv, input: KeyInput) -> Result<Value, ToolError> {
                 })));
                 out["in_progress_run_ids"] = json!(info.in_progress_run_ids);
                 out["queued_run_ids"] = json!(info.unstarted_run_ids);
+                if let Some(h) = &info.health {
+                    out["health"] = json!({
+                        "overall": h.asset_health.label(),
+                        "materialization": h.materialization_status.label(),
+                        "checks": h.asset_checks_status.label(),
+                        "freshness": h.freshness_status.label(),
+                        "problems": h.problems(),
+                    });
+                }
             }
         }
         Err(error) => out["status_error"] = json!(error.to_string()),
@@ -465,6 +475,7 @@ async fn get_asset(env: &ToolEnv, input: KeyInput) -> Result<Value, ToolError> {
                 "materializing": s.num_materializing,
                 "missing": s.num_missing(),
             })));
+            health_facts(&detail, &mut out);
             out["recent_events"] = json!(
                 detail
                     .events
@@ -486,6 +497,48 @@ async fn get_asset(env: &ToolEnv, input: KeyInput) -> Result<Value, ToolError> {
         Err(error) => out["events_error"] = json!(error.to_string()),
     }
     Ok(out)
+}
+
+/// Staleness, freshness and checks from an asset's detail, into `out`.
+fn health_facts(detail: &bdag_client::AssetDetail, out: &mut Value) {
+    out["stale_status"] = json!(detail.stale.map(|s| format!("{s:?}").to_lowercase()));
+    out["stale_causes"] = json!(
+        detail
+            .stale_causes
+            .iter()
+            .take(10)
+            .map(|c| json!({
+                "category": c.category,
+                "reason": c.reason,
+                "dependency": c.dependency.as_ref().map(AssetKey::to_slash),
+            }))
+            .collect::<Vec<_>>()
+    );
+    out["freshness"] = json!({
+        "policy": detail.freshness.policy,
+        "minutes_late": detail.freshness.minutes_late,
+    });
+    out["checks"] = json!(
+        detail
+            .checks
+            .iter()
+            .map(|c| {
+                let e = c.execution_for_latest_materialization.as_ref();
+                json!({
+                    "name": c.name,
+                    "blocking": c.blocking,
+                    "status": e.map(|e| format!("{:?}", e.status).to_lowercase()),
+                    "severity": e.and_then(|e| e.evaluation.as_ref()).map(|v| v.severity.clone()),
+                    "message": e
+                        .and_then(|e| e.evaluation.as_ref())
+                        .and_then(|v| v.description.as_deref())
+                        .map(|d| cut(d, 300)),
+                    "run_id": e.map(|e| e.run_id.clone()),
+                    "time": e.map(|e| when(e.timestamp)),
+                })
+            })
+            .collect::<Vec<_>>()
+    );
 }
 
 async fn asset_lineage(env: &ToolEnv, input: LineageInput) -> Result<Value, ToolError> {

@@ -315,6 +315,259 @@ pub struct AssetLatestInfo {
     /// The latest run that targeted the asset.
     #[serde(default)]
     pub latest_run: Option<RunRef>,
+    /// Dagster's health rollup (materialization, checks, freshness), when
+    /// the instance computes it.
+    #[serde(default)]
+    pub health: Option<AssetHealth>,
+}
+
+/// What live data says about an asset, for selection filters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AssetLive {
+    /// The coarse run/materialization status.
+    pub status: AssetStatus,
+    /// Dagster's overall health.
+    pub health: HealthStatus,
+}
+
+impl Default for AssetLive {
+    fn default() -> Self {
+        Self {
+            status: AssetStatus::Unknown,
+            health: HealthStatus::Unknown,
+        }
+    }
+}
+
+impl AssetLatestInfo {
+    /// Status and health together.
+    #[must_use]
+    pub fn live(&self) -> AssetLive {
+        AssetLive {
+            status: self.status(),
+            health: self
+                .health
+                .as_ref()
+                .map_or(HealthStatus::Unknown, |h| h.asset_health),
+        }
+    }
+}
+
+/// One dimension of asset health.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum HealthStatus {
+    /// Fine.
+    Healthy,
+    /// Needs attention soon.
+    Warning,
+    /// Broken.
+    Degraded,
+    /// Does not apply (no checks, no freshness policy).
+    NotApplicable,
+    /// Not known yet.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
+impl HealthStatus {
+    /// Whether this needs attention.
+    #[must_use]
+    pub const fn is_problem(self) -> bool {
+        matches!(self, Self::Warning | Self::Degraded)
+    }
+
+    /// Lowercase label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Healthy => "healthy",
+            Self::Warning => "warning",
+            Self::Degraded => "degraded",
+            Self::NotApplicable => "n/a",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+/// Dagster's health rollup for an asset.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetHealth {
+    /// The overall status (the worst of the others).
+    #[serde(default)]
+    pub asset_health: HealthStatus,
+    /// Whether materializations succeed.
+    #[serde(default)]
+    pub materialization_status: HealthStatus,
+    /// Whether checks pass.
+    #[serde(default)]
+    pub asset_checks_status: HealthStatus,
+    /// Whether the asset is fresh.
+    #[serde(default)]
+    pub freshness_status: HealthStatus,
+    /// Check counts behind `asset_checks_status`.
+    #[serde(default)]
+    pub asset_checks_status_metadata: Option<CheckCounts>,
+}
+
+/// How many checks failed, warn or never ran.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckCounts {
+    /// Failed with error severity.
+    #[serde(default)]
+    pub num_failed_checks: u32,
+    /// Failed with warning severity.
+    #[serde(default)]
+    pub num_warning_checks: u32,
+    /// Not executed for the latest materialization.
+    #[serde(default)]
+    pub num_not_executed_checks: u32,
+    /// All checks.
+    #[serde(default)]
+    pub total_num_checks: u32,
+}
+
+impl AssetHealth {
+    /// Short phrases for what is wrong, worst first: `checks 2/5 failed`,
+    /// `overdue`, `materialization failing`.
+    #[must_use]
+    pub fn problems(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.materialization_status == HealthStatus::Degraded {
+            out.push("materialization failing".to_owned());
+        }
+        if self.asset_checks_status.is_problem() {
+            let counts = self.asset_checks_status_metadata.unwrap_or_default();
+            let bad = counts.num_failed_checks + counts.num_warning_checks;
+            out.push(if counts.total_num_checks > 0 {
+                format!("checks {bad}/{} failing", counts.total_num_checks)
+            } else {
+                "checks failing".to_owned()
+            });
+        }
+        match self.freshness_status {
+            HealthStatus::Degraded => out.push("overdue".to_owned()),
+            HealthStatus::Warning => out.push("freshness warning".to_owned()),
+            _ => {}
+        }
+        if self.materialization_status == HealthStatus::Warning {
+            out.push("some partitions failed".to_owned());
+        }
+        out
+    }
+}
+
+/// Whether an asset is up to date with its code and upstream data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum StaleStatus {
+    /// Never materialized.
+    Missing,
+    /// Code or upstream data changed since.
+    Stale,
+    /// Up to date.
+    Fresh,
+}
+
+/// Why an asset is stale.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StaleCause {
+    /// `CODE`, `DATA` or `DEPENDENCIES`.
+    pub category: String,
+    /// What changed.
+    pub reason: String,
+    /// The upstream asset involved, if any.
+    #[serde(default)]
+    pub dependency: Option<AssetKey>,
+}
+
+/// An asset check and its result for the latest materialization.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetCheck {
+    /// Check name.
+    pub name: String,
+    /// Description.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// Whether a failure blocks downstream materialization.
+    #[serde(default)]
+    pub blocking: bool,
+    /// The execution for the latest materialization.
+    #[serde(default)]
+    pub execution_for_latest_materialization: Option<CheckExecution>,
+}
+
+/// One execution of an asset check.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckExecution {
+    /// The run it executed in.
+    pub run_id: String,
+    /// Outcome.
+    pub status: CheckStatus,
+    /// When the check run started (epoch seconds).
+    pub timestamp: f64,
+    /// The evaluation (severity, description), when it ran.
+    #[serde(default)]
+    pub evaluation: Option<CheckEvaluation>,
+}
+
+/// What a check reported.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckEvaluation {
+    /// `WARN` or `ERROR`.
+    pub severity: String,
+    /// The check's message.
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+/// The outcome of a check execution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CheckStatus {
+    /// Running.
+    InProgress,
+    /// Passed.
+    Succeeded,
+    /// Failed.
+    Failed,
+    /// The check itself errored.
+    ExecutionFailed,
+    /// Skipped.
+    Skipped,
+    /// A status this version does not know.
+    #[serde(other)]
+    Unknown,
+}
+
+impl CheckExecution {
+    /// Whether this execution failed only with warning severity.
+    #[must_use]
+    pub fn is_warning(&self) -> bool {
+        self.status == CheckStatus::Failed
+            && self
+                .evaluation
+                .as_ref()
+                .is_some_and(|e| e.severity == "WARN")
+    }
+}
+
+/// An asset's freshness: its policy and how late it is.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Freshness {
+    /// The policy, described (`within 2h`, `by 0 9 * * * UTC`).
+    pub policy: Option<String>,
+    /// Minutes past the deadline (legacy policies), when late.
+    pub minutes_late: Option<f64>,
 }
 
 impl AssetLatestInfo {

@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use bdag_assistant_models::{Screen, Target};
-use bdag_client::models::{AssetKey, AssetStatus, RunStatus};
+use bdag_client::models::{AssetKey, AssetLive, RunStatus};
 use bdag_client::{Client, RunsFilter};
 use bdag_graph::Selection;
 use bdag_theme::Tone;
@@ -120,9 +120,9 @@ impl App {
         let selection = Selection::parse(self.assets.filter.value());
         let latest = &self.latest;
         let status = |k: &AssetKey| {
-            latest.get(k).map_or(
-                AssetStatus::Unknown,
-                bdag_client::models::AssetLatestInfo::status,
+            latest.get(k).map_or_else(
+                AssetLive::default,
+                bdag_client::models::AssetLatestInfo::live,
             )
         };
         let scope = self.assets.scope.clone();
@@ -152,10 +152,7 @@ impl App {
         if selection.needs_status() {
             // Status filters need status for every candidate, not just the window.
             let keys: Vec<AssetKey> = graph
-                .select(
-                    &Selection::parse(&strip_status(self.assets.filter.value())),
-                    &|_| AssetStatus::Unknown,
-                )
+                .select(&selection.without_live(), &|_| AssetLive::default())
                 .into_iter()
                 .map(|i| graph.nodes()[i].asset_key.clone())
                 .filter(|k| self.needs_latest(k))
@@ -609,13 +606,6 @@ pub fn runs_filter(text: &str) -> RunsFilter {
 }
 
 /// The selection without `status:` terms.
-fn strip_status(text: &str) -> String {
-    text.split_whitespace()
-        .filter(|t| !t.to_ascii_lowercase().contains("status:"))
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 /// `Update` helpers.
 pub trait UpdateExt {
     /// Add a command when there is one.

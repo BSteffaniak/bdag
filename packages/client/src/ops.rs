@@ -73,6 +73,38 @@ query AssetsLatest($keys: [AssetKeyInput!]!) {
       status
     }
   }
+  assetsOrError(assetKeys: $keys) {
+    __typename
+    ... on AssetConnection {
+      nodes {
+        key {
+          path
+        }
+        assetHealth {
+          assetHealth
+          materializationStatus
+          assetChecksStatus
+          freshnessStatus
+          assetChecksStatusMetadata {
+            __typename
+            ... on AssetHealthCheckDegradedMeta {
+              numFailedChecks
+              numWarningChecks
+              totalNumChecks
+            }
+            ... on AssetHealthCheckWarningMeta {
+              numWarningChecks
+              totalNumChecks
+            }
+            ... on AssetHealthCheckUnknownMeta {
+              numNotExecutedChecks
+              totalNumChecks
+            }
+          }
+        }
+      }
+    }
+  }
 }
 ";
 
@@ -87,6 +119,53 @@ query AssetDetail($key: AssetKeyInput!, $limit: Int!) {
         numPartitions
         numFailed
         numMaterializing
+      }
+      staleStatus
+      staleCauses {
+        category
+        reason
+        dependency {
+          path
+        }
+      }
+      freshnessInfo {
+        currentMinutesLate
+      }
+      freshnessPolicy {
+        maximumLagMinutes
+        cronSchedule
+        cronScheduleTimezone
+      }
+      internalFreshnessPolicy {
+        __typename
+        ... on TimeWindowFreshnessPolicy {
+          failWindowSeconds
+          warnWindowSeconds
+        }
+        ... on CronFreshnessPolicy {
+          deadlineCron
+          lowerBoundDeltaSeconds
+          timezone
+        }
+      }
+      assetChecksOrError {
+        __typename
+        ... on AssetChecks {
+          checks {
+            name
+            description
+            blocking
+            executionForLatestMaterialization {
+              runId
+              status
+              timestamp
+              evaluation {
+                severity
+                description
+              }
+            }
+          }
+        }
       }
       assetMaterializations(limit: $limit) {
         __typename
@@ -113,6 +192,22 @@ query AssetDetail($key: AssetKeyInput!, $limit: Int!) {
     }
     ... on AssetNotFoundError {
       message
+    }
+  }
+}
+";
+
+/// The latest execution of one asset check (when none targeted the latest
+/// materialization).
+pub const ASSET_CHECK_LATEST: &str = r"
+query AssetCheckLatest($key: AssetKeyInput!, $name: String!) {
+  assetCheckExecutions(assetKey: $key, checkName: $name, limit: 1) {
+    runId
+    status
+    timestamp
+    evaluation {
+      severity
+      description
     }
   }
 }
@@ -554,7 +649,8 @@ mutation ReloadLocation($name: String!) {
 ";
 
 /// Every operation, for validation.
-pub const ALL: [&str; 27] = [
+pub const ALL: [&str; 28] = [
+    ASSET_CHECK_LATEST,
     SUBSCRIBE_RUN_LOGS,
     SUBSCRIBE_LOCATIONS,
     VERSION,

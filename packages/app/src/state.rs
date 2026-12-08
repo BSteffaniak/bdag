@@ -913,6 +913,12 @@ impl App {
             .map_or(AssetStatus::Unknown, AssetLatestInfo::status)
     }
 
+    /// Dagster's health rollup for an asset, when known.
+    #[must_use]
+    pub fn asset_health(&self, key: &AssetKey) -> Option<&bdag_client::models::AssetHealth> {
+        self.latest.get(key).and_then(|l| l.health.as_ref())
+    }
+
     /// The selected asset key.
     #[must_use]
     pub fn selected_asset(&self) -> Option<&AssetKey> {
