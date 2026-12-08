@@ -2,13 +2,14 @@
  1 ◇ Assets 4   2 ▶ Ru╭  Keys  ──────────────────────────────────────────────────────────────────────────────────────╮
 ─━━━━━━━━━━━━━────────│ Assets ───────────────────────────────────────────────────────────────────────────────────── │──────────────────────
 ╭ Locations ──────────│  filter       key:"*orders*" group:x location:y kind:z +key:a key:b+2 status:failed health:u │─────────────────────╮
-│ ▸ All assets        │  ctrl+click   add or remove an asset · ctrl+drag a region · alt+click a range                │s   Events           │
+│ ▸ All assets        │  ctrl+click   add or remove an asset · ctrl+drag a region · alt+click a range                │s   Auto             │
 │   analytics         │  V            Switch between the list and the lineage graph                                  │                     │
 │     sales           │  m            Materialize the asset, or the selection                                        │                     │
 │   ingest_eu         │  i            Show the asset's overview                                                      │                     │
 │     billing         │  L            Show the asset's lineage tree                                                  │                     │
 │     sales           │  P            Show the asset's partitions                                                    │                     │
 │                     │  v            Show materialization events                                                    │stream               │
+│                     │  a            Show automation condition evaluations                                          │                     │
 │                     │  <            The detail's previous tab                                                      │                     │
 │                     │  >            The detail's next tab                                                          │                     │
 │                     │  u            List everything upstream                                                       │                     │
@@ -29,8 +30,7 @@
 │                     │  l  →         Move to the nearest asset to the right                                         │                     │
 │                     │  k  ↑         Move to the nearest asset above                                                │                     │
 │                     │  j  ↓         Move to the nearest asset below                                                │                     │
-│                     │  H  shift+l…  Pan left                                                                       │                     │
-│                     │   j  scroll   ^D  page   q  close                                                     80/207 │                     │
+│                     │   j  scroll   ^D  page   q  close                                                     80/208 │                     │
 ╰─────────────────────╰──────────────────────────────────────────────────────────────────────────────────────────────╯─────────────────────╯
  asset bronze/eu/orders/orders_raw                                                                                              theme vault
 

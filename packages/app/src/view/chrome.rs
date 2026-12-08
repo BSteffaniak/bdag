@@ -420,7 +420,7 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                         (A::AssetRuns, "runs"),
                         (A::Escape, "back"),
                     ],
-                    AssetTab::Events => vec![
+                    AssetTab::Events | AssetTab::Automation => vec![
                         (A::Open, "run"),
                         (A::NextDetailTab, "tabs"),
                         (A::Escape, "back"),

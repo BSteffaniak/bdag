@@ -39,6 +39,11 @@ pub enum Msg {
     AssetDetail(AssetKey, Result<AssetDetail, String>),
     /// One asset's partitions.
     AssetPartitions(AssetKey, Result<Vec<PartitionStatus>, String>),
+    /// An asset's automation condition evaluations.
+    ConditionEvaluations(
+        AssetKey,
+        Result<Vec<bdag_client::models::ConditionEvaluation>, String>,
+    ),
     /// The runs list.
     Runs(Result<Vec<RunSummary>, String>),
     /// A run's detail (preview or page).

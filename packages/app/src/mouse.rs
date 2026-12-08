@@ -280,6 +280,7 @@ impl App {
             ListKind::Assets => self.assets.rows.selected,
             ListKind::Lineage => self.assets.lineage_cursor,
             ListKind::Events => self.assets.events_cursor,
+            ListKind::Evaluations => self.assets.evaluation_cursor,
             ListKind::Partitions => self.assets.partition_cursor,
             ListKind::Runs => self.runs.rows.selected,
             ListKind::RunSteps => page.map_or(0, |p| p.step_cursor),
@@ -395,6 +396,7 @@ const fn focus_of(kind: ListKind) -> Focus {
         | ListKind::Layout => Focus::List,
         ListKind::Lineage
         | ListKind::Events
+        | ListKind::Evaluations
         | ListKind::Partitions
         | ListKind::RunLogs
         | ListKind::Ticks => Focus::Detail,

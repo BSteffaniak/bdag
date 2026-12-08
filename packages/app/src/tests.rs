@@ -2522,3 +2522,43 @@ fn the_run_queue_and_daemons_are_visible() {
         other => panic!("expected the instance overview, got {other:?}"),
     }
 }
+
+#[test]
+fn automation_evaluations_explain_what_was_requested() {
+    use bdag_client::models::ConditionEvaluation;
+    let mut app = app_with_data("staging");
+    let asset = AssetKey::parse("gold/sales/revenue");
+    let _ = app.go(Target::Asset {
+        key: asset.to_slash(),
+    });
+    let _ = screen(&mut app, 160, 40);
+    let _ = app.on_event(&ch('a'));
+    assert_eq!(app.assets.tab, AssetTab::Automation);
+    let evaluations: Vec<ConditionEvaluation> = serde_json::from_value(json!([
+        {"evaluationId": "12", "timestamp": 1.0e9, "numRequested": 1, "runIds": ["r-12"],
+         "rootUniqueId": "a", "evaluationNodes": [
+            {"uniqueId": "a", "userLabel": "eager", "expandedLabel": [], "numTrue": 1,
+             "isPartitioned": false, "childUniqueIds": ["b", "c"]},
+            {"uniqueId": "b", "userLabel": null, "expandedLabel": ["newly", "updated"], "numTrue": 1,
+             "isPartitioned": false, "childUniqueIds": []},
+            {"uniqueId": "c", "userLabel": "not in progress", "expandedLabel": [], "numTrue": 0,
+             "isPartitioned": false, "childUniqueIds": []}
+         ]},
+        {"evaluationId": "11", "timestamp": 1.0e9, "numRequested": 0, "runIds": [],
+         "rootUniqueId": "a", "evaluationNodes": []}
+    ]))
+    .unwrap();
+    let _ = app.on_message(Msg::ConditionEvaluations(asset, Ok(evaluations)));
+    let text = screen(&mut app, 160, 40);
+    assert!(text.contains("requested 1 · 1 run"), "{text}");
+    assert!(text.contains("nothing requested"), "{text}");
+    assert!(text.contains("✓ eager"), "{text}");
+    assert!(text.contains("  ✓ newly updated"), "{text}");
+    assert!(text.contains("  ✗ not in progress"), "{text}");
+    app.focus = Focus::Detail;
+    let _ = app.on_event(&key(KeyCode::Enter));
+    assert_eq!(
+        app.runs.page.as_ref().map(|p| p.run_id.as_str()),
+        Some("r-12")
+    );
+}

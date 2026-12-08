@@ -275,6 +275,19 @@ pub fn asset_partitions(client: &Client, key: AssetKey) -> Command<Msg> {
     })
 }
 
+/// An asset's automation condition evaluations.
+pub fn condition_evaluations(client: &Client, key: AssetKey) -> Command<Msg> {
+    let client = client.clone();
+    Command::replace(CommandKey::new("condition-evaluations"), async move {
+        on_tokio(async move {
+            let result = tracked(client.condition_evaluations(&key, 25).await);
+            Some(Msg::ConditionEvaluations(key, result))
+        })
+        .await
+        .flatten()
+    })
+}
+
 /// The runs list.
 pub fn runs(client: &Client, filter: RunsFilter) -> Command<Msg> {
     let client = client.clone();

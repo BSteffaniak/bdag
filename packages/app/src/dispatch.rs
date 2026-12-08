@@ -301,6 +301,7 @@ impl App {
             Action::AssetLineage => self.set_asset_tab(AssetTab::Lineage),
             Action::AssetPartitions => self.set_asset_tab(AssetTab::Partitions),
             Action::AssetEvents => self.set_asset_tab(AssetTab::Events),
+            Action::AssetAutomation => self.set_asset_tab(AssetTab::Automation),
             Action::PreviousDetailTab => self.cycle_asset_tab(false),
             Action::NextDetailTab => self.cycle_asset_tab(true),
             Action::ShowUpstream | Action::ShowDownstream => {

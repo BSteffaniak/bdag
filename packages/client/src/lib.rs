@@ -1073,6 +1073,30 @@ impl Client {
         expect_type(&data[field], ok)
     }
 
+    /// An asset's latest `limit` automation condition evaluations, newest
+    /// first (empty when the instance has none or needs a migration).
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn condition_evaluations(
+        &self,
+        key: &AssetKey,
+        limit: u32,
+    ) -> Result<Vec<models::ConditionEvaluation>, ClientError> {
+        let data = self
+            .run(
+                ops::CONDITION_EVALUATIONS,
+                json!({ "key": {"path": key.path}, "limit": limit }),
+            )
+            .await?;
+        let records = &data["assetConditionEvaluationRecordsOrError"];
+        if records["__typename"] != "AssetConditionEvaluationRecords" {
+            return Ok(Vec::new());
+        }
+        decode(records["records"].clone())
+    }
+
     /// The instance: daemons, the run queue and concurrency pools, with the
     /// number of queued and in-progress runs.
     ///

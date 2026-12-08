@@ -295,6 +295,7 @@ actions! {
     AssetLineage => Assets, "lineage", "lineage", "Show the asset's lineage tree", "upstream downstream deps", true, ["shift+l"];
     AssetPartitions => Assets, "partitions", "partitions", "Show the asset's partitions", "partition grid", true, ["shift+p"];
     AssetEvents => Assets, "events", "events", "Show materialization events", "history observations", true, ["v"];
+    AssetAutomation => Assets, "automation", "automation", "Show automation condition evaluations", "declarative condition why requested", true, ["a"];
     PreviousDetailTab => Assets, "previous-tab", "tab", "The detail's previous tab", "", false, ["<"];
     NextDetailTab => Assets, "next-tab", "tab", "The detail's next tab", "", false, [">"];
     ShowUpstream => Assets, "list-upstream", "upstream", "List everything upstream", "ancestors filter", true, ["u"];

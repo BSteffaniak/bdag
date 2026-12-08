@@ -233,16 +233,21 @@ impl App {
         self.assets.lineage_expanded.clear();
         self.assets.lineage_cursor = 0;
         self.assets.events_cursor = 0;
+        self.assets.evaluations = Loadable::default();
+        self.assets.evaluation_cursor = 0;
         if let Some(key) = selected {
             update = update.merge(self.load_asset_detail(key));
         }
         update.merge(Update::redraw())
     }
 
-    /// Load stats/events (and partitions when that tab is open).
+    /// Load stats/events (and partitions or evaluations when that tab is open).
     pub fn load_asset_detail(&mut self, key: AssetKey) -> Update<Msg> {
         self.assets.detail.start();
         let mut update = self.with_client(|c| tasks::asset_detail(c, key.clone()));
+        if self.assets.tab == AssetTab::Automation {
+            update = update.merge(self.load_evaluations(key.clone()));
+        }
         if self.assets.tab == AssetTab::Partitions {
             update = update.merge(self.load_partitions(key));
         }
@@ -250,6 +255,12 @@ impl App {
     }
 
     /// Load partitions for an asset (if partitioned).
+    pub fn load_evaluations(&mut self, key: AssetKey) -> Update<Msg> {
+        self.assets.evaluations.start();
+        self.with_client(|c| tasks::condition_evaluations(c, key))
+    }
+
+    /// Load the partitions of a partitioned asset.
     pub fn load_partitions(&mut self, key: AssetKey) -> Update<Msg> {
         let partitioned = self
             .graph()

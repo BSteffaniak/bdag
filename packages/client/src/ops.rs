@@ -600,6 +600,33 @@ mutation StartSensor($selector: SensorSelector!) {
 }
 ";
 
+/// An asset's recent automation condition evaluations.
+pub const CONDITION_EVALUATIONS: &str = r"
+query ConditionEvaluations($key: AssetKeyInput!, $limit: Int!) {
+  assetConditionEvaluationRecordsOrError(assetKey: $key, limit: $limit) {
+    __typename
+    ... on AssetConditionEvaluationRecords {
+      records {
+        evaluationId
+        timestamp
+        numRequested
+        runIds
+        rootUniqueId
+        evaluationNodes {
+          uniqueId
+          userLabel
+          expandedLabel
+          numTrue
+          numCandidates
+          isPartitioned
+          childUniqueIds
+        }
+      }
+    }
+  }
+}
+";
+
 /// The instance: daemons, the run queue, concurrency pools.
 pub const INSTANCE: &str = r"
 query Instance {
@@ -706,7 +733,8 @@ mutation ReloadLocation($name: String!) {
 ";
 
 /// Every operation, for validation.
-pub const ALL: [&str; 30] = [
+pub const ALL: [&str; 31] = [
+    CONDITION_EVALUATIONS,
     INSTANCE,
     SET_SENSOR_CURSOR,
     ASSET_CHECK_LATEST,

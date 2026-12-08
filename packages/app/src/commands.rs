@@ -59,6 +59,7 @@ impl Action {
             Self::AssetOverview
             | Self::AssetPartitions
             | Self::AssetEvents
+            | Self::AssetAutomation
             | Self::ShowUpstream
             | Self::ShowDownstream
             | Self::AssetRuns => assets && asset,

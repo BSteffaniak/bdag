@@ -321,6 +321,97 @@ pub struct AssetLatestInfo {
     pub health: Option<AssetHealth>,
 }
 
+/// One evaluation of an asset's automation condition.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConditionEvaluation {
+    /// The evaluation (tick) id.
+    pub evaluation_id: String,
+    /// When it ran (epoch seconds).
+    pub timestamp: f64,
+    /// Runs requested (partitions, for partitioned assets).
+    #[serde(default)]
+    pub num_requested: Option<i64>,
+    /// Runs it launched.
+    #[serde(default)]
+    pub run_ids: Vec<String>,
+    /// The top of the condition tree.
+    pub root_unique_id: String,
+    /// Every node of the condition tree.
+    #[serde(default)]
+    pub evaluation_nodes: Vec<ConditionNode>,
+}
+
+/// One sub-condition of an evaluation.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConditionNode {
+    /// Its id within the evaluation.
+    pub unique_id: String,
+    /// A label the code gave it.
+    #[serde(default)]
+    pub user_label: Option<String>,
+    /// The condition, spelled out.
+    #[serde(default)]
+    pub expanded_label: Vec<String>,
+    /// Partitions (or 1/0) for which it was true.
+    #[serde(default)]
+    pub num_true: Option<i64>,
+    /// Partitions it considered.
+    #[serde(default)]
+    pub num_candidates: Option<i64>,
+    /// It counts partitions.
+    #[serde(default)]
+    pub is_partitioned: bool,
+    /// Its sub-conditions.
+    #[serde(default)]
+    pub child_unique_ids: Vec<String>,
+}
+
+impl ConditionNode {
+    /// How it reads: the code's label, else the condition spelled out.
+    #[must_use]
+    pub fn label(&self) -> String {
+        self.user_label
+            .clone()
+            .filter(|l| !l.is_empty())
+            .unwrap_or_else(|| self.expanded_label.join(" "))
+    }
+
+    /// Whether it was true for anything.
+    #[must_use]
+    pub fn is_true(&self) -> bool {
+        self.num_true.unwrap_or_default() > 0
+    }
+}
+
+impl ConditionEvaluation {
+    /// The condition tree, depth first from the root: `(depth, node)`.
+    #[must_use]
+    pub fn tree(&self) -> Vec<(usize, &ConditionNode)> {
+        let by_id: std::collections::BTreeMap<&str, &ConditionNode> = self
+            .evaluation_nodes
+            .iter()
+            .map(|n| (n.unique_id.as_str(), n))
+            .collect();
+        let mut out = Vec::new();
+        let mut stack = vec![(0, self.root_unique_id.as_str())];
+        while let Some((depth, id)) = stack.pop() {
+            let Some(node) = by_id.get(id) else {
+                continue;
+            };
+            out.push((depth, *node));
+            if out.len() > by_id.len() {
+                break; // a malformed tree must not loop
+            }
+            for child in node.child_unique_ids.iter().rev() {
+                stack.push((depth + 1, child.as_str()));
+            }
+        }
+        out
+    }
+}
+
 /// The Dagster instance: daemons, the run queue, concurrency pools.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

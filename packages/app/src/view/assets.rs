@@ -342,6 +342,9 @@ pub(super) fn detail(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     // Detail tabs.
     let mut spans = Vec::new();
     let mut tab_x = inner.x;
+    // Full labels when they fit, else short ones.
+    let full: usize = AssetTab::ALL.iter().map(|t| t.label().len() + 3).sum();
+    let short = full > usize::from(inner.width);
     for tab in AssetTab::ALL {
         let active = tab == app.assets.tab;
         let style = if active {
@@ -349,7 +352,14 @@ pub(super) fn detail(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         } else {
             theme.muted().bg(bg)
         };
-        let label = format!(" {} ", tab.label());
+        let label = format!(
+            " {} ",
+            if short {
+                tab.short_label()
+            } else {
+                tab.label()
+            }
+        );
         let w = ui::width_of(&label);
         let rect = Rect::new(tab_x, inner.y, w, 1);
         app.regions.borrow_mut().asset_tabs.push((tab, rect));
@@ -371,6 +381,7 @@ pub(super) fn detail(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         AssetTab::Lineage => lineage(app, cx, body, focused),
         AssetTab::Partitions => partitions(app, cx, body, focused),
         AssetTab::Events => events(app, cx, body, focused),
+        AssetTab::Automation => automation(app, cx, body, focused),
     }
 }
 
@@ -919,6 +930,149 @@ fn partitions(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bool
     }
     // Remember the column count for up/down movement.
     app.assets.partition_cols = cols;
+}
+
+/// Automation condition evaluations: the recent ones, then the selected
+/// one's condition tree with what was true.
+#[allow(clippy::too_many_lines)] // the list, then the tree
+fn automation(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bool) {
+    let theme = app.theme;
+    let bg = panel_bg(&theme);
+    let evaluations = match &app.assets.evaluations.data {
+        Some(e) if !e.is_empty() => e,
+        Some(_) => {
+            let note = app
+                .assets
+                .detail_key
+                .as_ref()
+                .and_then(|k| app.graph()?.get(k))
+                .and_then(|n| n.automation_condition.as_ref())
+                .map_or(
+                    "This asset has no automation condition",
+                    |_| "No evaluations yet",
+                );
+            placeholder(cx, area, &theme, app.tick, false, None, note);
+            return;
+        }
+        None => {
+            placeholder(
+                cx,
+                area,
+                &theme,
+                app.tick,
+                app.assets.evaluations.loading,
+                app.assets.evaluations.error.as_deref(),
+                "",
+            );
+            return;
+        }
+    };
+    let now = now();
+    let list_h = (area.height / 3)
+        .max(3)
+        .min(u16::try_from(evaluations.len()).unwrap_or(3));
+    let cursor = app.assets.evaluation_cursor.min(evaluations.len() - 1);
+    let start = cursor.saturating_sub(usize::from(list_h).saturating_sub(1));
+    super::list_region(
+        app,
+        ListKind::Evaluations,
+        Rect::new(area.x, area.y, area.width, list_h),
+        start,
+        evaluations.len(),
+    );
+    for (i, e) in evaluations
+        .iter()
+        .enumerate()
+        .skip(start)
+        .take(usize::from(list_h))
+    {
+        let y = area.y + u16::try_from(i - start).unwrap_or(0);
+        let rbg = row_bg(&theme, i == cursor, focused);
+        let r = Rect::new(area.x, y, area.width, 1);
+        ui::fill(cx, r, Style::new().bg(rbg));
+        let requested = e.num_requested.unwrap_or_default();
+        let (mark, tone) = if requested > 0 {
+            ("▶", Tone::Success)
+        } else {
+            ("·", Tone::Muted)
+        };
+        let what = if requested > 0 {
+            let runs = if e.run_ids.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " · {}",
+                    bdag_client::models::format::plural(e.run_ids.len(), "run", "runs")
+                )
+            };
+            format!("requested {requested}{runs}")
+        } else {
+            "nothing requested".to_owned()
+        };
+        ui::put(
+            cx,
+            r.x,
+            y,
+            r.width,
+            &Line::from_spans(vec![
+                Span::styled(format!("{mark} "), theme.tone_text(tone).bg(rbg)),
+                Span::styled(
+                    format!("{:>9}  ", ago(e.timestamp, now)),
+                    theme.muted().bg(rbg),
+                ),
+                Span::styled(what, theme.text().bg(rbg)),
+            ]),
+        );
+    }
+    // The selected evaluation's condition tree.
+    let Some(selected) = evaluations.get(cursor) else {
+        return;
+    };
+    let top = area.y + list_h + 1;
+    if top >= area.bottom() {
+        return;
+    }
+    ui::section(cx, area.x, top, area.width, "CONDITION", &theme, bg);
+    for (row, (depth, node)) in selected
+        .tree()
+        .into_iter()
+        .take(usize::from(area.bottom().saturating_sub(top + 1)))
+        .enumerate()
+    {
+        let y = top + 1 + u16::try_from(row).unwrap_or(0);
+        let (mark, tone) = if node.is_true() {
+            ("✓", Tone::Success)
+        } else {
+            ("✗", Tone::Muted)
+        };
+        let count = match (node.is_partitioned, node.num_true, node.num_candidates) {
+            (true, Some(t), Some(c)) => format!("  {t}/{c}"),
+            (true, Some(t), None) => format!("  {t}"),
+            _ => String::new(),
+        };
+        let indent = "  ".repeat(depth.min(12));
+        let label_w =
+            usize::from(area.width).saturating_sub(indent.len() + 2 + count.chars().count());
+        ui::put(
+            cx,
+            area.x,
+            y,
+            area.width,
+            &Line::from_spans(vec![
+                Span::styled(indent, Style::new().bg(bg)),
+                Span::styled(format!("{mark} "), theme.tone_text(tone).bg(bg)),
+                Span::styled(
+                    ui::ellipsize(&node.label(), label_w),
+                    if node.is_true() {
+                        theme.text().bg(bg)
+                    } else {
+                        theme.muted().bg(bg)
+                    },
+                ),
+                Span::styled(count, theme.muted().bg(bg)),
+            ]),
+        );
+    }
 }
 
 #[allow(clippy::too_many_lines)] // list then metadata in one layout

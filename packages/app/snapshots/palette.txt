@@ -2,13 +2,14 @@
  1 ◇ Assets 4   2 ▶ Runs 1   3 ⟳ Automation 0   4 ▤ Backfills   5 ⌂ Locations
 ─━━━━━━━━━━━━━──────╭  Commands  ──────────────────────────────────────────────────────────────────────────────────────╮────────────────────
 ╭ Locations ────────│ › run a command, or jump to an asset, run, sensor, backfill…▏                                    │───────────────────╮
-│ ▸ All assets      │                                                                                                  │  Events           │
+│ ▸ All assets      │                                                                                                  │  Auto             │
 │   analytics       │ › Switch between the list and the lineage graph                                      assets  V █ │                   │
 │     sales         │ › Materialize the asset, or the selection                                            assets  m █ │                   │
 │   ingest_eu       │ › Show the asset's overview                                                          assets  i █ │                   │
 │     billing       │ › Show the asset's lineage tree                                                      assets  L █ │                   │
-│     sales         │ › Show the asset's partitions                                                        assets  P █ │                   │
+│     sales         │ › Show the asset's partitions                                                        assets  P │ │                   │
 │                   │ › Show materialization events                                                        assets  v │ │ream               │
+│                   │ › Show automation condition evaluations                                              assets  a │ │                   │
 │                   │ › List everything upstream                                                           assets  u │ │                   │
 │                   │ › List everything downstream                                                         assets  D │ │                   │
 │                   │ › Runs of the selected asset                                                         assets  n │ │                   │
@@ -16,7 +17,6 @@
 │                   │ › Add the asset to the selection, or remove it                                   assets  space │ │                   │
 │                   │ › Select from the anchor to here                                                     assets  S │ │                   │
 │                   │ › Select the asset and everything upstream                                           assets  { │ │                   │
-│                   │ › Select the asset and everything downstream                                         assets  } │ │                   │
 │                   ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯                   │
 │                            ││                                                     ││                                                     │
 │                            ││                                                     ││                                                     │

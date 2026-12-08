@@ -303,6 +303,12 @@ impl App {
                 }
                 Update::redraw()
             }
+            Msg::ConditionEvaluations(key, result) => {
+                if self.assets.detail_key.as_ref() == Some(&key) {
+                    self.assets.evaluations.finish(result);
+                }
+                Update::redraw()
+            }
             Msg::AssetPartitions(key, result) => {
                 if self.assets.detail_key.as_ref() == Some(&key) {
                     self.assets.partitions.finish(result);
@@ -841,6 +847,13 @@ impl App {
 
     pub(crate) fn set_asset_tab(&mut self, tab: AssetTab) -> Update<Msg> {
         self.assets.tab = tab;
+        if tab == AssetTab::Automation
+            && self.assets.evaluations.data.is_none()
+            && !self.assets.evaluations.loading
+            && let Some(key) = self.assets.detail_key.clone()
+        {
+            return self.load_evaluations(key);
+        }
         if tab == AssetTab::Partitions
             && self.assets.partitions.data.is_none()
             && !self.assets.partitions.loading
@@ -961,6 +974,11 @@ impl App {
                 step_cursor(&mut self.assets.events_cursor, delta, len);
                 Update::redraw()
             }
+            AssetTab::Automation => {
+                let len = self.assets.evaluations.data.as_ref().map_or(0, Vec::len);
+                step_cursor(&mut self.assets.evaluation_cursor, delta, len);
+                Update::redraw()
+            }
         }
     }
 
@@ -995,6 +1013,19 @@ impl App {
                 })
             }
             AssetTab::Partitions => self.asset_runs(),
+            AssetTab::Automation => {
+                // The first run the evaluation launched.
+                let run = self
+                    .assets
+                    .evaluations
+                    .data
+                    .as_ref()
+                    .and_then(|e| e.get(self.assets.evaluation_cursor))
+                    .and_then(|e| e.run_ids.first().cloned());
+                run.map_or_else(Update::none, |run_id| {
+                    self.open_target(Target::Run { run_id })
+                })
+            }
             AssetTab::Overview => {
                 let run =
                     self.selected_asset()
