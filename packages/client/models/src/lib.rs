@@ -532,6 +532,9 @@ pub struct AssetLive {
     pub status: AssetStatus,
     /// Dagster's overall health.
     pub health: HealthStatus,
+    /// Seconds since the latest materialization (`None`: never, or not
+    /// known; `status` is `Unknown` when not known).
+    pub age: Option<u64>,
 }
 
 impl Default for AssetLive {
@@ -539,6 +542,7 @@ impl Default for AssetLive {
         Self {
             status: AssetStatus::Unknown,
             health: HealthStatus::Unknown,
+            age: None,
         }
     }
 }
@@ -553,6 +557,16 @@ impl AssetLatestInfo {
                 .health
                 .as_ref()
                 .map_or(HealthStatus::Unknown, |h| h.asset_health),
+            age: self
+                .latest_materialization
+                .as_ref()
+                .and_then(MaterializationSummary::epoch_secs)
+                .map(|t| {
+                    // Whole seconds are plenty for age filters.
+                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                    let age = (format::now() - t).max(0.0) as u64;
+                    age
+                }),
         }
     }
 }

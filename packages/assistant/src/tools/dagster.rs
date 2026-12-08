@@ -6,8 +6,9 @@ use bdag_assistant_models::{HostQuery, Screen, Target};
 use bdag_client::RunsFilter;
 use bdag_client::models::format::{ago, clock, duration, now, timestamp};
 use bdag_client::models::{
-    AssetKey, AssetLive, AssetNode, InstigationStatus, InstigationType, Instigator, LogLevel,
-    PartitionState, RunEvent, RunStatus, RunSummary, StepStatus, TickStatus,
+    AssetKey, AssetLatestInfo, AssetLive, AssetNode, InstigationStatus, InstigationType,
+    Instigator, LogLevel, MaterializationSummary, PartitionState, RunEvent, RunStatus, RunSummary,
+    StepStatus, TickStatus,
 };
 use bdag_graph::{AssetGraph, Direction, Selection, fuzzy_score};
 use schemars::JsonSchema;
@@ -39,9 +40,12 @@ pub(super) const SPECS: [ToolSpec; 15] = [
         description: "Find assets with Dagster's selection syntax (`key:*orders*`, \
                       `group:x`, `code_location:analytics`, `kind:dbt`, `status:failed`, \
                       `health:unhealthy` (failing checks or overdue), \
+                      `materialized:>20h` (not materialized in 20 hours, or never), \
+                      `materialized:<1d`, `materialized:never`, \
                       `partitioned`, `+key` upstream, `key+` downstream, `a or b`, `not x`) or \
                       plain words (fuzzy-matched against keys). Returns key, group, code \
-                      location and whether each is partitioned.",
+                      location, whether each is partitioned, its status and when it was last \
+                      materialized.",
         read_only: true,
         schema: schema::<SearchInput>,
     },
@@ -255,6 +259,9 @@ async fn open(env: &ToolEnv, input: OpenInput) -> Result<Value, ToolError> {
 struct SearchInput {
     /// Selection syntax or plain words.
     query: String,
+    /// Include each result's status and last materialization (default
+    /// true).
+    include_status: Option<bool>,
     /// Most assets returned (default 50, at most 200).
     limit: Option<u32>,
     /// Reload the asset graph first (after a deploy).
@@ -351,27 +358,26 @@ async fn find_asset(
 async fn search_assets(env: &ToolEnv, input: SearchInput) -> Result<Value, ToolError> {
     let graph = env.graph(input.refresh.unwrap_or(false)).await?;
     let selection = Selection::parse(&input.query);
-    let statuses: BTreeMap<AssetKey, AssetLive> = if selection.needs_status() {
-        let keys: Vec<AssetKey> = graph.nodes().iter().map(|n| n.asset_key.clone()).collect();
-        env.env()
-            .client
-            .assets_latest(&keys)
-            .await
-            .map_err(dagster_error)?
+    let client = env.env().client.clone();
+    // Live data for what could match (the selection without its live terms).
+    let mut latest: BTreeMap<AssetKey, AssetLatestInfo> = if selection.needs_status() {
+        let candidates: Vec<AssetKey> = graph
+            .select(&selection.without_live(), &|_| AssetLive::default())
             .into_iter()
-            .map(|info| (info.asset_key.clone(), info.live()))
-            .collect()
+            .map(|i| graph.nodes()[i].asset_key.clone())
+            .collect();
+        fetch_latest(&client, &candidates).await?
     } else {
         BTreeMap::new()
     };
-    let status = |key: &AssetKey| statuses.get(key).copied().unwrap_or_default();
+    let status = |key: &AssetKey| latest.get(key).map_or_default(AssetLatestInfo::live);
     let mut matched: Vec<&AssetNode> = graph
         .select(&selection, &status)
         .into_iter()
         .map(|i| &graph.nodes()[i])
         .collect();
     let mut mode = "selection";
-    if matched.is_empty() && !input.query.trim().is_empty() {
+    if matched.is_empty() && !input.query.trim().is_empty() && !selection.needs_status() {
         mode = "fuzzy";
         let keys = suggestions(&graph, &input.query, 200);
         matched = keys
@@ -381,13 +387,31 @@ async fn search_assets(env: &ToolEnv, input: SearchInput) -> Result<Value, ToolE
     }
     let total = matched.len();
     let cap = limit(input.limit, 50, 200);
-    let assets: Vec<Value> = matched
+    let page: Vec<&AssetNode> = matched.into_iter().take(cap).collect();
+    // Status and last materialization for the page, when not fetched yet.
+    if input.include_status.unwrap_or(true) {
+        let missing: Vec<AssetKey> = page
+            .iter()
+            .filter(|n| !latest.contains_key(&n.asset_key))
+            .map(|n| n.asset_key.clone())
+            .collect();
+        // Best effort: the results stand without it.
+        if let Ok(more) = fetch_latest(&client, &missing).await {
+            latest.extend(more);
+        }
+    }
+    let assets: Vec<Value> = page
         .into_iter()
-        .take(cap)
         .map(|node| {
             let mut entry = asset_entry(node);
-            if let Some(status) = statuses.get(&node.asset_key) {
-                entry["status"] = json!(format!("{status:?}").to_lowercase());
+            if let Some(info) = latest.get(&node.asset_key) {
+                entry["status"] = json!(format!("{:?}", info.status()).to_lowercase());
+                entry["last_materialized"] = json!(
+                    info.latest_materialization
+                        .as_ref()
+                        .and_then(MaterializationSummary::epoch_secs)
+                        .map(when)
+                );
             }
             entry
         })
@@ -400,6 +424,23 @@ async fn search_assets(env: &ToolEnv, input: SearchInput) -> Result<Value, ToolE
         "assets": assets,
     }))
 }
+
+/// Latest info for `keys`, in batches the server handles comfortably.
+async fn fetch_latest(
+    client: &bdag_client::Client,
+    keys: &[AssetKey],
+) -> Result<BTreeMap<AssetKey, AssetLatestInfo>, ToolError> {
+    let mut out = BTreeMap::new();
+    for chunk in keys.chunks(LATEST_BATCH) {
+        for info in client.assets_latest(chunk).await.map_err(dagster_error)? {
+            out.insert(info.asset_key.clone(), info);
+        }
+    }
+    Ok(out)
+}
+
+/// Assets per latest-info request.
+const LATEST_BATCH: usize = 400;
 
 async fn get_asset(env: &ToolEnv, input: KeyInput) -> Result<Value, ToolError> {
     let (graph, key) = find_asset(env, &input.key).await?;

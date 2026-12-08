@@ -301,10 +301,12 @@ impl Selection {
     /// Whether any term needs live status.
     #[must_use]
     pub fn needs_status(&self) -> bool {
-        self.alternatives
-            .iter()
-            .flatten()
-            .any(|t| matches!(t.matcher, Matcher::Status(_) | Matcher::Health(_)))
+        self.alternatives.iter().flatten().any(|t| {
+            matches!(
+                t.matcher,
+                Matcher::Status(_) | Matcher::Health(_) | Matcher::Materialized(_)
+            )
+        })
     }
 
     /// The selection without its live terms (`status:`, `health:`): a
@@ -318,7 +320,12 @@ impl Selection {
                 .map(|terms| {
                     terms
                         .iter()
-                        .filter(|t| !matches!(t.matcher, Matcher::Status(_) | Matcher::Health(_)))
+                        .filter(|t| {
+                            !matches!(
+                                t.matcher,
+                                Matcher::Status(_) | Matcher::Health(_) | Matcher::Materialized(_)
+                            )
+                        })
                         .cloned()
                         .collect()
                 })
@@ -389,6 +396,8 @@ enum Matcher {
     Status(AssetStatus),
     /// One health status; `None` means any problem (warning or degraded).
     Health(Option<HealthStatus>),
+    /// How long ago the latest materialization was.
+    Materialized(Age),
     Partitioned,
     Substring(String),
     Nothing,
@@ -460,6 +469,48 @@ fn unquote(value: &str) -> String {
     value.trim().trim_matches('"').to_owned()
 }
 
+/// How long ago an asset was last materialized, for `materialized:`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Age {
+    /// Never materialized.
+    Never,
+    /// Not within this many seconds (or never): `materialized:>20h`.
+    OlderThan(u64),
+    /// Within this many seconds: `materialized:<1d`.
+    Within(u64),
+}
+
+/// `>20h`, `<1d`, `never` (units: s, m, h, d, w).
+fn parse_age(value: &str) -> Option<Age> {
+    let value = value.trim().to_ascii_lowercase();
+    if value == "never" {
+        return Some(Age::Never);
+    }
+    let older = match value.chars().next()? {
+        '>' => true,
+        '<' => false,
+        _ => return None,
+    };
+    let rest = &value[1..];
+    let rest = rest.trim_start_matches('=').trim();
+    let unit_at = rest.find(|c: char| !c.is_ascii_digit())?;
+    let (n, unit) = rest.split_at(unit_at);
+    let n: u64 = n.parse().ok()?;
+    let secs = n * match unit {
+        "s" | "sec" | "secs" => 1,
+        "m" | "min" | "mins" => 60,
+        "h" | "hr" | "hrs" | "hour" | "hours" => 3600,
+        "d" | "day" | "days" => 86_400,
+        "w" | "week" | "weeks" => 604_800,
+        _ => return None,
+    };
+    Some(if older {
+        Age::OlderThan(secs)
+    } else {
+        Age::Within(secs)
+    })
+}
+
 fn parse_matcher(text: &str) -> Matcher {
     let Some((field, value)) = text.split_once(':') else {
         return match text.to_ascii_lowercase().as_str() {
@@ -484,6 +535,9 @@ fn parse_matcher(text: &str) -> Matcher {
             "never" | "missing" | "unmaterialized" => Matcher::Status(AssetStatus::Never),
             _ => Matcher::Nothing,
         },
+        "materialized" | "materialised" | "last_materialized" => {
+            parse_age(&value).map_or(Matcher::Nothing, Matcher::Materialized)
+        }
         "health" => match value.to_ascii_lowercase().as_str() {
             "degraded" | "bad" => Matcher::Health(Some(HealthStatus::Degraded)),
             "warning" | "warn" => Matcher::Health(Some(HealthStatus::Warning)),
@@ -511,6 +565,16 @@ impl Matcher {
             Self::Status(wanted) => status(&node.asset_key).status == *wanted,
             Self::Health(Some(wanted)) => status(&node.asset_key).health == *wanted,
             Self::Health(None) => status(&node.asset_key).health.is_problem(),
+            Self::Materialized(age) => {
+                let live = status(&node.asset_key);
+                // Without data the answer is unknown: match nothing.
+                live.status != AssetStatus::Unknown
+                    && match age {
+                        Age::Never => live.age.is_none(),
+                        Age::OlderThan(secs) => live.age.is_none_or(|a| a > *secs),
+                        Age::Within(secs) => live.age.is_some_and(|a| a <= *secs),
+                    }
+            }
             Self::Partitioned => node.is_partitioned,
             Self::Substring(needle) => node
                 .asset_key
@@ -695,6 +759,59 @@ mod tests {
     }
 
     #[test]
+    fn materialized_terms_compare_ages() {
+        let g = graph();
+        // gold/orders: 2 days ago; silver/eu/orders: never; the rest: 1 hour
+        // ago; silver/us/orders: no data yet.
+        let live = |k: &AssetKey| match k.to_slash().as_str() {
+            "gold/orders" => AssetLive {
+                status: AssetStatus::Materialized,
+                health: HealthStatus::Healthy,
+                age: Some(2 * 86_400),
+            },
+            "silver/eu/orders" => AssetLive {
+                status: AssetStatus::Never,
+                health: HealthStatus::Unknown,
+                age: None,
+            },
+            "silver/us/orders" => AssetLive::default(),
+            _ => AssetLive {
+                status: AssetStatus::Materialized,
+                health: HealthStatus::Healthy,
+                age: Some(3600),
+            },
+        };
+        let pick = |q: &str| -> Vec<String> {
+            g.select(&Selection::parse(q), &live)
+                .into_iter()
+                .map(|i| g.nodes()[i].asset_key.to_slash())
+                .collect()
+        };
+        assert_eq!(
+            pick("materialized:>20h"),
+            ["gold/orders", "silver/eu/orders"]
+        );
+        assert_eq!(pick("materialized:never"), ["silver/eu/orders"]);
+        let recent = pick("materialized:<1d");
+        assert!(!recent.contains(&"gold/orders".to_owned()));
+        assert!(
+            !recent.contains(&"silver/us/orders".to_owned()),
+            "no data: no match"
+        );
+        assert!(recent.contains(&"bronze/eu/orders".to_owned()));
+        assert_eq!(pick("materialized:>1d key:gold/*"), ["gold/orders"]);
+        assert!(
+            pick("materialized:soon").is_empty(),
+            "nonsense matches nothing"
+        );
+        assert!(Selection::parse("materialized:>2h").needs_status());
+        assert_ne!(
+            Selection::parse("materialized:>2h key:x").without_live(),
+            Selection::parse("materialized:>2h key:x")
+        );
+    }
+
+    #[test]
     fn fields_and_conjunction() {
         assert_eq!(
             keys(&graph(), "group:sales location:ingest_eu"),
@@ -759,6 +876,7 @@ mod tests {
             } else {
                 HealthStatus::Healthy
             },
+            age: Some(60),
         };
         let selected = g.select(&Selection::parse("status:failed"), &live);
         assert_eq!(

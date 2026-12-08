@@ -38,6 +38,11 @@ const NOTES: &[(Scope, &str, &str)] = &[
     ),
     (
         Scope::Assets,
+        "age",
+        "materialized:>20h (not in 20 hours, or never) · materialized:<1d · materialized:never",
+    ),
+    (
+        Scope::Assets,
         "ctrl+click",
         "add or remove an asset · ctrl+drag a region · alt+click a range",
     ),
