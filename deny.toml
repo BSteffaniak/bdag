@@ -1,6 +1,6 @@
 [advisories]
 db-path = "~/.cargo/advisory-db"
-ignore = []
+ignore  = []
 version = 2
 
 [licenses]
