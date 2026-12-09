@@ -318,7 +318,7 @@ impl Attached {
         self.client
             .register_tools(
                 APP_ID,
-                crate::tools::descriptors(),
+                crate::tools::descriptors_for(self.client.hello().version),
                 vec![profile(self.site.as_deref(), &self.bcode_tools)],
             )
             .await?;

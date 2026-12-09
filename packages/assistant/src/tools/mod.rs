@@ -258,6 +258,21 @@ pub fn specs() -> impl Iterator<Item = ToolSpec> {
 /// bdag's tools as Bcode app tools (`bdag.<tool>`).
 #[must_use]
 pub fn descriptors() -> Vec<ToolDescriptor> {
+    descriptors_for(0)
+}
+
+/// The tool descriptors for a bridge that negotiated `version`.
+///
+/// Writes are host-confirmed (bdag confirms every one in its own dialog, so
+/// Bcode doesn't ask first) where the bridge knows that policy, else
+/// mutating.
+#[must_use]
+pub fn descriptors_for(version: u32) -> Vec<ToolDescriptor> {
+    let write = if version >= bcode_session_bridge::models::HOST_CONFIRMED_PROTOCOL_VERSION {
+        ToolPolicy::HostConfirmed
+    } else {
+        ToolPolicy::Mutating
+    };
     specs()
         .map(|spec| ToolDescriptor {
             name: format!("{TOOL_PREFIX}{}", spec.name),
@@ -266,7 +281,7 @@ pub fn descriptors() -> Vec<ToolDescriptor> {
             policy: if spec.read_only {
                 ToolPolicy::ReadOnly
             } else {
-                ToolPolicy::Mutating
+                write
             },
             max_duration_ms: if spec.read_only {
                 READ_DEADLINE_MS
@@ -524,6 +539,32 @@ mod tests {
             assert_eq!(class(write), Some(ToolPolicy::Mutating), "{write}");
         }
         assert_eq!(descriptors.len(), 39);
+    }
+
+    /// bdag confirms every write itself, so a bridge that knows the policy
+    /// doesn't prompt for them first; an older one still treats them as
+    /// writes.
+    #[test]
+    fn writes_are_host_confirmed_where_the_bridge_knows_it() {
+        let current = bcode_session_bridge::models::HOST_CONFIRMED_PROTOCOL_VERSION;
+        let policy = |version: u32, name: &str| {
+            descriptors_for(version)
+                .into_iter()
+                .find(|d| d.name == name)
+                .map(|d| d.policy)
+        };
+        assert_eq!(
+            policy(current, "bdag.launch_runs"),
+            Some(ToolPolicy::HostConfirmed)
+        );
+        assert_eq!(
+            policy(current, "bdag.search_assets"),
+            Some(ToolPolicy::ReadOnly)
+        );
+        assert_eq!(
+            policy(current - 1, "bdag.launch_runs"),
+            Some(ToolPolicy::Mutating)
+        );
     }
 
     /// Strict providers (`OpenAI`'s structured outputs) reject a turn whose

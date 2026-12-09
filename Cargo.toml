@@ -157,6 +157,9 @@ bmux_codec                   = { git = "https://github.com/BSteffaniak/bmux", br
 bmux_color                   = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_config_composition      = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_fonts                   = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_html                    = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_html_models             = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_html_view               = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_image                   = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_ipc                     = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_keyboard                = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
