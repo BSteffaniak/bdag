@@ -645,6 +645,30 @@ impl App {
         Update::redraw()
     }
 
+    /// Go to the asset detail, showing it if it is closed or minimized, or
+    /// hidden behind another pane that is maximized.
+    pub fn focus_asset_detail(&mut self) {
+        self.focus = Focus::Detail;
+        let pane = PaneId::AssetDetail;
+        if self.assets.view == AssetView::Graph {
+            self.assets.graph.detail_open = true;
+        }
+        let reopened = self.panes.closed.remove(&pane);
+        let other = self.panes.windows.maximized().filter(|m| *m != pane);
+        if let Some(other) = other {
+            self.panes.windows.forget(other);
+        }
+        // Minimized even while it isn't laid out (the graph's closed detail).
+        let minimized = self.panes.windows.minimized_panels().any(|p| p == pane);
+        if minimized {
+            self.panes.windows.forget(pane);
+        }
+        let changed = reopened || other.is_some() || minimized;
+        if changed {
+            self.panes.save();
+        }
+    }
+
     /// Show a closed pane again.
     pub fn reopen_pane(&mut self, pane: PaneId) -> Update<Msg> {
         match pane {

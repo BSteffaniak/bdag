@@ -5092,3 +5092,119 @@ fn the_graph_canvas_grabs_and_its_nodes_point() {
         PointerIntent::Shape(PointerShape::Grabbing)
     );
 }
+
+#[test]
+fn only_the_hovered_node_shows_its_whole_name() {
+    let mut app = graph_app();
+    let _ = app.go(Target::Asset {
+        key: "gold/revenue".to_owned(),
+    });
+    // Zoomed out until names are shortened (pills), not dots.
+    for _ in 0..3 {
+        let _ = app.on_event(&ch('-'));
+    }
+    app.assets.graph.settle();
+    app.assets.graph.hover = None;
+    // The canvas only, without the selection chip (it names the selection).
+    let canvas = |app: &mut App| -> String {
+        let frame = screen(app, 160, 44);
+        let v = app.assets.graph.viewport;
+        frame
+            .lines()
+            .skip(usize::from(v.y))
+            .take(usize::from(v.height))
+            .filter(|l| !l.contains("details"))
+            .map(|l| {
+                l.chars()
+                    .skip(usize::from(v.x))
+                    .take(usize::from(v.width))
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let shown = canvas(&mut app);
+    assert!(app.selected_asset().is_some());
+    assert!(shown.contains("reve…"), "its short label shows\n{shown}");
+    assert!(
+        !shown.contains("gold/revenue"),
+        "the selection alone keeps its short label\n{shown}"
+    );
+    let layout = app.assets.graph.layout.clone().unwrap();
+    app.assets.graph.hover = layout.position(graph_index(&app, "gold/revenue"));
+    let shown = canvas(&mut app);
+    assert!(
+        shown.contains("gold/revenue"),
+        "hovered: the whole key\n{shown}"
+    );
+}
+
+#[test]
+fn asking_for_details_shows_a_minimized_or_hidden_detail_pane() {
+    use crate::panes::{PaneId, Panes, SavedPanes};
+    use bmux_tui::event::{MouseButton, MouseEventKind};
+    let click = |app: &mut App, (x, y): (u16, u16)| {
+        let _ = app.on_event(&mouse_with(
+            MouseEventKind::Down(MouseButton::Left),
+            x,
+            y,
+            false,
+            false,
+        ));
+        let _ = app.on_event(&mouse_with(
+            MouseEventKind::Up(MouseButton::Left),
+            x,
+            y,
+            false,
+            false,
+        ));
+    };
+    // A minimized detail pane (as saved from an earlier session): a second
+    // click on the selected node opens it.
+    let mut app = graph_app();
+    let _ = app.go(Target::Asset {
+        key: "gold/revenue".to_owned(),
+    });
+    app.panes = Panes::new(
+        SavedPanes {
+            minimized: [PaneId::AssetDetail].into(),
+            ..SavedPanes::default()
+        },
+        None,
+    );
+    app.assets.graph.detail_open = false;
+    app.focus = Focus::List;
+    let _ = screen(&mut app, 160, 44);
+    assert!(app.panes.saved().minimized.contains(&PaneId::AssetDetail));
+    let node = node_cell(&mut app, "gold/revenue");
+    click(&mut app, node);
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    click(&mut app, node);
+    let frame = screen(&mut app, 160, 44);
+    assert_eq!(app.focus, Focus::Detail);
+    assert!(
+        !app.panes.shape(PaneId::AssetDetail).minimized(),
+        "restored"
+    );
+    assert!(frame.contains("Overview"), "{frame}");
+    // Enter does the same.
+    let mut app = graph_app();
+    let _ = app.go(Target::Asset {
+        key: "gold/revenue".to_owned(),
+    });
+    app.panes = Panes::new(
+        SavedPanes {
+            minimized: [PaneId::AssetDetail].into(),
+            ..SavedPanes::default()
+        },
+        None,
+    );
+    app.assets.graph.detail_open = false;
+    app.focus = Focus::List;
+    let _ = screen(&mut app, 160, 44);
+    let _ = app.on_event(&key(KeyCode::Enter));
+    let frame = screen(&mut app, 160, 44);
+    assert!(!app.panes.saved().minimized.contains(&PaneId::AssetDetail));
+    assert!(frame.contains("Overview"), "{frame}");
+    assert_eq!(app.tab, Screen::Assets);
+}

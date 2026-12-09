@@ -182,7 +182,7 @@ impl App {
             self.focus = Focus::List;
         }
         if action.scope() == Scope::AssetDetail {
-            self.focus = Focus::Detail;
+            self.focus_asset_detail();
         }
         self.dispatch_action(action)
     }

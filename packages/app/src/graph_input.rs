@@ -310,8 +310,7 @@ impl App {
                 if self.cursor_folded().is_some() {
                     return self.toggle_fold(false);
                 }
-                self.assets.graph.detail_open = true;
-                self.focus = Focus::Detail;
+                self.focus_asset_detail();
                 Update::redraw()
             }
             _ => Update::none(),
@@ -614,8 +613,7 @@ impl App {
                             self.toggle_fold(false)
                         } else if self.graph_selected() == Some(node) {
                             self.assets.marked.clear();
-                            self.assets.graph.detail_open = true;
-                            self.focus = Focus::Detail;
+                            self.focus_asset_detail();
                             Update::redraw()
                         } else {
                             // A plain click selects just this asset.

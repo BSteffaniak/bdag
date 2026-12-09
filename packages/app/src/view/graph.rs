@@ -285,9 +285,9 @@ impl Scene<'_> {
     }
 
     /// Whether a node shows its whole name, growing past its box if it
-    /// must: the selected and the hovered one.
+    /// must: the one under the pointer (selected or not).
     fn expands(&self, i: usize) -> bool {
-        matches!(self.role(i), Role::Selected | Role::Hovered)
+        self.view.hover == Some(i)
     }
 
     /// A node's name: the whole key when it expands, else the layout's

@@ -652,7 +652,11 @@ impl App {
                 AssetTab::Partitions => self.move_partition(if right { 1 } else { -1 }),
                 _ => self.cycle_asset_tab(right),
             },
-            (Screen::Assets, _) | (Screen::Automation, Focus::List) if right => {
+            (Screen::Assets, _) if right => {
+                self.focus_asset_detail();
+                Update::redraw()
+            }
+            (Screen::Automation, Focus::List) if right => {
                 self.focus = Focus::Detail;
                 Update::redraw()
             }
@@ -700,7 +704,7 @@ impl App {
                 Focus::Sidebar => self.apply_sidebar(true),
                 Focus::Detail => self.asset_detail_enter(),
                 _ => {
-                    self.focus = Focus::Detail;
+                    self.focus_asset_detail();
                     Update::redraw()
                 }
             },
