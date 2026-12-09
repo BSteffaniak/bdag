@@ -86,7 +86,7 @@ that name instead of the URL host. Nothing is skipped.
 
 | Tab | What |
 |---|---|
-| 1 Assets | location/group sidebar, Dagster's asset selection syntax (`key:"*orders*"`, `group:x`, `tag:k=v`, `owner:x`, `column:x`, `+key:y+`, `roots(…)`, `sinks(…)`, `(a or b) and not c`) plus bdag's live terms (`status:failed`, `health:unhealthy`, `materialized:>20h`), lineage tree, partition grid, materialization events, checks, staleness and freshness |
+| 1 Assets | location/group sidebar, Dagster's asset selection syntax (`key:"*orders*"`, `group:x`, `tag:k=v`, `owner:x`, `column:x`, `+key:y+`, `roots(…)`, `sinks(…)`, `(a or b) and not c`) plus bdag's live terms (`status:failed`, `health:unhealthy`, `materialized:>20h`), lineage tree, partition grid, the runs that materialized it (or failed to, plus any in progress; `n`), materialization events, checks, staleness and freshness |
 | 2 Runs | Dagster's run filters as terms (`running` or `status:queued,running`, `job:x`, `tag:k=v`, `partition:p`, `backfill:id`, `sensor:x`, `schedule:x`, `launched_by:email`, `created:<2h`, `created:>2026-12-01`), searched across the whole history; other words match the job, run id or launcher; run page with step timeline, searchable live log, stdout/stderr |
 | 3 Automation | sensors and schedules, ticks with skip reasons and errors, start/stop |
 | 4 Backfills | progress per asset, retry failed partitions, cancel |

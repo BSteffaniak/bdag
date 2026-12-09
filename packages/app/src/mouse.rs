@@ -385,6 +385,7 @@ impl App {
             ListKind::Assets => self.assets.rows.selected,
             ListKind::Lineage => self.assets.lineage_cursor,
             ListKind::Events => self.assets.events_cursor,
+            ListKind::AssetRuns => self.assets.asset_runs_cursor,
             ListKind::Evaluations => self.assets.evaluation_cursor,
             ListKind::Partitions => self.assets.partition_cursor,
             ListKind::Runs => self.runs.rows.selected,
@@ -511,6 +512,7 @@ pub const fn focus_of(kind: ListKind) -> Focus {
         | ListKind::Context => Focus::List,
         ListKind::Lineage
         | ListKind::Events
+        | ListKind::AssetRuns
         | ListKind::Evaluations
         | ListKind::Partitions
         | ListKind::RunLogs

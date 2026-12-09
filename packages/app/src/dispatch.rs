@@ -342,7 +342,10 @@ impl App {
                     filter: Some(filter),
                 })
             }
-            Action::AssetRuns => self.asset_runs(),
+            Action::AssetRuns => {
+                self.focus_asset_detail();
+                self.set_asset_tab(AssetTab::Runs)
+            }
             Action::ReloadGraph => {
                 self.toast(Tone::Info, "Reloading the asset graph…");
                 self.reload_graph().merge(self.reload_locations())

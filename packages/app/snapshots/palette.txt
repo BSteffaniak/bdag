@@ -2,7 +2,7 @@
  1 ◇ Assets 4   2 ▶ Runs 1   3 ⟳ Automation 0   4 ▤ Backfills   5 ⌂ Locations
 ─━━━━━━━━━━━━━──────╭  Commands  ──────────────────────────────────────────────────────────────────────────────────────╮────────────────────
 ╭ Locations ────────│ › ▏run a command, or jump to an asset, run, sensor, backfill…                                    │───────────────────╮
-│ ▸ All assets      │                                                                                                  │  Auto             │
+│ ▸ All assets      │                                                                                                  │Events   Auto      │
 │   analytics       │ › Switch between the list and the lineage graph                                      assets  V █ │                   │
 │     sales         │ › Materialize the asset, or the selection                                            assets  m █ │                   │
 │   ingest_eu       │ › Show the asset's overview                                                          assets  i █ │                   │
@@ -12,7 +12,7 @@
 │                   │ › Show automation condition evaluations                                              assets  a │ │                   │
 │                   │ › List everything upstream                                                           assets  u │ │                   │
 │                   │ › List everything downstream                                                         assets  D │ │                   │
-│                   │ › Runs of the selected asset                                                         assets  n │ │                   │
+│                   │ › The runs that materialized the selected asset (its Runs tab)                       assets  n │ │                   │
 │                   │ › Reload the asset graph                                                             assets  R │ │                   │
 │                   │ › Add the asset to the selection, or remove it                                   assets  space │ │                   │
 │                   │ › Select from the anchor to here                                                     assets  S │ │                   │

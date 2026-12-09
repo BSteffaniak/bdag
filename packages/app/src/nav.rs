@@ -246,6 +246,8 @@ impl App {
         self.assets.events_cursor = 0;
         self.assets.evaluations = Loadable::default();
         self.assets.evaluation_cursor = 0;
+        self.assets.asset_runs = Loadable::default();
+        self.assets.asset_runs_cursor = 0;
         if let Some(key) = selected {
             update = update.merge(self.load_asset_detail(key));
         }
@@ -260,9 +262,25 @@ impl App {
             update = update.merge(self.load_evaluations(key.clone()));
         }
         if self.assets.tab == AssetTab::Partitions {
-            update = update.merge(self.load_partitions(key));
+            update = update.merge(self.load_partitions(key.clone()));
+        }
+        if self.assets.tab == AssetTab::Runs {
+            update = update.merge(self.load_asset_runs(key));
         }
         update
+    }
+
+    /// Load the runs that touched an asset.
+    pub fn load_asset_runs(&mut self, key: AssetKey) -> Update<Msg> {
+        let active: Vec<String> = self.latest.get(&key).map_or_else(Vec::new, |l| {
+            l.in_progress_run_ids
+                .iter()
+                .chain(&l.unstarted_run_ids)
+                .cloned()
+                .collect()
+        });
+        self.assets.asset_runs.start();
+        self.with_client(|c| tasks::asset_runs(c, key, active))
     }
 
     /// Load partitions for an asset (if partitioned).

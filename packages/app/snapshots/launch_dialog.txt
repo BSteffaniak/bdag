@@ -2,7 +2,7 @@
  1 ◇ Assets 4   2 ▶ Runs 1   3 ⟳ Automation 0   4 ▤ Backfills   5 ⌂ Locations
 ─━━━━━━━━━━━╭  Materialize 1 asset  ───────────────────────────────────────────────────────────────────────────────────────────╮────────────
 ╭ Locations │ Daily, starting yyyy-mm-dd UTC. · 28 partitions                               → backfill · 9 partitions · 9 runs │▐──────────╮
-│ ▸ All asse│                                                                                                                  │▐          │
+│ ▸ All asse│                                                                                                                  │▐Auto      │
 │   analytic│    All 28   Failed 3   Missing 6   Failed and missing 9   Custom                                                 │▐          │
 │     sales │                                                                                                                  │▐          │
 │   ingest_e│   ▁▁ ▁▁ ▁▁ ██ ▁▁ ██ ██ ▁▁ ▁▁ ▁▁ ▁▁ ▁▁ ██ ▁▁ ██ ██ ▁▁ ▁▁ ▁▁ ▁▁ ▁▁ ██ ▁▁ ██ ██ ▁▁ ▁▁ ▁▁                            │▐          │

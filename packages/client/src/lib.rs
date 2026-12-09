@@ -1048,6 +1048,48 @@ impl Client {
         backfill_id_from(&data["launchPartitionBackfill"])
     }
 
+    /// The runs that touched an asset, newest first: those that
+    /// materialized it or failed to (from its last `limit` such events) and
+    /// `active` ones (in progress or queued, from its latest info). Dagster
+    /// can't filter runs by asset, so this reads them by id.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError`] on transport or GraphQL errors
+    pub async fn asset_runs(
+        &self,
+        key: &AssetKey,
+        active: &[String],
+        limit: u32,
+    ) -> Result<Vec<RunSummary>, ClientError> {
+        let events = self
+            .asset_events(
+                std::slice::from_ref(key),
+                None,
+                None,
+                limit,
+                &["MATERIALIZATION", "FAILED_TO_MATERIALIZE"],
+            )
+            .await?;
+        let mut ids: Vec<String> = active.to_vec();
+        for id in events.into_iter().filter_map(|e| e.run_id) {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let count = u32::try_from(ids.len()).unwrap_or(u32::MAX);
+        let filter = RunsFilter {
+            run_ids: ids,
+            ..RunsFilter::default()
+        };
+        let mut runs = self.runs(&filter, None, count).await?;
+        runs.sort_by(|a, b| b.creation_time.total_cmp(&a.creation_time));
+        Ok(runs)
+    }
+
     /// A page of runs, newest first. Pass the last run id as `cursor` for
     /// the next page.
     ///

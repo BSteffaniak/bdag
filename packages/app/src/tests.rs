@@ -5208,3 +5208,82 @@ fn asking_for_details_shows_a_minimized_or_hidden_detail_pane() {
     assert!(frame.contains("Overview"), "{frame}");
     assert_eq!(app.tab, Screen::Assets);
 }
+
+#[test]
+fn the_detail_pane_lists_an_assets_runs() {
+    let mut app = app_with_data("staging");
+    let _ = app.go(Target::Asset {
+        key: "gold/sales/revenue".to_owned(),
+    });
+    let _ = screen(&mut app, 160, 44);
+    // `n`: the detail's Runs tab.
+    let _ = app.on_event(&ch('n'));
+    assert_eq!(app.assets.tab, AssetTab::Runs);
+    assert_eq!(app.focus, Focus::Detail);
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("Runs"), "{frame}");
+    let asset = app.assets.detail_key.clone().unwrap();
+    let runs = app.runs.list.data.clone().unwrap();
+    let first = runs[0].run_id.clone();
+    let _ = app.on_message(Msg::AssetRuns(asset, Ok(runs)));
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains(&first[..8]), "{frame}");
+    // Enter opens the highlighted run.
+    let _ = app.on_event(&key(KeyCode::Enter));
+    assert_eq!(app.tab, Screen::Runs);
+    assert_eq!(
+        app.runs.page.as_ref().map(|p| p.run_id.clone()),
+        Some(first)
+    );
+}
+
+/// The runs of one asset, from a live env:
+/// `BDAG_PREVIEW_ENV=<env> BDAG_PREVIEW_ASSET=<key> cargo test -p bdag_app live_asset_runs -- --ignored --nocapture`
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs network access to a Dagster env"]
+async fn live_asset_runs() {
+    let env = std::env::var("BDAG_PREVIEW_ENV").ok();
+    let key = AssetKey::parse(&std::env::var("BDAG_PREVIEW_ASSET").expect("BDAG_PREVIEW_ASSET"));
+    let app = App::new(live_launch(env.as_deref()));
+    let client = app.client.clone().expect("client");
+    let events = client
+        .asset_events(
+            std::slice::from_ref(&key),
+            None,
+            None,
+            10,
+            &["MATERIALIZATION", "FAILED_TO_MATERIALIZE"],
+        )
+        .await
+        .expect("events");
+    println!(
+        "{} events; run ids {:?}",
+        events.len(),
+        events
+            .iter()
+            .take(5)
+            .map(|e| e.run_id.clone())
+            .collect::<Vec<_>>()
+    );
+    let detail = client.asset_detail(&key, 10).await.expect("detail");
+    println!(
+        "detail events {}; run ids {:?}",
+        detail.events.len(),
+        detail
+            .events
+            .iter()
+            .take(5)
+            .map(|e| e.run_id.clone())
+            .collect::<Vec<_>>()
+    );
+    let runs = client.asset_runs(&key, &[], 50).await.expect("runs");
+    println!("{} runs", runs.len());
+    for run in runs.iter().take(8) {
+        println!(
+            "{} {:<9} {}",
+            &run.run_id[..8],
+            run.status.label(),
+            run.launched_by()
+        );
+    }
+}

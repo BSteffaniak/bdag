@@ -438,3 +438,50 @@ fn http_errors_read_well() {
         "boom again"
     );
 }
+
+#[tokio::test]
+async fn asset_runs_read_the_runs_its_events_name_newest_first() {
+    let canned = Canned::new()
+        .with(
+            "AssetEvents",
+            json!({"assetsOrError": {"__typename": "AssetConnection", "nodes": [{
+                "key": {"path": ["gold", "revenue"]},
+                "assetEventHistory": {"results": [
+                    {"__typename": "MaterializationEvent", "timestamp": "2000", "runId": "r2",
+                     "partition": null, "metadataEntries": []},
+                    {"__typename": "FailedToMaterializeEvent", "timestamp": "1000", "runId": "r1",
+                     "partition": null, "metadataEntries": []},
+                    {"__typename": "MaterializationEvent", "timestamp": "500", "runId": "r2",
+                     "partition": null, "metadataEntries": []}
+                ]}
+            }]}}),
+        )
+        .with(
+            "Runs",
+            json!({"runsOrError": {"__typename": "Runs", "results": [
+                {"runId": "r1", "status": "FAILURE", "jobName": "j", "creationTime": 1.0,
+                 "tags": [], "canTerminate": false},
+                {"runId": "r3", "status": "STARTED", "jobName": "j", "creationTime": 3.0,
+                 "tags": [], "canTerminate": true},
+                {"runId": "r2", "status": "SUCCESS", "jobName": "j", "creationTime": 2.0,
+                 "tags": [], "canTerminate": false}
+            ]}}),
+        );
+    let client = Client::new(Arc::new(canned.clone()));
+    let runs = client
+        .asset_runs(&AssetKey::parse("gold/revenue"), &["r3".to_owned()], 50)
+        .await
+        .unwrap();
+    let ids: Vec<&str> = runs.iter().map(|r| r.run_id.as_str()).collect();
+    assert_eq!(ids, ["r3", "r2", "r1"], "newest first");
+    let (_, vars) = canned
+        .requests()
+        .into_iter()
+        .find(|(op, _)| op == "Runs")
+        .unwrap();
+    assert_eq!(
+        vars["filter"]["runIds"],
+        json!(["r3", "r2", "r1"]),
+        "each once, active first"
+    );
+}

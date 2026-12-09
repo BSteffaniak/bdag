@@ -345,10 +345,30 @@ pub(super) fn detail(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     // Detail tabs.
     let mut spans = Vec::new();
     let mut tab_x = inner.x;
-    // Full labels when they fit, else short ones.
-    let full: usize = AssetTab::ALL.iter().map(|t| t.label().len() + 3).sum();
-    let short = full > usize::from(inner.width);
-    for tab in AssetTab::ALL {
+    // Full labels where they fit: shorten only as many as needed, those
+    // that save the most first.
+    let width_of = |t: AssetTab, short: bool| {
+        let label = if short { t.short_label() } else { t.label() };
+        label.len() + 3
+    };
+    let mut short = [false; AssetTab::ALL.len()];
+    let mut by_saving: Vec<usize> = (0..AssetTab::ALL.len()).collect();
+    by_saving.sort_by_key(|&i| {
+        let t = AssetTab::ALL[i];
+        std::cmp::Reverse(width_of(t, false) - width_of(t, true))
+    });
+    for i in by_saving {
+        let total: usize = AssetTab::ALL
+            .iter()
+            .zip(short)
+            .map(|(t, s)| width_of(*t, s))
+            .sum();
+        if total <= usize::from(inner.width) {
+            break;
+        }
+        short[i] = true;
+    }
+    for (tab, short) in AssetTab::ALL.into_iter().zip(short) {
         let active = tab == app.assets.tab;
         let style = if active {
             theme.badge(Tone::Info)
@@ -383,6 +403,7 @@ pub(super) fn detail(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         AssetTab::Overview => overview(app, cx, body, &key),
         AssetTab::Lineage => lineage(app, cx, body, focused),
         AssetTab::Partitions => partitions(app, cx, body, focused),
+        AssetTab::Runs => asset_runs(app, cx, body, focused),
         AssetTab::Events => events(app, cx, body, focused),
         AssetTab::Automation => automation(app, cx, body, focused),
     }
@@ -1209,6 +1230,86 @@ fn automation(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bool) {
                 Span::styled(count, theme.muted().bg(bg)),
             ]),
         );
+    }
+}
+
+/// The runs that touched the asset: status, id, when, how long, partition
+/// and who launched it.
+fn asset_runs(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bool) {
+    let theme = app.theme;
+    let runs = match &app.assets.asset_runs.data {
+        Some(r) if !r.is_empty() => r,
+        Some(_) => {
+            placeholder(
+                cx,
+                area,
+                &theme,
+                app.tick,
+                false,
+                None,
+                "No runs have materialized this asset yet",
+            );
+            return;
+        }
+        None => {
+            placeholder(
+                cx,
+                area,
+                &theme,
+                app.tick,
+                app.assets.asset_runs.loading,
+                app.assets.asset_runs.error.as_deref(),
+                "",
+            );
+            return;
+        }
+    };
+    let now = now();
+    let cursor = app.assets.asset_runs_cursor.min(runs.len() - 1);
+    let rows = usize::from(area.height);
+    let start = cursor.saturating_sub(rows.saturating_sub(1));
+    super::list_region(app, ListKind::AssetRuns, area, start, runs.len());
+    for (i, run) in runs.iter().enumerate().skip(start).take(rows) {
+        let y = area.y + u16::try_from(i - start).unwrap_or(0);
+        let selected = i == cursor;
+        let rbg = row_bg(&theme, selected, focused);
+        let r = Rect::new(area.x, y, area.width, 1);
+        ui::fill(cx, r, Style::new().bg(rbg));
+        let tone = super::run_tone(run.status);
+        let mut spans = vec![
+            Span::styled(
+                format!("{} ", super::run_glyph(run.status)),
+                theme.tone_text(tone).bg(rbg),
+            ),
+            Span::styled(
+                format!("{:<9} ", run.status.label()),
+                theme.tone_text(tone).bg(rbg),
+            ),
+            Span::styled(
+                format!("{} ", &run.run_id[..8.min(run.run_id.len())]),
+                theme.text().bg(rbg),
+            ),
+            Span::styled(
+                format!("{:>9} ", ago(run.creation_time, now)),
+                theme.muted().bg(rbg),
+            ),
+            Span::styled(
+                format!(
+                    "{:>8} ",
+                    run.duration(now)
+                        .map_or_default(bdag_client::models::format::duration)
+                ),
+                theme.muted().bg(rbg),
+            ),
+        ];
+        if let Some(partition) = run.partition() {
+            spans.push(Span::styled(
+                format!("{partition} "),
+                theme.accent().bg(rbg),
+            ));
+        }
+        spans.push(Span::styled(run.launched_by(), theme.muted().bg(rbg)));
+        ui::put(cx, r.x, y, r.width, &Line::from_spans(spans));
     }
 }
 

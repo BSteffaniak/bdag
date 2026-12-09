@@ -145,6 +145,8 @@ pub enum AssetTab {
     Lineage,
     /// Partition grid.
     Partitions,
+    /// Runs that materialized it (or failed to), and active ones.
+    Runs,
     /// Materializations and observations.
     Events,
     /// Automation condition evaluations.
@@ -153,10 +155,11 @@ pub enum AssetTab {
 
 impl AssetTab {
     /// Every tab in order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Overview,
         Self::Lineage,
         Self::Partitions,
+        Self::Runs,
         Self::Events,
         Self::Automation,
     ];
@@ -168,6 +171,7 @@ impl AssetTab {
             Self::Overview => "Overview",
             Self::Lineage => "Lineage",
             Self::Partitions => "Partitions",
+            Self::Runs => "Runs",
             Self::Events => "Events",
             Self::Automation => "Automation",
         }
@@ -180,6 +184,7 @@ impl AssetTab {
             Self::Overview => "Info",
             Self::Lineage => "Lineage",
             Self::Partitions => "Parts",
+            Self::Runs => "Runs",
             Self::Events => "Events",
             Self::Automation => "Auto",
         }
@@ -246,6 +251,10 @@ pub struct AssetsState {
     pub lineage_cursor: usize,
     /// Events cursor.
     pub events_cursor: usize,
+    /// The runs that touched it, newest first.
+    pub asset_runs: Loadable<Vec<RunSummary>>,
+    /// The run highlighted there.
+    pub asset_runs_cursor: usize,
     /// Its automation condition evaluations, newest first.
     pub evaluations: Loadable<Vec<bdag_client::models::ConditionEvaluation>>,
     /// The evaluation shown.
@@ -283,6 +292,8 @@ impl Default for AssetsState {
             lineage_expanded: BTreeSet::new(),
             lineage_cursor: 0,
             events_cursor: 0,
+            asset_runs: Loadable::default(),
+            asset_runs_cursor: 0,
             evaluations: Loadable::default(),
             evaluation_cursor: 0,
             detail_rows: 10,
@@ -757,6 +768,8 @@ pub enum ListKind {
     Lineage,
     /// Asset events.
     Events,
+    /// An asset's runs.
+    AssetRuns,
     /// Automation condition evaluations.
     Evaluations,
     /// Asset partition grid (cells).

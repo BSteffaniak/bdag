@@ -35,6 +35,8 @@ pub enum Msg {
     ),
     /// Every asset's table name and columns.
     Schemas(Result<std::collections::BTreeMap<AssetKey, bdag_client::models::AssetSchema>, String>),
+    /// The runs that touched an asset.
+    AssetRuns(AssetKey, Result<Vec<RunSummary>, String>),
     /// Latest status for some assets.
     Latest(Vec<AssetKey>, Result<Vec<AssetLatestInfo>, String>),
     /// One asset's stats and events.

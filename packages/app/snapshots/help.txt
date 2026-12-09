@@ -2,7 +2,7 @@
  1 ◇ Assets 4   2 ▶ Ru╭  Keys  ──────────────────────────────────────────────────────────────────────────────────────╮
 ─━━━━━━━━━━━━━────────│ Assets ───────────────────────────────────────────────────────────────────────────────────── │──────────────────────
 ╭ Locations ──────────│  filter       key:"*orders*" group:x location:y kind:z +key:a key:b+2 status:failed health:u │─────────────────────╮
-│ ▸ All assets        │  age          materialized:>20h (not in 20 hours, or never) · materialized:<1d · materialize │s   Auto             │
+│ ▸ All assets        │  age          materialized:>20h (not in 20 hours, or never) · materialized:<1d · materialize │  Events   Auto      │
 │   analytics         │  ctrl+click   add or remove an asset · ctrl+drag a region · alt+click a range                │                     │
 │     sales           │  V            Switch between the list and the lineage graph                                  │                     │
 │   ingest_eu         │  m            Materialize the asset, or the selection                                        │                     │
@@ -15,7 +15,7 @@
 │                     │  >            The detail's next tab                                                          │                     │
 │                     │  u            List everything upstream                                                       │                     │
 │                     │  D            List everything downstream                                                     │                     │
-│                     │  n            Runs of the selected asset                                                     │                     │
+│                     │  n            The runs that materialized the selected asset (its Runs tab)                   │                     │
 │                     │  R            Reload the asset graph                                                         │                     │
 │                     │  space        Add the asset to the selection, or remove it                                   │                     │
 │                     │  S            Select from the anchor to here                                                 │                     │

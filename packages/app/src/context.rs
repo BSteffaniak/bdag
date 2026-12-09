@@ -349,7 +349,7 @@ impl App {
                 _ => match (self.tab, self.runs.page.is_some()) {
                     (Screen::Assets, _) if self.focus == Focus::Detail => match self.assets.tab {
                         AssetTab::Lineage => "Go to the asset",
-                        AssetTab::Events | AssetTab::Automation => "Open the run",
+                        AssetTab::Runs | AssetTab::Events | AssetTab::Automation => "Open the run",
                         _ => "Open",
                     },
                     (Screen::Assets, _) => "Open the detail",
@@ -450,7 +450,7 @@ const fn row_actions(kind: ListKind) -> &'static [Action] {
             A::OpenWeb,
         ],
         ListKind::Lineage => &[A::Open, A::LineageFold, A::Materialize, A::Copy],
-        ListKind::Events | ListKind::Evaluations | ListKind::Ticks => {
+        ListKind::Events | ListKind::AssetRuns | ListKind::Evaluations | ListKind::Ticks => {
             &[A::Open, A::Copy, A::OpenWeb]
         }
         ListKind::Partitions => &[

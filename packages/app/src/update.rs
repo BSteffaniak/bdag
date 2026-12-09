@@ -339,6 +339,15 @@ impl App {
                 }
                 Update::redraw()
             }
+            Msg::AssetRuns(key, result) => {
+                if self.assets.detail_key.as_ref() == Some(&key) {
+                    self.assets.asset_runs.finish(result);
+                    let len = self.assets.asset_runs.data.as_ref().map_or(0, Vec::len);
+                    self.assets.asset_runs_cursor =
+                        self.assets.asset_runs_cursor.min(len.saturating_sub(1));
+                }
+                Update::redraw()
+            }
             Msg::ConditionEvaluations(key, result) => {
                 if self.assets.detail_key.as_ref() == Some(&key) {
                     self.assets.evaluations.finish(result);
@@ -996,6 +1005,13 @@ impl App {
         {
             return self.load_evaluations(key);
         }
+        if tab == AssetTab::Runs
+            && self.assets.asset_runs.data.is_none()
+            && !self.assets.asset_runs.loading
+            && let Some(key) = self.assets.detail_key.clone()
+        {
+            return self.load_asset_runs(key);
+        }
         if tab == AssetTab::Partitions
             && self.assets.partitions.data.is_none()
             && !self.assets.partitions.loading
@@ -1083,6 +1099,11 @@ impl App {
                 let cols = isize::try_from(self.assets.partition_cols.max(1)).unwrap_or(1);
                 self.move_partition(delta.saturating_mul(cols))
             }
+            AssetTab::Runs => {
+                let len = self.assets.asset_runs.data.as_ref().map_or(0, Vec::len);
+                step_cursor(&mut self.assets.asset_runs_cursor, delta, len);
+                Update::redraw()
+            }
             AssetTab::Events => {
                 let len = self
                     .assets
@@ -1132,6 +1153,18 @@ impl App {
                 })
             }
             AssetTab::Partitions => self.asset_runs(),
+            AssetTab::Runs => {
+                let run = self
+                    .assets
+                    .asset_runs
+                    .data
+                    .as_ref()
+                    .and_then(|r| r.get(self.assets.asset_runs_cursor))
+                    .map(|r| r.run_id.clone());
+                run.map_or_else(Update::none, |run_id| {
+                    self.open_target(Target::Run { run_id })
+                })
+            }
             AssetTab::Automation => {
                 // The first run the evaluation launched.
                 let run = self

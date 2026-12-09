@@ -316,7 +316,7 @@ actions! {
     NextDetailTab => Assets, "next-tab", "tab", "The detail's next tab", "", false, [">"];
     ShowUpstream => Assets, "list-upstream", "upstream", "List everything upstream", "ancestors filter", true, ["u"];
     ShowDownstream => Assets, "list-downstream", "downstream", "List everything downstream", "descendants filter", true, ["shift+d"];
-    AssetRuns => Assets, "runs", "runs", "Runs of the selected asset", "history", true, ["n"];
+    AssetRuns => Assets, "runs", "runs", "The runs that materialized the selected asset (its Runs tab)", "history", true, ["n"];
     ReloadGraph => Assets, "reload", "reload", "Reload the asset graph", "refresh definitions", true, ["shift+r"];
     MarkToggle => Assets, "select", "select", "Add the asset to the selection, or remove it", "multi select mark toggle ctrl+click", true, ["space"];
     MarkRange => Assets, "select-range", "range", "Select from the anchor to here", "range span alt+click paths", true, ["shift+s"];
