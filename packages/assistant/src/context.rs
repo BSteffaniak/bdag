@@ -101,7 +101,7 @@ fn base_instructions() -> String {
      launched from bdag carry the tags `bdag/launched_by` (the user) and `bdag/source` (`tui` \
      or `assistant`): bdag.run_query with those tags finds launches from earlier sessions. bdag.open navigates the user's screen to something you \
      found.\n\
-     * Writes (bdag.materialize, bdag.launch_backfill, bdag.reexecute_run, \
+     * Writes (bdag.materialize, bdag.launch_runs, bdag.launch_backfill, bdag.reexecute_run, \
      bdag.terminate_run, bdag.retry_backfill, bdag.cancel_backfill, bdag.set_instigator, \
      bdag.launch_job, bdag.set_sensor_cursor, bdag.reload_location) always go through bdag's \
      confirmation dialog; the user may \
@@ -110,7 +110,9 @@ fn base_instructions() -> String {
      bdag.materialize and bdag.launch_backfill open bdag's launch dialog pre-filled (a preset \
      such as failed_or_missing, keys, or ranges), where the user adjusts and launches. One \
      materialize call may span code locations: bdag launches one run per location in a single \
-     confirmation.\n\
+     confirmation. To launch several separate runs or backfills (one per asset, say), call \
+     bdag.launch_runs once with all of them: the user approves them together and they launch \
+     in parallel. Never make many bdag.materialize calls for that.\n\
      * Always say which environment you are looking at. When the environment is protected \
      (production), say so plainly before proposing any write.\n\
      * bdag.sql runs one read-only SQL statement on one of the environment's databases \

@@ -741,6 +741,10 @@ pub fn plan(
     })
 }
 
+/// The refusal when a launch can't join the dialog that is open.
+pub(crate) const BUSY: &str = "another dialog is open; to launch several things for one \
+    approval, use bdag.launch_runs (each partitioned launch naming its partitions)";
+
 impl App {
     /// Open the launch dialog for `assets`, starting from `preset` (and on
     /// `selected` keys, when given).
@@ -859,9 +863,6 @@ impl App {
         reply: crate::msg::Reply,
     ) -> Update<Msg> {
         let checked = (|| {
-            if self.modal.is_some() {
-                return Err("another dialog is open; try again".to_owned());
-            }
             let graph = self.graph().ok_or("the asset graph is still loading")?;
             if request.assets.is_empty() {
                 return Err("no assets given".to_owned());
@@ -883,16 +884,29 @@ impl App {
             }
         };
         self.assistant.open = true;
-        if !partitioned {
+        // Straight to the confirmation (where launches requested together
+        // join one): unpartitioned assets, or one named partition while
+        // another launch is waiting there.
+        let one_partition = (request.partitions.len() == 1
+            && request.ranges.is_empty()
+            && request.preset.is_none()
+            && !request.force_backfill)
+            .then(|| request.partitions[0].clone());
+        let joining = matches!(&self.modal, Some(Modal::Confirm(c)) if !c.replies.is_empty());
+        if !partitioned || (joining && one_partition.is_some()) {
             return self.request_action(
                 AppAction::Materialize {
                     assets: request.assets,
-                    partition: None,
+                    partition: if partitioned { one_partition } else { None },
                     tags: request.tags,
                     config: request.config,
                 },
                 Some(reply),
             );
+        }
+        if self.modal.is_some() {
+            let _ = reply.send(Err(BUSY.to_owned()));
+            return Update::none();
         }
         let preset = match request.preset.as_deref() {
             Some("all") => Preset::All,

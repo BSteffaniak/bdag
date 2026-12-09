@@ -4908,3 +4908,48 @@ fn every_launched_run_is_followed_and_failures_reported() {
     let frame = screen(&mut app, 160, 44);
     assert!(frame.contains("failed: Materialize x"), "{frame}");
 }
+
+#[test]
+fn assistant_materialize_calls_at_once_join_one_confirmation() {
+    let mut app = app_with_data("staging");
+    let ask = |app: &mut App, asset: &str, partition: Option<&str>| {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let _ = app.answer_host(bdag_assistant_models::HostRequest {
+            query: bdag_assistant_models::HostQuery::Launch(bdag_assistant_models::LaunchRequest {
+                assets: vec![asset.to_owned()],
+                partitions: partition.into_iter().map(str::to_owned).collect(),
+                ..bdag_assistant_models::LaunchRequest::default()
+            }),
+            reply: tx,
+        });
+        rx
+    };
+    let mut first = ask(&mut app, "gold/sales/revenue", None);
+    let mut second = ask(&mut app, "silver/eu/billing/invoices", None);
+    // A partitioned asset naming its partition joins too.
+    let mut third = ask(
+        &mut app,
+        "silver/eu/orders/orders_daily",
+        Some("2026-11-02"),
+    );
+    // One that names none can't: it needs the launch dialog.
+    let mut fourth = ask(&mut app, "silver/eu/orders/orders_daily", None);
+    assert!(
+        fourth
+            .try_recv()
+            .unwrap()
+            .unwrap_err()
+            .contains("bdag.launch_runs")
+    );
+    match &app.modal {
+        Some(Modal::Confirm(c)) => {
+            assert_eq!(c.replies.len(), 3, "{}", c.title);
+            assert_eq!(c.title, "Launch 3 requests together");
+        }
+        other => panic!("{other:?}"),
+    }
+    let _ = app.cancel_action();
+    for rx in [&mut first, &mut second, &mut third] {
+        assert!(rx.try_recv().unwrap().unwrap_err().contains("declined"));
+    }
+}

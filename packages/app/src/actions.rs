@@ -461,7 +461,7 @@ impl App {
             return self.merge_launch(action, reply);
         }
         let refusal = match preview(self, &action) {
-            Ok(_) if self.modal.is_some() => Some("another dialog is open; try again".to_owned()),
+            Ok(_) if self.modal.is_some() => Some(crate::launch::BUSY.to_owned()),
             Ok(preview) => {
                 let typed = self
                     .env
