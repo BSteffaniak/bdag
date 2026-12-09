@@ -214,7 +214,8 @@ shape it). Zoom is continuous: scroll (around the pointer) or `+`/`-`, and
 nodes change form with their size, from a density map of dots to one-row
 pills to cards that show status, kinds, partitions, owners, and the
 description. Drag or `HJKL` to pan; `hjkl` moves to the nearest asset in that
-direction; `0` fits everything, `.` focuses the selection, `F` fits its
+direction; `0` fits everything, `.` focuses the selection (with nothing
+selected, it fits the marked assets, or everything), `F` fits its
 lineage, `t` dims everything outside it. Click selects, a second click (or
 `enter`) opens the detail pane, and every asset action (`m`, `n`, …) works
 on the selection. A minimap appears when the graph does not fit. `z` folds

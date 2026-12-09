@@ -5036,3 +5036,59 @@ fn the_graph_follows_a_small_filter_while_it_is_typed() {
     let frame = screen(&mut app, 160, 44);
     assert!(frame.contains("No assets match"), "{frame}");
 }
+
+#[test]
+fn focus_with_nothing_selected_fits_the_marked_assets_or_everything() {
+    let mut app = graph_app();
+    let _ = screen(&mut app, 160, 44);
+    app.assets.graph.deselected = true;
+    app.assets.rows.selected = usize::MAX;
+    // Fit everything, as `0` would: zoom in first so the fit is a change.
+    for _ in 0..4 {
+        let _ = app.on_event(&ch('+'));
+    }
+    let zoomed = app.assets.graph.target.zoom;
+    assert!(app.graph_selected().is_none(), "nothing selected");
+    let _ = app.on_event(&ch('.'));
+    let focused = app.assets.graph.target;
+    let _ = app.on_event(&ch('0'));
+    assert_eq!(
+        app.assets.graph.target, focused,
+        "the same as fitting everything"
+    );
+    assert!(focused.zoom < zoomed);
+    // With marked assets, it fits those: closer in than everything.
+    app.assets.marked.insert(graph_index(&app, "gold/revenue"));
+    let _ = app.on_event(&ch('.'));
+    assert!(app.assets.graph.target.zoom > focused.zoom);
+}
+
+#[test]
+fn the_graph_canvas_grabs_and_its_nodes_point() {
+    use bmux_tui::pointer::{PointerIntent, PointerShape};
+    let mut app = graph_app();
+    let _ = screen(&mut app, 160, 44);
+    let v = app.assets.graph.viewport;
+    // An empty corner of the canvas: the open hand.
+    let corner = (v.x + 1, v.bottom() - 2);
+    let at = |app: &mut App, (x, y): (u16, u16)| crate::pointer_at(app, 160, 44, x, y);
+    assert_eq!(
+        at(&mut app, corner),
+        PointerIntent::Shape(PointerShape::Grab)
+    );
+    // A node: the hand pointer.
+    let (nx, ny) = node_cell(&mut app, "gold/revenue");
+    assert_eq!(
+        at(&mut app, (nx, ny)),
+        PointerIntent::Shape(PointerShape::Pointer)
+    );
+    // Dragging the canvas: the closed hand.
+    let _ = app.on_event(&Event::Mouse(bmux_tui::event::MouseEvent::new(
+        bmux_tui::event::MouseEventKind::Down(bmux_tui::event::MouseButton::Left),
+        bmux_tui::geometry::Point::new(corner.0, corner.1),
+    )));
+    assert_eq!(
+        at(&mut app, corner),
+        PointerIntent::Shape(PointerShape::Grabbing)
+    );
+}

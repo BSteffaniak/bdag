@@ -343,7 +343,7 @@ actions! {
     ZoomIn => Graph, "zoom-in", "zoom in", "Zoom in", "closer", true, ["+", "="];
     ZoomOut => Graph, "zoom-out", "zoom out", "Zoom out", "farther", true, ["-", "_"];
     GraphFit => Graph, "fit", "fit", "Fit the whole graph", "zoom out overview", true, ["0"];
-    GraphFocus => Graph, "focus", "focus", "Focus the selection (again for full detail)", "zoom in center", true, ["."];
+    GraphFocus => Graph, "focus", "focus", "Focus the selection (again for full detail); with none, fit the marked assets or everything", "zoom in center fit", true, ["."];
     GraphLineage => Graph, "fit-lineage", "lineage", "Fit the selection's lineage", "upstream downstream frame", true, ["shift+f"];
     GraphTrace => Graph, "trace", "trace", "Dim everything outside the lineage", "highlight trace", true, ["t"];
     GraphDetails => Graph, "details", "details", "Open the detail pane (unfold a folded group)", "inspect", true, ["enter"];

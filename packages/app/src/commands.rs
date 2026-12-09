@@ -81,13 +81,12 @@ impl Action {
             Self::ZoomIn
             | Self::ZoomOut
             | Self::GraphFit
+            | Self::GraphFocus
             | Self::GraphTrace
             | Self::GraphFoldAll => graph && !detail,
-            Self::GraphFocus
-            | Self::GraphLineage
-            | Self::GraphDetails
-            | Self::GraphFold
-            | Self::GraphFoldLocation => graph && !detail && asset,
+            Self::GraphLineage | Self::GraphDetails | Self::GraphFold | Self::GraphFoldLocation => {
+                graph && !detail && asset
+            }
             Self::FindAsset => assets && !app.assets.visible.is_empty(),
 
             Self::RunFailures => runs_list,

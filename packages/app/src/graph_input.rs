@@ -155,7 +155,7 @@ impl App {
     }
 
     /// The selected asset's position in the layout.
-    fn graph_selected(&self) -> Option<usize> {
+    pub(crate) fn graph_selected(&self) -> Option<usize> {
         let layout = self.assets.graph.layout.as_ref()?;
         let index = self.graph()?.index(self.selected_asset()?)?;
         layout.position(index)
@@ -433,9 +433,24 @@ impl App {
     }
 
     /// Center on the selection at reading zoom; again for full detail.
+    /// Focus the selected asset; with none, fit the marked assets, or with
+    /// none of those either, everything.
     fn graph_focus_selected(&mut self) -> Update<Msg> {
         let Some(s) = self.graph_selected() else {
-            return Update::none();
+            let Some(layout) = self.assets.graph.layout.clone() else {
+                return Update::none();
+            };
+            let marked: Vec<usize> = self
+                .assets
+                .marked
+                .iter()
+                .filter_map(|i| layout.position(*i))
+                .collect();
+            if marked.is_empty() {
+                self.assets.graph.frame(layout.bounds);
+                return self.kick();
+            }
+            return self.frame_positions(&layout, marked);
         };
         let view = &mut self.assets.graph;
         let zoom = if (view.target.zoom - READ_ZOOM).abs() < 0.05 {
@@ -455,17 +470,26 @@ impl App {
         let Some(layout) = self.assets.graph.layout.clone() else {
             return Update::none();
         };
-        let o = layout.options;
         let mut members = layout.reachable(s, true);
         members.extend(layout.reachable(s, false));
         members.insert(s);
+        self.frame_positions(&layout, members)
+    }
+
+    /// Fit these laid-out nodes (layout positions).
+    fn frame_positions(
+        &mut self,
+        layout: &bdag_graph::Layout,
+        positions: impl IntoIterator<Item = usize>,
+    ) -> Update<Msg> {
+        let o = layout.options;
         let mut b = Bounds {
             min_x: f64::INFINITY,
             min_y: f64::INFINITY,
             max_x: f64::NEG_INFINITY,
             max_y: f64::NEG_INFINITY,
         };
-        for i in members {
+        for i in positions {
             let n = &layout.nodes[i];
             b.min_x = b.min_x.min(n.x);
             b.min_y = b.min_y.min(n.y);

@@ -424,6 +424,17 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     // panning away from it, the camera stays where it was put.
     let selection_shown = selected.is_some_and(|s| app.assets.graph.visible_nodes().contains(&s));
     app.assets.graph.viewport = canvas;
+    // The canvas pans by dragging (a ctrl+drag draws a selection box);
+    // nodes, drawn later, take a hand pointer over it.
+    super::pointer::grab(
+        cx,
+        canvas,
+        app.assets
+            .graph
+            .drag
+            .as_ref()
+            .is_some_and(|d| !d.ctrl && d.node.is_none()),
+    );
     if app.assets.graph.needs_framing {
         frame_initial(&mut app.assets.graph, &layout, selected);
     } else if resized
@@ -1022,6 +1033,30 @@ fn card_lines(app: &App, scene: &Scene<'_>, i: usize, width: usize, bg: Rgb) -> 
     lines
 }
 
+/// A drawn node takes a hand pointer (a click selects it), clipped to the
+/// canvas; not while the canvas is being dragged.
+fn node_pointer(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, from: (i64, i64), to: (i64, i64)) {
+    if scene.view.drag.is_some() {
+        return;
+    }
+    let v = scene.view.viewport;
+    let (left, top) = (from.0.max(i64::from(v.x)), from.1.max(i64::from(v.y)));
+    let (right, bottom) = (
+        to.0.min(i64::from(v.right())),
+        to.1.min(i64::from(v.bottom())),
+    );
+    if let (Ok(x), Ok(y), Ok(w), Ok(h)) = (
+        u16::try_from(left),
+        u16::try_from(top),
+        u16::try_from(right - left),
+        u16::try_from(bottom - top),
+    ) && w > 0
+        && h > 0
+    {
+        super::pointer::action(cx, Rect::new(x, y, w, h));
+    }
+}
+
 #[allow(clippy::many_single_char_names)] // geometry: x/y/w/h, node, options
 fn draw_card(app: &App, scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
     let o = scene.layout.options;
@@ -1043,6 +1078,7 @@ fn draw_card(app: &App, scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
         let (x0i, wi) = scene.span(i, x0i, wi, needed);
         (i64::from(x0i), i64::from(x0i + wi), i64::from(wi))
     };
+    node_pointer(scene, cx, (x0, y0), (x1, y1));
     let role = scene.role(i);
     let faded = scene.faded(i);
     let status = status_of(app, scene, i);
@@ -1132,6 +1168,7 @@ fn draw_pill(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
     #[allow(clippy::cast_possible_truncation)] // screen coordinates
     let (x0, x1, y) = (cell(sx) as i32, cell(ex) as i32, sy.floor() as i64);
     let w = (x1 - x0).max(1);
+    node_pointer(scene, cx, (i64::from(x0), y), (i64::from(x0 + w), y + 1));
     let role = scene.role(i);
     let faded = scene.faded(i);
     let tone_rgb = scene.status_ink(i);

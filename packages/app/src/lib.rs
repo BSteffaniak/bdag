@@ -93,6 +93,29 @@ pub fn render_to_text(app: &mut App, width: u16, height: u16) -> Vec<String> {
         .collect()
 }
 
+/// The pointer shape the frame asks for at `(x, y)` (tests).
+#[cfg(test)]
+fn pointer_at(
+    app: &mut App,
+    width: u16,
+    height: u16,
+    x: u16,
+    y: u16,
+) -> bmux_tui::pointer::PointerIntent {
+    use bmux_tui::buffer::Buffer;
+    use bmux_tui::frame::Frame;
+    use bmux_tui::geometry::{Point, Rect};
+    use bmux_tui::paint::PaintCx;
+
+    let mut buffer = Buffer::empty(Rect::new(0, 0, width, height));
+    let mut frame = Frame::new(&mut buffer);
+    {
+        let mut cx = PaintCx::new(&mut frame);
+        view::render(app, &mut cx);
+    }
+    bmux_tui::pointer::resolve_pointer_intent(frame.hits(), Some(Point::new(x, y)), None, None)
+}
+
 #[cfg(test)]
 mod snapshots;
 #[cfg(test)]
