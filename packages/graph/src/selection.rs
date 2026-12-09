@@ -682,14 +682,11 @@ impl Parser {
             });
         };
         let value = unquote(raw);
-        // `key=value`; `key:value` too, since tag keys can't hold a colon.
         let tag = |raw: &str| {
-            raw.split_once('=')
-                .or_else(|| raw.split_once(':'))
-                .map_or_else(
-                    || (unquote(raw), None),
-                    |(k, v)| (unquote(k), Some(unquote(v))),
-                )
+            raw.split_once('=').map_or_else(
+                || (unquote(raw), None),
+                |(k, v)| (unquote(k), Some(unquote(v))),
+            )
         };
         let field = field.to_ascii_lowercase();
         Some(match field.as_str() {
@@ -700,13 +697,19 @@ impl Parser {
             "kind" | "compute_kind" => Matcher::Kind(value),
             "owner" => Matcher::Owner(value.to_ascii_lowercase()),
             "job" => Matcher::Job(value),
-            "tag" => {
+            "tag" | "column_tag" => {
                 let (k, v) = tag(raw);
-                Matcher::Tag(k, v)
-            }
-            "column_tag" => {
-                let (k, v) = tag(raw);
-                Matcher::ColumnTag(k, v)
+                // A tag key never holds a colon: `tag:a:b` is a typo for `tag:a=b`.
+                if let Some((key, value)) = k.split_once(':') {
+                    self.problems
+                        .push(format!("`{field}:{k}`: write it {field}:{key}={value}"));
+                    return None;
+                }
+                if field == "tag" {
+                    Matcher::Tag(k, v)
+                } else {
+                    Matcher::ColumnTag(k, v)
+                }
             }
             "column" => Matcher::Column(value),
             "table_name" | "table" => Matcher::TableName(value),

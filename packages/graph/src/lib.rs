@@ -582,10 +582,11 @@ mod tests {
         }
         let g = AssetGraph::new(nodes);
         assert_eq!(keys(&g, "tag:tier=gold"), vec!["gold/orders"]);
+        // A colon is a typo for `=`: flagged, matching nothing.
+        assert_eq!(keys(&g, "tag:tier:gold"), Vec::<String>::new());
         assert_eq!(
-            keys(&g, "tag:tier:gold"),
-            vec!["gold/orders"],
-            "a colon works too"
+            problems("tag:tier:gold"),
+            ["`tag:tier:gold`: write it tag:tier=gold"]
         );
         assert_eq!(keys(&g, r#"tag:"tier"="gold""#), vec!["gold/orders"]);
         assert_eq!(keys(&g, "tag:tier"), vec!["gold/orders"]);
