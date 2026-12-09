@@ -504,11 +504,13 @@ mod tests {
             "bdag.run_query",
             "bdag.asset_events",
             "bdag.sql_schema",
+            "bdag.saved_filters",
         ] {
             assert_eq!(class(read), Some(ToolPolicy::ReadOnly), "{read}");
         }
         for write in [
             "bdag.materialize",
+            "bdag.launch_runs",
             "bdag.launch_backfill",
             "bdag.reexecute_run",
             "bdag.terminate_run",
@@ -521,7 +523,7 @@ mod tests {
         ] {
             assert_eq!(class(write), Some(ToolPolicy::Mutating), "{write}");
         }
-        assert_eq!(descriptors.len(), 37);
+        assert_eq!(descriptors.len(), 39);
     }
 
     /// Strict providers (`OpenAI`'s structured outputs) reject a turn whose

@@ -3478,6 +3478,7 @@ dependencies = [
  "bmux_tui",
  "bmux_tui_components",
  "bmux_tui_runtime",
+ "futures-util",
  "log",
  "serde",
  "serde_json",

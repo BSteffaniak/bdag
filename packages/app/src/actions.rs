@@ -448,6 +448,18 @@ fn known_run<'a>(app: &'a App, run_id: &str) -> Option<&'a bdag_client::models::
 impl App {
     /// Preview an action and open its confirm modal (or explain why not).
     pub fn request_action(&mut self, action: AppAction, reply: Option<Reply>) -> Update<Msg> {
+        // The assistant's launches arriving together share one confirmation.
+        let joinable = matches!(
+            &self.modal,
+            Some(Modal::Confirm(open))
+                if !open.replies.is_empty() && !open.busy && launches(&open.action)
+        );
+        if joinable
+            && launches(&action)
+            && let Some(reply) = reply
+        {
+            return self.merge_launch(action, reply);
+        }
         let refusal = match preview(self, &action) {
             Ok(_) if self.modal.is_some() => Some("another dialog is open; try again".to_owned()),
             Ok(preview) => {
@@ -460,7 +472,7 @@ impl App {
                     title: preview.title,
                     lines: preview.lines,
                     typed,
-                    reply,
+                    replies: reply.into_iter().collect(),
                     busy: false,
                 }));
                 return Update::redraw();
@@ -472,6 +484,37 @@ impl App {
                 let _ = reply.send(Err(reason));
             } else {
                 self.toast(Tone::Warning, reason);
+            }
+        }
+        Update::redraw()
+    }
+
+    /// Add an assistant launch to the open confirmation of its others: one
+    /// batch, one answer to every call.
+    fn merge_launch(&mut self, action: AppAction, reply: Reply) -> Update<Msg> {
+        let Some(Modal::Confirm(open)) = &self.modal else {
+            return Update::none();
+        };
+        let mut actions = flatten(open.action.clone());
+        actions.extend(flatten(action));
+        let merged = AppAction::Batch {
+            title: format!(
+                "Launch {} together",
+                bdag_client::models::format::plural(actions.len(), "request", "requests")
+            ),
+            actions,
+        };
+        match preview(self, &merged) {
+            Ok(p) => {
+                if let Some(Modal::Confirm(open)) = self.modal.as_mut() {
+                    open.action = merged;
+                    open.title = p.title;
+                    open.lines = p.lines;
+                    open.replies.push(reply);
+                }
+            }
+            Err(reason) => {
+                let _ = reply.send(Err(reason));
             }
         }
         Update::redraw()
@@ -508,7 +551,7 @@ impl App {
             self.graph().cloned(),
             known,
             confirm.action,
-            confirm.reply,
+            confirm.replies,
         ))
     }
 
@@ -516,7 +559,7 @@ impl App {
     pub fn cancel_action(&mut self) -> Update<Msg> {
         if let Some(Modal::Confirm(confirm)) = self.modal.take() {
             self.note_activity(format!("declined: {}", action_label(&confirm.action)));
-            if let Some(reply) = confirm.reply {
+            for reply in confirm.replies {
                 let _ = reply.send(Err("the user declined".to_owned()));
             }
         }
@@ -529,9 +572,12 @@ impl App {
         &mut self,
         action: &AppAction,
         result: &Result<String, String>,
-        reply: Option<Reply>,
+        replies: Vec<Reply>,
     ) -> Update<Msg> {
         match result {
+            Ok(message) if message.contains("failed: ") => {
+                self.toast(Tone::Warning, capitalize(message));
+            }
             Ok(message) => self.toast(Tone::Success, capitalize(message)),
             Err(e) => self.toast(Tone::Error, format!("Failed: {e}")),
         }
@@ -539,7 +585,7 @@ impl App {
             Ok(message) => format!("{} → {message}", action_label(action)),
             Err(e) => format!("{} failed: {e}", action_label(action)),
         });
-        if let Some(reply) = reply {
+        for reply in replies {
             let _ = reply.send(
                 result
                     .as_ref()
@@ -568,22 +614,30 @@ impl App {
             }
         }
         // Refresh what the write affects; jump to a launched run.
+        // Every launched run is followed (announced when it finishes); one
+        // launch opens its run or backfill.
         let mut update = Update::redraw();
-        if let Ok(message) = result
-            && let Some(id) = message.strip_prefix("backfill ")
-            && self.modal.is_none()
-        {
-            update = update.merge(
-                self.open_target(bdag_assistant_models::Target::Backfill { id: id.to_owned() }),
-            );
-        }
-        if let Ok(message) = result
-            && let Some(run_id) = message.strip_prefix("run ")
-        {
-            self.watched.insert(run_id.to_owned(), true);
-            update = update.merge(self.open_target(bdag_assistant_models::Target::Run {
-                run_id: run_id.to_owned(),
-            }));
+        if let Ok(message) = result {
+            let parts: Vec<&str> = message.split("; ").collect();
+            for part in &parts {
+                if let Some(run_id) = part.strip_prefix("run ") {
+                    self.watched.insert(run_id.to_owned(), true);
+                }
+            }
+            if let [one] = parts.as_slice()
+                && self.modal.is_none()
+            {
+                if let Some(id) = one.strip_prefix("backfill ") {
+                    update =
+                        update.merge(self.open_target(bdag_assistant_models::Target::Backfill {
+                            id: id.to_owned(),
+                        }));
+                } else if let Some(run_id) = one.strip_prefix("run ") {
+                    update = update.merge(self.open_target(bdag_assistant_models::Target::Run {
+                        run_id: run_id.to_owned(),
+                    }));
+                }
+            }
         }
         update = update.merge(match action {
             AppAction::SetInstigator { .. } | AppAction::SetSensorCursor { .. } => {
@@ -680,6 +734,22 @@ impl App {
         self.activity
             .push_front((bdag_client::models::format::now(), text));
         self.activity.truncate(ACTIVITY);
+    }
+}
+
+/// Whether an action launches runs (and so may join others in a batch).
+const fn launches(action: &AppAction) -> bool {
+    matches!(
+        action,
+        AppAction::Materialize { .. } | AppAction::Backfill { .. } | AppAction::Batch { .. }
+    )
+}
+
+/// A batch's launches, or the one launch.
+fn flatten(action: AppAction) -> Vec<AppAction> {
+    match action {
+        AppAction::Batch { actions, .. } => actions,
+        other => vec![other],
     }
 }
 

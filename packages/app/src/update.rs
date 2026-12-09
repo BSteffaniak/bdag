@@ -536,8 +536,8 @@ impl App {
             Msg::ActionDone {
                 action,
                 result,
-                reply,
-            } => self.action_done(&action, &result, reply),
+                replies,
+            } => self.action_done(&action, &result, replies),
             Msg::Assistant(event) => self.on_assistant_event(event),
             #[cfg(feature = "assistant")]
             Msg::AssistantAttached(result) => self.assistant_attached(result),

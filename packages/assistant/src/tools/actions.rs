@@ -12,14 +12,29 @@ use serde_json::{Value, json};
 
 use super::{ToolEnv, ToolError, ToolSpec, run, schema, tool_error};
 
-pub(super) const SPECS: [ToolSpec; 10] = [
+pub(super) const SPECS: [ToolSpec; 11] = [
     ToolSpec {
         name: "materialize",
         description: "Materialize assets. Unpartitioned assets go to bdag's confirmation; \
                       partitioned ones open bdag's launch dialog on `partition` (or the \
-                      latest), where the user can adjust the choice and launch.",
+                      latest), where the user can adjust the choice and launch. bdag makes \
+                      as few runs as it can (one per code location and job); for separate \
+                      runs approved together, use launch_runs.",
         read_only: false,
         schema: schema::<MaterializeInput>,
+    },
+    ToolSpec {
+        name: "launch_runs",
+        description: "Launch several separate runs or backfills that the user reviews and \
+                      approves together in one confirmation; they all launch at once and \
+                      run in parallel (as Dagster's run queue allows), and one failing \
+                      doesn't stop the others. Each entry is its own launch: `assets`, and \
+                      for partitioned assets `partition` (one run), or `partitions` / \
+                      `ranges` (a backfill); optional `tags`, `config`, `title`. Entries for \
+                      partitioned assets must name their partitions. The result lists each \
+                      launch: `run <id>`, `backfill <id>` or `failed: <why>`.",
+        read_only: false,
+        schema: schema::<LaunchRunsInput>,
     },
     ToolSpec {
         name: "launch_backfill",
@@ -103,6 +118,12 @@ pub(super) async fn call(
                         ..LaunchRequest::default()
                     },
                 )
+            })
+            .await
+        }
+        "launch_runs" => {
+            run(arguments, |input: LaunchRunsInput| {
+                action(launch_runs(input))
             })
             .await
         }
@@ -282,6 +303,91 @@ struct MaterializeInput {
     tags: Option<Vec<TagInput>>,
     /// Run config YAML.
     config: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct LaunchRunsInput {
+    /// What the launches are for, shown in the confirmation.
+    title: Option<String>,
+    /// The launches, each its own run or backfill.
+    runs: Vec<RunInput>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct RunInput {
+    /// Asset keys, slash-joined.
+    assets: Vec<String>,
+    /// One partition key: one run.
+    partition: Option<String>,
+    /// Partition keys: a backfill.
+    partitions: Option<Vec<String>>,
+    /// Inclusive partition key ranges: a backfill.
+    ranges: Option<Vec<RangeInput>>,
+    /// Tags on the run(s).
+    tags: Option<Vec<TagInput>>,
+    /// Run config YAML.
+    config: Option<String>,
+    /// A backfill's title.
+    title: Option<String>,
+}
+
+/// Most launches in one batch.
+const MAX_LAUNCHES: usize = 50;
+
+/// The launches as one batch for one confirmation.
+fn launch_runs(input: LaunchRunsInput) -> Result<AppAction, ToolError> {
+    if input.runs.is_empty() {
+        return Err(tool_error("BAD_INPUT", "no runs given"));
+    }
+    if input.runs.len() > MAX_LAUNCHES {
+        return Err(tool_error(
+            "BAD_INPUT",
+            format!(
+                "at most {MAX_LAUNCHES} launches at once (got {})",
+                input.runs.len()
+            ),
+        ));
+    }
+    let n = input.runs.len();
+    let actions: Vec<AppAction> = input
+        .runs
+        .into_iter()
+        .map(|run| {
+            let partitions = run.partitions.unwrap_or_default();
+            let ranges: Vec<KeyRange> = run
+                .ranges
+                .unwrap_or_default()
+                .into_iter()
+                .map(|r| KeyRange {
+                    start: r.start,
+                    end: r.end,
+                })
+                .collect();
+            if partitions.is_empty() && ranges.is_empty() {
+                AppAction::Materialize {
+                    assets: run.assets,
+                    partition: run.partition,
+                    tags: tag_map(run.tags),
+                    config: run.config,
+                }
+            } else {
+                AppAction::Backfill {
+                    assets: run.assets,
+                    partitions,
+                    ranges,
+                    tags: tag_map(run.tags),
+                    title: run.title,
+                    config: run.config,
+                }
+            }
+        })
+        .collect();
+    Ok(AppAction::Batch {
+        title: input
+            .title
+            .unwrap_or_else(|| format!("Launch {n} {}", if n == 1 { "run" } else { "runs" })),
+        actions,
+    })
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -522,5 +628,40 @@ mod tests {
         assert!(backfill.force_backfill);
         assert_eq!(materialize.partitions, ["2026-11-03"]);
         assert!(!materialize.force_backfill);
+    }
+}
+
+#[cfg(test)]
+mod launch_runs_tests {
+    use bdag_assistant_models::AppAction;
+
+    #[test]
+    fn launch_runs_become_one_batch() {
+        let input: super::LaunchRunsInput = serde_json::from_value(serde_json::json!({
+            "runs": [
+                {"assets": ["a/x"]},
+                {"assets": ["a/y"], "partition": "2026-12-01"},
+                {"assets": ["a/z"], "ranges": [{"start": "2026-12-01", "end": "2026-12-03"}]},
+            ]
+        }))
+        .unwrap();
+        let AppAction::Batch { title, actions } = super::launch_runs(input).unwrap() else {
+            panic!()
+        };
+        assert_eq!(title, "Launch 3 runs");
+        assert!(matches!(
+            &actions[0],
+            AppAction::Materialize {
+                partition: None,
+                ..
+            }
+        ));
+        assert!(
+            matches!(&actions[1], AppAction::Materialize { partition: Some(p), .. } if p == "2026-12-01")
+        );
+        assert!(matches!(&actions[2], AppAction::Backfill { ranges, .. } if ranges.len() == 1));
+        let empty: super::LaunchRunsInput =
+            serde_json::from_value(serde_json::json!({"runs": []})).unwrap();
+        assert!(super::launch_runs(empty).is_err());
     }
 }

@@ -470,10 +470,10 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
                 );
                 y += 2;
             }
-            let from = if confirm.reply.is_some() {
-                "  (requested by the assistant)"
-            } else {
+            let from = if confirm.replies.is_empty() {
                 ""
+            } else {
+                "  (requested by the assistant)"
             };
             let (yes, no) = if protected {
                 (Action::InputSubmit, Action::InputCancel)

@@ -30,6 +30,7 @@ bmux_tui_components = { workspace = true, features = [
     "uniform-list",
 ] }
 bmux_tui_runtime = { workspace = true, features = ["terminal-io"] }
+futures-util = { workspace = true }
 log = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

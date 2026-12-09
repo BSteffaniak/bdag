@@ -3957,7 +3957,7 @@ fn the_assistant_sees_the_selection_and_what_was_done() {
     let _ = app.action_done(
         &AppAction::materialize(vec!["gold/sales/revenue".to_owned()], None),
         &Ok("run abc123".to_owned()),
-        None,
+        Vec::new(),
     );
     let summary = app.screen_summary();
     assert_eq!(summary.marked_total, 2);
@@ -4841,4 +4841,70 @@ fn escape_in_the_editor_leaves_the_field_first() {
     );
     let _ = app.on_event(&key(KeyCode::Escape));
     assert!(app.modal.is_none());
+}
+
+#[test]
+fn assistant_launches_at_once_share_one_confirmation() {
+    use bdag_assistant_models::AppAction;
+    let mut app = app_with_data("staging");
+    let materialize = |key: &str, partition: Option<&str>| AppAction::Materialize {
+        assets: vec![key.to_owned()],
+        partition: partition.map(str::to_owned),
+        tags: std::collections::BTreeMap::new(),
+        config: None,
+    };
+    let (tx1, mut rx1) = tokio::sync::oneshot::channel();
+    let (tx2, mut rx2) = tokio::sync::oneshot::channel();
+    let (tx3, mut rx3) = tokio::sync::oneshot::channel();
+    let _ = app.request_action(materialize("gold/sales/revenue", None), Some(tx1));
+    let _ = app.request_action(materialize("silver/eu/billing/invoices", None), Some(tx2));
+    // A partitioned one without its partition can't join: refused, alone.
+    let _ = app.request_action(
+        materialize("silver/eu/orders/orders_daily", None),
+        Some(tx3),
+    );
+    assert!(rx3.try_recv().unwrap().unwrap_err().contains("partitioned"));
+    match &app.modal {
+        Some(Modal::Confirm(c)) => {
+            assert_eq!(c.replies.len(), 2);
+            assert_eq!(c.title, "Launch 2 requests together");
+            match &c.action {
+                AppAction::Batch { actions, .. } => assert_eq!(actions.len(), 2),
+                other => panic!("{other:?}"),
+            }
+        }
+        other => panic!("{other:?}"),
+    }
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("gold/sales/revenue"), "{frame}");
+    assert!(frame.contains("silver/eu/billing/invoices"), "{frame}");
+    // One answer for both.
+    let _ = app.cancel_action();
+    assert!(rx1.try_recv().unwrap().unwrap_err().contains("declined"));
+    assert!(rx2.try_recv().unwrap().unwrap_err().contains("declined"));
+}
+
+#[test]
+fn every_launched_run_is_followed_and_failures_reported() {
+    let mut app = app_with_data("staging");
+    let action = bdag_assistant_models::AppAction::Batch {
+        title: "Launch 3 runs".to_owned(),
+        actions: Vec::new(),
+    };
+    let (tx, mut rx) = tokio::sync::oneshot::channel();
+    let _ = app.action_done(
+        &action,
+        &Ok("run r1; run r2; failed: Materialize x: boom".to_owned()),
+        vec![tx],
+    );
+    assert!(app.watched.contains_key("r1") && app.watched.contains_key("r2"));
+    let answer = rx.try_recv().unwrap().unwrap();
+    assert!(
+        answer["result"]
+            .as_str()
+            .unwrap()
+            .contains("failed: Materialize x")
+    );
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("failed: Materialize x"), "{frame}");
 }

@@ -254,8 +254,13 @@ looking at and can read the whole deployment:
 So "find the payment assets feeding silver that haven't materialized in 20
 hours and run them" is one query (`*key:"silver/*/payments/*"
 materialized:>20h`), shown on your screen, then one confirmation that
-launches a run per code location. Every write goes through bdag's
-confirmation (partitioned launches through the launch dialog, pre-filled);
+launches a run per code location. To launch several separate runs (one
+per asset, say), the assistant proposes them as one batch: a single
+confirmation lists every run, they all launch at once and run in parallel,
+one failing doesn't stop the rest, and bdag follows each to completion.
+Launches it requests at the same moment join the same confirmation. Every
+write goes through bdag's confirmation (partitioned launches that name no
+partition go through the launch dialog, pre-filled);
 `alt+m` picks the model, `alt+h` past conversations.
 
 ## Scriptable commands

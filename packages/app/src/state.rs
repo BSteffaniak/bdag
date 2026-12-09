@@ -680,8 +680,9 @@ pub struct Confirm {
     pub lines: Vec<String>,
     /// Typed confirmation for protected envs.
     pub typed: Option<TextField>,
-    /// The assistant is waiting for the outcome.
-    pub reply: Option<oneshot::Sender<Result<serde_json::Value, String>>>,
+    /// Assistant calls waiting for the outcome (several when their
+    /// launches were merged into one confirmation).
+    pub replies: Vec<oneshot::Sender<Result<serde_json::Value, String>>>,
     /// Running.
     pub busy: bool,
 }

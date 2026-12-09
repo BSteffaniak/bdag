@@ -458,22 +458,46 @@ pub fn execute(
     graph: Option<Arc<AssetGraph>>,
     known: Known,
     action: AppAction,
-    reply: Option<Reply>,
+    replies: Vec<Reply>,
 ) -> Command<Msg> {
     let client = client.clone();
-    let source = if reply.is_some() { "assistant" } else { "tui" };
+    let source = if replies.is_empty() {
+        "tui"
+    } else {
+        "assistant"
+    };
     Command::concurrent(async move {
         on_tokio(async move {
             let result = run_action(&client, graph.as_deref(), &known, &action, source).await;
             Some(Msg::ActionDone {
                 action,
                 result,
-                reply,
+                replies,
             })
         })
         .await
         .flatten()
     })
+}
+
+/// Several launches' outcomes as one: each success (`run …`, `backfill
+/// …`) and each failure (`failed: …`), joined by `; `. A failure only when
+/// nothing launched.
+fn report(outcomes: Vec<Result<String, String>>) -> Result<String, String> {
+    let launched = outcomes.iter().any(Result::is_ok);
+    let parts: Vec<String> = outcomes
+        .into_iter()
+        .map(|r| r.unwrap_or_else(|e| format!("failed: {e}")))
+        .collect();
+    if launched {
+        Ok(parts.join("; "))
+    } else {
+        Err(parts
+            .iter()
+            .map(|p| p.trim_start_matches("failed: "))
+            .collect::<Vec<_>>()
+            .join("; "))
+    }
 }
 
 /// What a write may need to look up: sensors and schedules, jobs.
@@ -518,27 +542,16 @@ async fn run_action(
                 .collect();
             // One run per code location and job.
             let groups = bdag_client::asset_job_groups(&nodes).map_err(failed)?;
-            let mut ids: Vec<String> = Vec::new();
-            for (_, _, group) in &groups {
-                match client
-                    .materialize(group, partition.as_deref(), &tags, config.as_deref())
-                    .await
-                {
-                    Ok(id) => ids.push(id),
-                    Err(e) if ids.is_empty() => return Err(failed(e)),
-                    Err(e) => {
-                        return Err(format!(
-                            "launched runs {}, then: {}",
-                            ids.join(", "),
-                            failed(e)
-                        ));
-                    }
-                }
-            }
-            Ok(match ids.as_slice() {
-                [one] => format!("run {one}"),
-                many => format!("runs {}", many.join(", ")),
-            })
+            // Every group launches, whatever happens to the others.
+            let launches = groups.iter().map(|(_, _, group)| {
+                client.materialize(group, partition.as_deref(), &tags, config.as_deref())
+            });
+            let outcomes: Vec<Result<String, String>> = futures_util::future::join_all(launches)
+                .await
+                .into_iter()
+                .map(|r| r.map(|id| format!("run {id}")).map_err(failed))
+                .collect();
+            report(outcomes)
         }
         AppAction::Backfill {
             assets,
@@ -585,16 +598,20 @@ async fn run_action(
                 .map_err(failed)
         }
         AppAction::Batch { actions, .. } => {
-            let mut done: Vec<String> = Vec::new();
-            for child in actions {
-                // Boxed: the future recurses (one level; batches do not nest).
-                match Box::pin(run_action(client, graph, known, child, source)).await {
-                    Ok(message) => done.push(message),
-                    Err(e) if done.is_empty() => return Err(e),
-                    Err(e) => return Err(format!("launched {}, then: {e}", done.join("; "))),
-                }
-            }
-            Ok(done.join("; "))
+            // Every launch at once; one failing doesn't stop the others.
+            // Boxed: the future recurses (one level; batches do not nest).
+            let launches = actions
+                .iter()
+                .map(|child| Box::pin(run_action(client, graph, known, child, source)));
+            let outcomes: Vec<Result<String, String>> = futures_util::future::join_all(launches)
+                .await
+                .into_iter()
+                .zip(actions)
+                .map(|(r, child)| {
+                    r.map_err(|e| format!("{}: {e}", crate::actions::action_label(child)))
+                })
+                .collect();
+            report(outcomes)
         }
         AppAction::AddDynamicPartition { asset, set, key } => {
             let graph = graph.ok_or("the asset graph is not loaded")?;
@@ -703,4 +720,21 @@ pub fn partition_spaces(client: &Client, request: u64, keys: Vec<AssetKey>) -> C
         .await
         .flatten()
     })
+}
+
+#[cfg(test)]
+mod report_tests {
+    #[test]
+    fn launches_report_each_and_fail_only_when_none_launched() {
+        let ok = |s: &str| Ok(s.to_owned());
+        let err = |s: &str| Err(s.to_owned());
+        assert_eq!(
+            super::report(vec![ok("run a"), err("x: boom"), ok("run b")]),
+            Ok("run a; failed: x: boom; run b".to_owned())
+        );
+        assert_eq!(
+            super::report(vec![err("x: boom"), err("y: bust")]),
+            Err("x: boom; y: bust".to_owned())
+        );
+    }
 }

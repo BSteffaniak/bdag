@@ -85,8 +85,8 @@ pub enum Msg {
         action: AppAction,
         /// Outcome.
         result: Result<String, String>,
-        /// The assistant, if it asked.
-        reply: Option<Reply>,
+        /// The assistant calls that asked.
+        replies: Vec<Reply>,
     },
     /// Something from the assistant.
     Assistant(AssistantEvent),
