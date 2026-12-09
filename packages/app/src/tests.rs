@@ -4644,7 +4644,7 @@ fn the_editor_edits_renames_and_follows_references() {
         println!("{frame}");
     }
     assert!(frame.contains("Edit ★ sales"), "{frame}");
-    assert!(frame.contains("✓ 3 of 4 assets"), "{frame}");
+    assert!(frame.contains("3 of 4 assets"), "{frame}");
     // Change the filter: the preview follows; a bad term is flagged.
     let _ = app.on_event(&key_with(
         KeyCode::Char('u'),
@@ -4729,4 +4729,54 @@ fn the_editor_edits_renames_and_follows_references() {
     // Escape closes the panel.
     let _ = app.on_event(&key(KeyCode::Escape));
     assert!(app.modal.is_none());
+}
+
+#[test]
+fn the_editor_filter_field_has_the_filter_helper() {
+    let mut app = app_with_data("staging");
+    app.assets.filter.set("group:sales");
+    let _ = app.on_event(&key_with(
+        KeyCode::Char('s'),
+        Modifiers {
+            ctrl: true,
+            ..Modifiers::NONE
+        },
+    ));
+    type_text(&mut app, "sales");
+    // On the label: no helper.
+    assert!(!app.filter_help_open());
+    // Tab to the filter: the helper, under the field.
+    let _ = app.on_event(&key(KeyCode::Tab));
+    assert!(app.filter_help_open());
+    type_text(&mut app, " gro");
+    let frame = screen(&mut app, 160, 44);
+    if std::env::var("BDAG_SHOW_FRAMES").is_ok() {
+        println!("{frame}");
+    }
+    assert!(frame.contains("Filter help"), "{frame}");
+    assert_eq!(app.filter_help.items[0].label, "group:");
+    // Tab completes; down and enter choose a value.
+    let _ = app.on_event(&key(KeyCode::Tab));
+    let _ = app.on_event(&key(KeyCode::Down));
+    let _ = app.on_event(&key(KeyCode::Enter));
+    let Some(Modal::FilterEditor(editor)) = &app.modal else {
+        panic!()
+    };
+    assert!(
+        editor.filter.value().starts_with("group:sales group:"),
+        "{}",
+        editor.filter.value()
+    );
+    assert!(editor.filter.value().len() > "group:sales group:".len());
+    // Nothing more to complete: tab moves on to the description.
+    let _ = app.on_event(&key(KeyCode::Tab));
+    let Some(Modal::FilterEditor(editor)) = &app.modal else {
+        panic!()
+    };
+    assert_eq!(editor.focus, crate::favorites_ui::EditorField::Description);
+    assert!(!app.filter_help_open());
+    // Enter there saves.
+    let _ = app.on_event(&key(KeyCode::Enter));
+    assert!(app.modal.is_none());
+    assert_eq!(app.saved_filters[0].label, "sales");
 }

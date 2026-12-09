@@ -813,6 +813,7 @@ impl App {
         if let Some(Modal::FilterEditor(editor)) = self.modal.as_mut() {
             editor.error = None;
             self.refresh_editor_preview();
+            self.refresh_filter_help();
             return Update::redraw();
         }
         let update = self.after_screen_filter_change();

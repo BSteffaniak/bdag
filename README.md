@@ -106,7 +106,9 @@ being ignored.
 
 **Saved filters.** `ctrl+s` saves the asset or runs filter under a label
 (★), in an editor with the label, the filter and an optional description,
-showing what the filter selects as you type. The filter row shows ★ and the
+showing what the filter selects as you type; its filter field has the
+same suggestions as the filter box (`tab` completes a word you've started,
+or moves to the next field). The filter row shows ★ and the
 label whenever the filter is a saved one, or ☆ to save it. `alt+f` (or a
 click on the ★) opens the screen's saved filters: `enter` applies one, `e`
 (or ✎) edits it, `n` makes a new one, `d` twice (or ×) deletes it. Renaming

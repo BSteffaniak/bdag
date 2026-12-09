@@ -409,10 +409,9 @@ fn filter_line(app: &App, area: Rect, field: &crate::field::TextField, editing: 
 /// problems, and suggestions to complete with.
 #[allow(clippy::too_many_lines)] // one panel, top to bottom
 pub fn filter_help(app: &App, cx: &mut PaintCx<'_, '_>, full: Rect) {
-    use crate::keymap::Action;
-    let theme = app.theme;
-    let bg = super::panel_bg(&theme);
-    let help = &app.filter_help;
+    if app.modal.is_some() {
+        return;
+    }
     let problems = crate::nav::filter_problems(app);
     let summary = match app.tab {
         Screen::Assets => app.graph().map_or_else(String::new, |g| {
@@ -424,18 +423,101 @@ pub fn filter_help(app: &App, cx: &mut PaintCx<'_, '_>, full: Rect) {
         }),
         _ => bdag_client::models::format::plural(app.visible_runs().len(), "run", "runs"),
     };
+    let typed = match app.tab {
+        Screen::Assets => app.assets.filter.value(),
+        _ => app.runs.filter.value(),
+    };
+    let bottom = full.y + full.height.saturating_sub(2);
+    help_panel(
+        app,
+        cx,
+        HelpPlace::Above {
+            x: full.x + 1,
+            width: full.width.saturating_sub(2).min(96),
+            bottom,
+            top: full.y + 3,
+        },
+        typed,
+        &summary,
+        &problems,
+        ("done", "clear"),
+    );
+}
+
+/// Where the filter helper goes.
+#[derive(Debug, Clone, Copy)]
+pub enum HelpPlace {
+    /// Above the filter row, its bottom at `bottom`, no higher than `top`.
+    Above {
+        /// Left edge.
+        x: u16,
+        /// Width.
+        width: u16,
+        /// The row below it.
+        bottom: u16,
+        /// The highest row it may use.
+        top: u16,
+    },
+    /// Below a field, from `top`, no lower than `bottom`.
+    Below {
+        /// Left edge.
+        x: u16,
+        /// Width.
+        width: u16,
+        /// Its first row.
+        top: u16,
+        /// The row below the last one it may use.
+        bottom: u16,
+    },
+}
+
+/// The filter helper: problems, the filter as typed (row 0), suggestions,
+/// and key hints. `keys` names what enter does on row 0 and what escape
+/// does.
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)] // one panel, top to bottom
+pub fn help_panel(
+    app: &App,
+    cx: &mut PaintCx<'_, '_>,
+    place: HelpPlace,
+    typed: &str,
+    summary: &str,
+    problems: &[String],
+    keys: (&str, &str),
+) {
+    use crate::keymap::Action;
+    let (done, cancel) = keys;
+    let theme = app.theme;
+    let bg = super::panel_bg(&theme);
+    let help = &app.filter_help;
     let shown_problems = problems.len().min(2);
     // Problems, the filter as typed, a title, the suggestions, the hints.
     let rows = shown_problems + 1 + usize::from(!help.items.is_empty()) + help.items.len() + 1;
-    let height = u16::try_from(rows + 2).unwrap_or(u16::MAX);
-    let bottom = full.y + full.height.saturating_sub(2);
-    let top_limit = full.y + 3;
-    if bottom < top_limit + 4 {
-        return;
-    }
-    let height = height.min(bottom - top_limit);
-    let width = full.width.saturating_sub(2).min(96);
-    let area = Rect::new(full.x + 1, bottom - height, width, height);
+    let wanted = u16::try_from(rows + 2).unwrap_or(u16::MAX);
+    let area = match place {
+        HelpPlace::Above {
+            x,
+            width,
+            bottom,
+            top,
+        } => {
+            if bottom < top + 4 {
+                return;
+            }
+            let height = wanted.min(bottom - top);
+            Rect::new(x, bottom - height, width, height)
+        }
+        HelpPlace::Below {
+            x,
+            width,
+            top,
+            bottom,
+        } => {
+            if bottom < top + 4 {
+                return;
+            }
+            Rect::new(x, top, width, wanted.min(bottom - top))
+        }
+    };
     app.regions.borrow_mut().filter_help = Some(area);
     ui::fill(cx, area, theme.base());
     let title = Line::from_spans(vec![Span::styled(" Filter help ", theme.title().bg(bg))]);
@@ -461,10 +543,6 @@ pub fn filter_help(app: &App, cx: &mut PaintCx<'_, '_>, full: Rect) {
         );
         y += 1;
     }
-    let typed = match app.tab {
-        Screen::Assets => app.assets.filter.value(),
-        _ => app.runs.filter.value(),
-    };
     let typed = if typed.trim().is_empty() {
         "everything (no filter)".to_owned()
     } else {
@@ -527,7 +605,12 @@ pub fn filter_help(app: &App, cx: &mut PaintCx<'_, '_>, full: Rect) {
         super::pointer::action(cx, rect);
     };
     if y < last {
-        row(cx, y, 0, &typed, &format!("as typed · {summary}"));
+        let detail = if summary.is_empty() {
+            "as typed".to_owned()
+        } else {
+            format!("as typed · {summary}")
+        };
+        row(cx, y, 0, &typed, &detail);
         y += 1;
     }
     if !help.items.is_empty() && y < last {
@@ -549,8 +632,8 @@ pub fn filter_help(app: &App, cx: &mut PaintCx<'_, '_>, full: Rect) {
         y += 1;
     }
     let mut hints_row = Rect::new(inner.x + 1, last, w, 1);
-    let enter = if app.filter_pick > 0 { "use" } else { "done" };
-    let mut hints = vec![(Action::InputSubmit, enter), (Action::InputCancel, "clear")];
+    let enter = if app.filter_pick > 0 { "use" } else { done };
+    let mut hints = vec![(Action::InputSubmit, enter), (Action::InputCancel, cancel)];
     if !help.items.is_empty() {
         // Both directions as one hint: `↓↑ choose`.
         let keys: String = [

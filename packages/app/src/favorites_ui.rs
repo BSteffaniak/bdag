@@ -256,6 +256,7 @@ impl App {
         );
         self.modal = Some(Modal::FilterEditor(Box::new(editor)));
         self.refresh_editor_preview();
+        self.refresh_filter_help();
         Update::redraw()
     }
 
@@ -310,6 +311,7 @@ impl App {
             let n = isize::try_from(order.len()).unwrap_or(1);
             let next = (isize::try_from(at).unwrap_or(0) + delta).rem_euclid(n);
             editor.focus = order[usize::try_from(next).unwrap_or(0)];
+            self.refresh_filter_help();
             return Update::redraw();
         }
         Update::none()
@@ -489,6 +491,7 @@ impl App {
                 if let Some(Modal::FilterEditor(editor)) = self.modal.as_mut() {
                     editor.focus = field;
                 }
+                self.refresh_filter_help();
                 Update::redraw()
             }
             Hit::Save => self.editor_save(),

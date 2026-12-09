@@ -3,6 +3,7 @@
 //! elsewhere.
 
 use bdag_assistant_models::Screen;
+use bdag_config::FilterScreen;
 use bmux_tui::event::{MouseButton, MouseEvent, MouseEventKind};
 use bmux_tui_runtime::Update;
 
@@ -14,30 +15,77 @@ use crate::suggest::{self, AssetSources, Help, RunSources};
 const RECENT: usize = 8;
 
 impl App {
-    /// Whether the helper applies: an asset or runs filter is being typed.
+    /// The filter being typed that the helper serves: an asset or runs
+    /// filter, or the saved filter editor's filter field.
     #[must_use]
-    pub const fn filter_help_open(&self) -> bool {
-        self.modal.is_none()
-            && match self.tab {
-                Screen::Assets => self.assets.filter_editing,
-                Screen::Runs => self.runs.page.is_none() && self.runs.filter_editing,
-                _ => false,
+    pub fn help_target(&self) -> Option<(FilterScreen, &crate::field::TextField)> {
+        match &self.modal {
+            Some(crate::state::Modal::FilterEditor(editor))
+                if editor.focus == crate::favorites_ui::EditorField::Filter
+                    && !editor.read_only =>
+            {
+                Some((editor.screen, &editor.filter))
             }
+            Some(_) => None,
+            None => match self.tab {
+                Screen::Assets if self.assets.filter_editing => {
+                    Some((FilterScreen::Assets, &self.assets.filter))
+                }
+                Screen::Runs if self.runs.page.is_none() && self.runs.filter_editing => {
+                    Some((FilterScreen::Runs, &self.runs.filter))
+                }
+                _ => None,
+            },
+        }
+    }
+
+    /// Whether the helper applies.
+    #[must_use]
+    pub fn filter_help_open(&self) -> bool {
+        self.help_target().is_some()
+    }
+
+    /// Whether the helper serves the saved filter editor.
+    #[must_use]
+    pub const fn help_in_editor(&self) -> bool {
+        matches!(self.modal, Some(crate::state::Modal::FilterEditor(_)))
+    }
+
+    /// Whether tab would change the filter (the highlighted or first
+    /// suggestion is more than what is typed).
+    #[must_use]
+    pub fn completion_changes(&self) -> bool {
+        let Some((_, field)) = self.help_target() else {
+            return false;
+        };
+        // With nothing chosen, only a word being typed completes.
+        let before = field.value().chars().take(field.cursor()).last();
+        if self.filter_pick == 0 && before.is_none_or(char::is_whitespace) {
+            return false;
+        }
+        let index = self.filter_pick.saturating_sub(1);
+        self.filter_help.items.get(index).is_some_and(|item| {
+            let (after, _) = suggest::apply(field.value(), item);
+            after.trim_end() != field.value().trim_end()
+        })
     }
 
     /// Recompute the suggestions for the filter as typed.
     pub fn refresh_filter_help(&mut self) {
         self.filter_pick = 0;
-        self.filter_help = if !self.filter_help_open() {
-            Help::default()
-        } else if self.tab == Screen::Assets {
-            self.asset_help()
-        } else {
-            self.run_help()
+        self.filter_help = match self.help_target() {
+            None => Help::default(),
+            Some((screen, field)) => {
+                let (text, cursor) = (field.value().to_owned(), field.cursor());
+                match screen {
+                    FilterScreen::Assets => self.asset_help(&text, cursor),
+                    FilterScreen::Runs => self.run_help(&text, cursor),
+                }
+            }
         };
     }
 
-    fn asset_help(&self) -> Help {
+    fn asset_help(&self, text: &str, cursor: usize) -> Help {
         let Some(graph) = self.graph().cloned() else {
             return Help::default();
         };
@@ -48,14 +96,10 @@ impl App {
             recent: &self.recent_asset_filters,
             favorites: &favorites,
         };
-        suggest::assets(
-            self.assets.filter.value(),
-            self.assets.filter.cursor(),
-            &src,
-        )
+        suggest::assets(text, cursor, &src)
     }
 
-    fn run_help(&self) -> Help {
+    fn run_help(&self, text: &str, cursor: usize) -> Help {
         use bdag_client::models::InstigationType;
         let names = |kind: InstigationType| -> Vec<String> {
             self.automation
@@ -99,7 +143,7 @@ impl App {
             recent: &self.recent_run_filters,
             favorites: &self.favorite_pairs(bdag_config::FilterScreen::Runs),
         };
-        suggest::runs(self.runs.filter.value(), self.runs.filter.cursor(), &src)
+        suggest::runs(text, cursor, &src)
     }
 
     fn favorite_pairs(&self, screen: bdag_config::FilterScreen) -> Vec<(String, String)> {

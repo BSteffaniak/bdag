@@ -60,6 +60,10 @@ impl App {
             Some(Modal::Favorites(_)) => {
                 scopes.extend([Scope::SavedFilters, Scope::ListMenu, Scope::Menu]);
             }
+            // Typing the filter: the filter helper's keys first.
+            Some(Modal::FilterEditor(_)) if self.filter_help_open() => {
+                scopes.extend([Scope::Filter, Scope::FilterEditor, Scope::Input]);
+            }
             Some(Modal::FilterEditor(_)) => scopes.extend([Scope::FilterEditor, Scope::Input]),
             Some(Modal::Launch(launch)) if launch.typing() => {
                 scopes.extend([Scope::Input, Scope::Launch]);
@@ -497,6 +501,19 @@ impl App {
             Action::SavedFilters => {
                 self.stop_editing();
                 self.open_saved_filters()
+            }
+            // In the editor, the helper's keys move between fields when
+            // there is nothing to complete or choose.
+            Action::FilterNextSuggestion
+                if self.help_in_editor() && self.filter_help.items.is_empty() =>
+            {
+                self.editor_step(1)
+            }
+            Action::FilterComplete if self.help_in_editor() && !self.completion_changes() => {
+                self.editor_step(1)
+            }
+            Action::FilterPreviousSuggestion if self.help_in_editor() && self.filter_pick == 0 => {
+                self.editor_step(-1)
             }
             Action::FilterComplete => {
                 let index = self.filter_pick.saturating_sub(1);

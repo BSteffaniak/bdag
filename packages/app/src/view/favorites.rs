@@ -328,4 +328,21 @@ pub fn editor(app: &App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         }
     }
     action_hints(app, cx, footer, &actions, bg);
+    // Typing the filter: the filter helper, under the field, on top.
+    if app.filter_help_open() {
+        super::chrome::help_panel(
+            app,
+            cx,
+            super::chrome::HelpPlace::Below {
+                x: field_x.saturating_sub(1),
+                width: field_w + 2,
+                top: inner.y + 3,
+                bottom: stage.y + stage.height,
+            },
+            editor.filter.value(),
+            &editor.preview,
+            &editor.problems,
+            ("save", "cancel"),
+        );
+    }
 }
