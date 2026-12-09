@@ -682,11 +682,14 @@ impl Parser {
             });
         };
         let value = unquote(raw);
+        // `key=value`; `key:value` too, since tag keys can't hold a colon.
         let tag = |raw: &str| {
-            raw.split_once('=').map_or_else(
-                || (unquote(raw), None),
-                |(k, v)| (unquote(k), Some(unquote(v))),
-            )
+            raw.split_once('=')
+                .or_else(|| raw.split_once(':'))
+                .map_or_else(
+                    || (unquote(raw), None),
+                    |(k, v)| (unquote(k), Some(unquote(v))),
+                )
         };
         let field = field.to_ascii_lowercase();
         Some(match field.as_str() {

@@ -354,7 +354,8 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             theme.muted().bg(bg),
         ),
         Span::styled(
-            if app.assets.graph.pending.is_some() {
+            // Laying out in the background, or waiting for typing to pause.
+            if app.assets.graph.pending.is_some() || app.assets.graph.sync_at.is_some() {
                 format!("  {} laying out…", ui::spinner(app.tick))
             } else {
                 String::new()

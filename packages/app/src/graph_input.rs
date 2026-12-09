@@ -80,8 +80,13 @@ impl App {
         if self.assets.view != AssetView::Graph {
             return Update::none();
         }
-        // While the filter is being typed, wait for a pause.
-        if self.assets.filter_editing && self.assets.graph.layout.is_some() {
+        // While the filter is being typed, a large selection waits for a
+        // pause (the title says it is laying out); a small one lays out at
+        // once, so the graph never shows what the filter no longer selects.
+        if self.assets.filter_editing
+            && self.assets.graph.layout.is_some()
+            && self.assets.visible.len() > INLINE_LAYOUT
+        {
             self.assets.graph.sync_at = Some(self.tick + SYNC_DELAY);
             return Update::none();
         }

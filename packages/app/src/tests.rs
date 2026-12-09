@@ -1874,7 +1874,7 @@ fn polling_pauses_in_the_background_and_statuses_age_out() {
 }
 
 #[test]
-fn graph_lays_out_after_typing_pauses_and_keeps_the_selection_in_place() {
+fn a_small_selection_lays_out_while_typing_and_keeps_the_selection_in_place() {
     let mut app = graph_app();
     let _ = app.go(Target::Asset {
         key: "gold/revenue".to_owned(),
@@ -1886,14 +1886,8 @@ fn graph_lays_out_after_typing_pauses_and_keeps_the_selection_in_place() {
     for c in "gold".chars() {
         let _ = app.on_event(&ch(c));
     }
-    assert_eq!(app.assets.graph.built_for, built, "no layout while typing");
-    for _ in 0..3 {
-        let _ = app.on_tick();
-    }
-    assert_ne!(
-        app.assets.graph.built_for, built,
-        "laid out after the pause"
-    );
+    // Small enough to lay out inline: no wait for a pause.
+    assert_ne!(app.assets.graph.built_for, built, "laid out while typing");
     let _ = screen(&mut app, 160, 44);
     let layout = app.assets.graph.layout.clone().unwrap();
     let pos = layout.position(graph_index(&app, "gold/revenue")).unwrap();
@@ -4952,4 +4946,93 @@ fn assistant_materialize_calls_at_once_join_one_confirmation() {
     for rx in [&mut first, &mut second, &mut third] {
         assert!(rx.try_recv().unwrap().unwrap_err().contains("declined"));
     }
+}
+
+/// Typing a filter in the graph, then what arrives over the next seconds:
+/// `BDAG_PREVIEW_ENV=<env> BDAG_PREVIEW_FILTER='tag:state=MA' cargo test -p bdag_app live_filter_over_time -- --ignored --nocapture`
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs network access to a Dagster env"]
+async fn live_filter_over_time() {
+    let env = std::env::var("BDAG_PREVIEW_ENV").ok();
+    let filter = std::env::var("BDAG_PREVIEW_FILTER").unwrap_or_else(|_| "tag:state=MA".to_owned());
+    let mut app = App::new(live_launch(env.as_deref()));
+    let client = app.client.clone().expect("client");
+    let e = |e: bdag_client::ClientError| e.to_string();
+    let graph = client.asset_graph().await;
+    println!(
+        "graph: {}",
+        graph
+            .as_ref()
+            .map_or_else(|e| format!("error {e}"), |n| format!("{} assets", n.len()))
+    );
+    let _ = app.on_message(Msg::Graph(graph.map_err(e)));
+    app.tab = Screen::Assets;
+    app.assets.filter.clear();
+    let _ = app.recompute_assets();
+    let _ = app.toggle_graph();
+    let _ = render_to_text(&mut app, 170, 45);
+    let report = |app: &mut App, when: &str| {
+        let frame = render_to_text(app, 170, 45).join("\n");
+        println!(
+            "{when:<28} visible {:>5}  layout nodes {:>5}  editing {}  no-match shown {}",
+            app.assets.visible.len(),
+            app.assets
+                .graph
+                .layout
+                .as_ref()
+                .map_or(0, |l| l.nodes.len()),
+            app.assets.filter_editing,
+            frame.contains("No assets match")
+        );
+    };
+    let _ = app.on_event(&ch('/'));
+    for c in filter.chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    report(&mut app, "typed");
+    for _ in 0..40 {
+        let _ = app.on_message(Msg::Tick);
+    }
+    report(&mut app, "after ticks (typing)");
+    let _ = app.on_event(&key(KeyCode::Enter));
+    report(&mut app, "enter");
+    for round in 0..3 {
+        for _ in 0..40 {
+            let _ = app.on_message(Msg::Tick);
+        }
+        let keys = app.graph_status_keys();
+        let latest = client.assets_latest(&keys).await;
+        let _ = app.on_message(Msg::Latest(keys, latest.map_err(e)));
+        report(&mut app, &format!("latest #{round}"));
+    }
+    let graph = client.asset_graph().await;
+    let _ = app.on_message(Msg::Graph(graph.map_err(e)));
+    report(&mut app, "graph reloaded");
+    for _ in 0..40 {
+        let _ = app.on_message(Msg::Tick);
+    }
+    report(&mut app, "after ticks");
+}
+
+#[test]
+fn the_graph_follows_a_small_filter_while_it_is_typed() {
+    let mut app = app_with_big_graph();
+    let _ = app.on_event(&ch('V'));
+    let _ = screen(&mut app, 160, 44);
+    let all = app.assets.graph.layout.as_ref().unwrap().nodes.len();
+    let _ = app.on_event(&ch('/'));
+    for c in "group:sales".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    // Still typing, no pause yet: the layout is already the new selection.
+    assert!(app.assets.filter_editing);
+    let layout = app.assets.graph.layout.as_ref().unwrap();
+    assert_eq!(layout.nodes.len(), app.assets.visible.len());
+    assert!(layout.nodes.len() < all);
+    // A filter that matches nothing says so at once.
+    for c in " nothing-matches-this".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    let frame = screen(&mut app, 160, 44);
+    assert!(frame.contains("No assets match"), "{frame}");
 }
