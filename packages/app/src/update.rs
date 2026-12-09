@@ -779,7 +779,7 @@ impl App {
             Some(Modal::Launch(launch)) => return launch.field(),
             Some(Modal::Confirm(confirm)) => return confirm.typed.as_mut(),
             Some(Modal::Prompt { field, .. }) => return Some(field),
-            Some(Modal::FilterEditor(editor)) => return Some(editor.field()),
+            Some(Modal::FilterEditor(editor)) => return editor.field(),
             Some(_) => return None,
             None => {}
         }

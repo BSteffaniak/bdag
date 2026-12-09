@@ -199,7 +199,7 @@ pub fn editor(app: &App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         (EditorField::Filter, "filter", &editor.filter),
         (EditorField::Description, "description", &editor.description),
     ] {
-        let focused = field == editor.focus && !editor.read_only;
+        let focused = editor.focus == Some(field) && !editor.read_only;
         let row = Rect::new(field_x.saturating_sub(1), y, field_w + 2, 1);
         let field_bg = if focused { color(theme.raised) } else { bg };
         ui::fill(cx, row, Style::new().bg(field_bg));
@@ -319,7 +319,14 @@ pub fn editor(app: &App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
     let footer = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
     let mut actions = vec![
         (Action::EditorNextField, "next field"),
-        (Action::InputCancel, "cancel"),
+        (
+            Action::InputCancel,
+            if editor.focus.is_some() {
+                "leave field"
+            } else {
+                "cancel"
+            },
+        ),
     ];
     if !editor.read_only {
         actions.insert(0, (Action::InputSubmit, "save"));
@@ -342,7 +349,7 @@ pub fn editor(app: &App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
             editor.filter.value(),
             &editor.preview,
             &editor.problems,
-            ("save", "cancel"),
+            ("save", "close"),
         );
     }
 }

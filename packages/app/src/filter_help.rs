@@ -21,7 +21,7 @@ impl App {
     pub fn help_target(&self) -> Option<(FilterScreen, &crate::field::TextField)> {
         match &self.modal {
             Some(crate::state::Modal::FilterEditor(editor))
-                if editor.focus == crate::favorites_ui::EditorField::Filter
+                if editor.focus == Some(crate::favorites_ui::EditorField::Filter)
                     && !editor.read_only =>
             {
                 Some((editor.screen, &editor.filter))

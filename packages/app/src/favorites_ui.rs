@@ -54,8 +54,8 @@ pub struct Editor {
     pub filter: TextField,
     /// The description.
     pub description: TextField,
-    /// The field with the keyboard.
-    pub focus: EditorField,
+    /// The field with the keyboard (`None`: none; a click or tab picks one).
+    pub focus: Option<EditorField>,
     /// Why the last save was refused.
     pub error: Option<String>,
     /// What the filter selects (`142 of 3780 assets`).
@@ -68,11 +68,12 @@ pub struct Editor {
 
 impl Editor {
     /// The focused field.
-    pub const fn field(&mut self) -> &mut TextField {
+    pub const fn field(&mut self) -> Option<&mut TextField> {
         match self.focus {
-            EditorField::Label => &mut self.label,
-            EditorField::Filter => &mut self.filter,
-            EditorField::Description => &mut self.description,
+            Some(EditorField::Label) => Some(&mut self.label),
+            Some(EditorField::Filter) => Some(&mut self.filter),
+            Some(EditorField::Description) => Some(&mut self.description),
+            None => None,
         }
     }
 }
@@ -233,7 +234,8 @@ impl App {
                 label: TextField::new("a label, like stale-silver"),
                 filter: TextField::new("the filter").with_value(&current),
                 description: TextField::new("what it is for (optional)"),
-                focus: EditorField::Label,
+                // A new filter needs a label first.
+                focus: Some(EditorField::Label),
                 error: None,
                 preview: String::new(),
                 problems: Vec::new(),
@@ -247,7 +249,8 @@ impl App {
                 filter: TextField::new("the filter").with_value(&f.filter),
                 description: TextField::new("what it is for (optional)")
                     .with_value(f.description.as_deref().unwrap_or_default()),
-                focus: EditorField::Filter,
+                // Editing: nothing has the keyboard until a field is chosen.
+                focus: None,
                 error: None,
                 preview: String::new(),
                 problems: Vec::new(),
@@ -307,10 +310,15 @@ impl App {
     pub(crate) fn editor_step(&mut self, delta: isize) -> Update<Msg> {
         if let Some(Modal::FilterEditor(editor)) = self.modal.as_mut() {
             let order = EditorField::ORDER;
-            let at = order.iter().position(|f| *f == editor.focus).unwrap_or(0);
             let n = isize::try_from(order.len()).unwrap_or(1);
-            let next = (isize::try_from(at).unwrap_or(0) + delta).rem_euclid(n);
-            editor.focus = order[usize::try_from(next).unwrap_or(0)];
+            // From no field: forward starts at the first, back at the last.
+            let next = editor
+                .focus
+                .map_or(if delta > 0 { 0 } else { n - 1 }, |focus| {
+                    let at = order.iter().position(|f| *f == focus).unwrap_or(0);
+                    (isize::try_from(at).unwrap_or(0) + delta).rem_euclid(n)
+                });
+            editor.focus = Some(order[usize::try_from(next).unwrap_or(0)]);
             self.refresh_filter_help();
             return Update::redraw();
         }
@@ -420,6 +428,19 @@ impl App {
         Update::redraw()
     }
 
+    /// Escape in the editor: leave the focused field (closing the filter
+    /// helper with it); with none focused, leave the editor.
+    pub(crate) fn editor_escape(&mut self) -> Update<Msg> {
+        if let Some(Modal::FilterEditor(editor)) = self.modal.as_mut()
+            && editor.focus.is_some()
+        {
+            editor.focus = None;
+            self.refresh_filter_help();
+            return Update::redraw();
+        }
+        self.editor_cancel()
+    }
+
     /// Leave the editor without saving (back to the panel it came from).
     pub(crate) fn editor_cancel(&mut self) -> Update<Msg> {
         let Some(Modal::FilterEditor(editor)) = &self.modal else {
@@ -489,7 +510,7 @@ impl App {
             Hit::New => self.panel_action(Action::SavedFilterNew),
             Hit::Field(field) => {
                 if let Some(Modal::FilterEditor(editor)) = self.modal.as_mut() {
-                    editor.focus = field;
+                    editor.focus = Some(field);
                 }
                 self.refresh_filter_help();
                 Update::redraw()

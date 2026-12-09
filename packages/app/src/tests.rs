@@ -4645,6 +4645,15 @@ fn the_editor_edits_renames_and_follows_references() {
     }
     assert!(frame.contains("Edit ★ sales"), "{frame}");
     assert!(frame.contains("3 of 4 assets"), "{frame}");
+    // Nothing has the keyboard yet, so no filter helper.
+    let Some(Modal::FilterEditor(editor)) = &app.modal else {
+        panic!()
+    };
+    assert_eq!(editor.focus, None);
+    assert!(!frame.contains("Filter help"), "{frame}");
+    // Tab, tab: the label, then the filter.
+    let _ = app.on_event(&key(KeyCode::Tab));
+    let _ = app.on_event(&key(KeyCode::Tab));
     // Change the filter: the preview follows; a bad term is flagged.
     let _ = app.on_event(&key_with(
         KeyCode::Char('u'),
@@ -4773,10 +4782,63 @@ fn the_editor_filter_field_has_the_filter_helper() {
     let Some(Modal::FilterEditor(editor)) = &app.modal else {
         panic!()
     };
-    assert_eq!(editor.focus, crate::favorites_ui::EditorField::Description);
+    assert_eq!(
+        editor.focus,
+        Some(crate::favorites_ui::EditorField::Description)
+    );
     assert!(!app.filter_help_open());
     // Enter there saves.
     let _ = app.on_event(&key(KeyCode::Enter));
     assert!(app.modal.is_none());
     assert_eq!(app.saved_filters[0].label, "sales");
+}
+
+#[test]
+fn escape_in_the_editor_leaves_the_field_first() {
+    let mut app = app_with_data("staging");
+    app.saved_filters = vec![crate::saved_filters::StoredFilter {
+        screen: bdag_config::FilterScreen::Assets,
+        label: "sales".to_owned(),
+        filter: "group:sales".to_owned(),
+        description: None,
+    }];
+    let _ = app.on_event(&key_with(
+        KeyCode::Char('f'),
+        Modifiers {
+            alt: true,
+            ..Modifiers::NONE
+        },
+    ));
+    let _ = app.on_event(&ch('e'));
+    // Click the filter field: it takes the keyboard, the helper opens.
+    let _ = screen(&mut app, 160, 44);
+    let field = app
+        .regions
+        .borrow()
+        .favorites
+        .iter()
+        .find(|(h, _)| {
+            *h == crate::favorites_ui::Hit::Field(crate::favorites_ui::EditorField::Filter)
+        })
+        .map(|(_, r)| *r)
+        .unwrap();
+    let _ = app.on_event(&click_at(field.x + 3, field.y));
+    assert!(app.filter_help_open());
+    // Escape: only the field (and its helper) let go.
+    let _ = app.on_event(&key(KeyCode::Escape));
+    assert!(!app.filter_help_open());
+    let Some(Modal::FilterEditor(editor)) = &app.modal else {
+        panic!("{:?}", app.modal)
+    };
+    assert_eq!(editor.focus, None);
+    assert_eq!(editor.filter.value(), "group:sales", "nothing cleared");
+    // Escape again: back to the panel; again: closed.
+    let _ = app.on_event(&key(KeyCode::Escape));
+    assert!(
+        matches!(app.modal, Some(Modal::Favorites(_))),
+        "{:?}",
+        app.modal
+    );
+    let _ = app.on_event(&key(KeyCode::Escape));
+    assert!(app.modal.is_none());
 }

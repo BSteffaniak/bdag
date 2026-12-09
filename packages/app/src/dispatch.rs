@@ -628,7 +628,7 @@ impl App {
             }
             Some(Modal::Launch(_)) => self.launch_cancel_field(),
             Some(Modal::Confirm(_)) => self.cancel_action(),
-            Some(Modal::FilterEditor(_)) => self.editor_cancel(),
+            Some(Modal::FilterEditor(_)) => self.editor_escape(),
             Some(_) => Update::none(),
             None => {
                 if let Some(field) = self.active_field() {
