@@ -1,0 +1,187 @@
+options node 30.0x4.0 layer_gap 14.0 node_gap 2.0 edge_gap 1.0 component_gap 6.0 cluster true
+bounds [0.0 0.0 206.0 116.0]
+nodes 38
+  0 bronze/apac/customers_raw label=apac/customers_raw x=0.0 y=0.0 layer=0
+  1 bronze/apac/invoices_raw label=apac/invoices_raw x=0.0 y=18.0 layer=0
+  2 bronze/apac/orders_raw label=apac/orders_raw x=0.0 y=6.0 layer=0
+  3 bronze/apac/payments_raw label=apac/payments_raw x=0.0 y=12.0 layer=0
+  4 bronze/apac/shipments_raw label=apac/shipments_raw x=0.0 y=24.0 layer=0
+  5 bronze/eu/customers_raw label=eu/customers_raw x=0.0 y=66.0 layer=0
+  6 bronze/eu/invoices_raw label=eu/invoices_raw x=0.0 y=78.0 layer=0
+  7 bronze/eu/orders_raw label=eu/orders_raw x=0.0 y=84.0 layer=0
+  8 bronze/eu/payments_raw label=eu/payments_raw x=0.0 y=72.0 layer=0
+  9 bronze/eu/shipments_raw label=eu/shipments_raw x=0.0 y=90.0 layer=0
+  10 bronze/us/customers_raw label=us/customers_raw x=0.0 y=36.00000000000001 layer=0
+  11 bronze/us/invoices_raw label=us/invoices_raw x=0.0 y=42.00000000000001 layer=0
+  12 bronze/us/orders_raw label=us/orders_raw x=0.0 y=48.00000000000001 layer=0
+  13 bronze/us/payments_raw label=us/payments_raw x=0.0 y=54.00000000000001 layer=0
+  14 bronze/us/shipments_raw label=us/shipments_raw x=0.0 y=60.00000000000001 layer=0
+  15 dims/calendar label=calendar x=0.0 y=30.0 layer=0
+  16 gold/customers_global label=customers_global x=88.0 y=30.153846153846153 layer=2
+  17 gold/invoices_global label=invoices_global x=88.0 y=48.15384615384615 layer=2
+  18 gold/orders_global label=orders_global x=88.0 y=36.15384615384615 layer=2
+  19 gold/payments_global label=payments_global x=88.0 y=42.15384615384615 layer=2
+  20 gold/revenue label=revenue x=132.0 y=32.376068376068375 layer=3
+  21 gold/shipments_global label=shipments_global x=88.0 y=54.15384615384615 layer=2
+  22 misc/scratch_0 label=scratch_0 x=0.0 y=106.0 layer=0
+  23 misc/scratch_1 label=scratch_1 x=44.0 y=106.0 layer=0
+  24 misc/scratch_2 label=scratch_2 x=0.0 y=112.0 layer=0
+  25 misc/scratch_3 label=scratch_3 x=44.0 y=112.0 layer=0
+  26 reports/board_pack label=board_pack x=176.0 y=48.25071225071225 layer=4
+  27 silver/apac/customers label=apac/customers x=44.0 y=12.153846153846153 layer=1
+  28 silver/apac/invoices label=apac/invoices x=44.0 y=30.153846153846153 layer=1
+  29 silver/apac/orders label=apac/orders x=44.0 y=18.153846153846153 layer=1
+  30 silver/apac/payments label=apac/payments x=44.0 y=24.153846153846153 layer=1
+  31 silver/apac/shipments label=apac/shipments x=44.0 y=36.15384615384615 layer=1
+  32 silver/eu/customers label=eu/customers x=44.0 y=48.15384615384615 layer=1
+  33 silver/eu/invoices label=eu/invoices x=44.0 y=66.15384615384616 layer=1
+  34 silver/eu/orders label=eu/orders x=44.0 y=54.15384615384615 layer=1
+  35 silver/eu/payments label=eu/payments x=44.0 y=60.15384615384615 layer=1
+  36 silver/eu/shipments label=eu/shipments x=44.0 y=72.15384615384616 layer=1
+  37 silver/us/customers label=clean x=44.0 y=42.15384615384615 layer=1
+edges 47
+  0 0->27 (30.0,2.0) (44.0,14.153846153846153)
+  1 1->28 (30.0,20.0) (44.0,32.15384615384615)
+  2 2->29 (30.0,8.0) (44.0,20.153846153846153)
+  3 3->30 (30.0,14.0) (44.0,26.153846153846153)
+  4 4->31 (30.0,26.0) (44.0,38.15384615384615)
+  5 5->32 (30.0,68.0) (44.0,50.15384615384615)
+  6 6->33 (30.0,80.0) (44.0,68.15384615384616)
+  7 7->26 (30.0,86.0) (44.0,86.0) (74.0,86.0) (88.0,86.0) (118.0,86.0) (132.0,86.0) (162.0,86.0) (176.0,50.25071225071225)
+  8 7->34 (30.0,86.0) (44.0,56.15384615384615)
+  9 8->35 (30.0,74.0) (44.0,62.15384615384615)
+  10 9->36 (30.0,92.0) (44.0,74.15384615384616)
+  11 10->37 (30.0,38.00000000000001) (44.0,44.15384615384615)
+  12 11->37 (30.0,44.00000000000001) (44.0,44.15384615384615)
+  13 12->37 (30.0,50.00000000000001) (44.0,44.15384615384615)
+  14 13->37 (30.0,56.00000000000001) (44.0,44.15384615384615)
+  15 14->37 (30.0,62.00000000000001) (44.0,44.15384615384615)
+  16 15->20 (30.0,32.0) (44.0,10.153846153846153) (74.0,10.153846153846153) (88.0,10.153846153846153) (118.0,10.153846153846153) (132.0,34.376068376068375)
+  17 15->27 (30.0,32.0) (44.0,14.153846153846153)
+  18 15->28 (30.0,32.0) (44.0,32.15384615384615)
+  19 15->29 (30.0,32.0) (44.0,20.153846153846153)
+  20 15->30 (30.0,32.0) (44.0,26.153846153846153)
+  21 15->31 (30.0,32.0) (44.0,38.15384615384615)
+  22 15->32 (30.0,32.0) (44.0,50.15384615384615)
+  23 15->33 (30.0,32.0) (44.0,68.15384615384616)
+  24 15->34 (30.0,32.0) (44.0,56.15384615384615)
+  25 15->35 (30.0,32.0) (44.0,62.15384615384615)
+  26 15->36 (30.0,32.0) (44.0,74.15384615384616)
+  27 15->37 (30.0,32.0) (44.0,44.15384615384615)
+  28 16->26 (118.0,32.15384615384615) (132.0,30.376068376068375) (162.0,30.376068376068375) (176.0,50.25071225071225)
+  29 18->20 (118.0,38.15384615384615) (132.0,34.376068376068375)
+  30 19->20 (118.0,44.15384615384615) (132.0,34.376068376068375)
+  31 20->26 (162.0,34.376068376068375) (176.0,50.25071225071225)
+  32 27->16 (74.0,14.153846153846153) (88.0,32.15384615384615)
+  33 28->17 (74.0,32.15384615384615) (88.0,50.15384615384615)
+  34 29->18 (74.0,20.153846153846153) (88.0,38.15384615384615)
+  35 30->19 (74.0,26.153846153846153) (88.0,44.15384615384615)
+  36 31->21 (74.0,38.15384615384615) (88.0,56.15384615384615)
+  37 32->16 (74.0,50.15384615384615) (88.0,32.15384615384615)
+  38 33->17 (74.0,68.15384615384616) (88.0,50.15384615384615)
+  39 34->18 (74.0,56.15384615384615) (88.0,38.15384615384615)
+  40 35->19 (74.0,62.15384615384615) (88.0,44.15384615384615)
+  41 36->21 (74.0,74.15384615384616) (88.0,56.15384615384615)
+  42 37->16 (74.0,44.15384615384615) (88.0,32.15384615384615)
+  43 37->17 (74.0,44.15384615384615) (88.0,50.15384615384615)
+  44 37->18 (74.0,44.15384615384615) (88.0,38.15384615384615)
+  45 37->19 (74.0,44.15384615384615) (88.0,44.15384615384615)
+  46 37->21 (74.0,44.15384615384615) (88.0,56.15384615384615)
+adjacency
+  0 in [] out [0]
+  1 in [] out [1]
+  2 in [] out [2]
+  3 in [] out [3]
+  4 in [] out [4]
+  5 in [] out [5]
+  6 in [] out [6]
+  7 in [] out [7, 8]
+  8 in [] out [9]
+  9 in [] out [10]
+  10 in [] out [11]
+  11 in [] out [12]
+  12 in [] out [13]
+  13 in [] out [14]
+  14 in [] out [15]
+  15 in [] out [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]
+  16 in [32, 37, 42] out [28]
+  17 in [33, 38, 43] out []
+  18 in [34, 39, 44] out [29]
+  19 in [35, 40, 45] out [30]
+  20 in [16, 29, 30] out [31]
+  21 in [36, 41, 46] out []
+  22 in [] out []
+  23 in [] out []
+  24 in [] out []
+  25 in [] out []
+  26 in [7, 28, 31] out []
+  27 in [0, 17] out [32]
+  28 in [1, 18] out [33]
+  29 in [2, 19] out [34]
+  30 in [3, 20] out [35]
+  31 in [4, 21] out [36]
+  32 in [5, 22] out [37]
+  33 in [6, 23] out [38]
+  34 in [8, 24] out [39]
+  35 in [9, 25] out [40]
+  36 in [10, 26] out [41]
+  37 in [11, 12, 13, 14, 15, 27] out [42, 43, 44, 45, 46]
+regions 13
+  Location analytics location=0 count=12 spans [0.0 30.0 30.0 116.0] [44.0 106.0 74.0 116.0] [88.0 30.153846153846153 118.0 58.15384615384615] [132.0 32.376068376068375 162.0 36.376068376068375] [176.0 48.25071225071225 206.0 52.25071225071225]
+  Location apac location=1 count=10 spans [0.0 0.0 30.0 28.0] [44.0 12.153846153846153 74.0 40.15384615384615]
+  Location eu location=2 count=10 spans [0.0 66.0 30.0 94.0] [44.0 48.15384615384615 74.0 76.15384615384616]
+  Location us location=3 count=10 spans [0.0 36.00000000000001 30.0 64.0] [44.0 42.15384615384615 74.0 46.15384615384615]
+  Group dims location=0 count=1 spans [0.0 30.0 30.0 34.0]
+  Group marts location=0 count=6 spans [88.0 30.153846153846153 118.0 58.15384615384615] [132.0 32.376068376068375 162.0 36.376068376068375]
+  Group misc location=0 count=4 spans [0.0 106.0 30.0 116.0] [44.0 106.0 74.0 116.0]
+  Group reports location=0 count=1 spans [176.0 48.25071225071225 206.0 52.25071225071225]
+  Group clean location=1 count=5 spans [44.0 12.153846153846153 74.0 40.15384615384615]
+  Group ingest location=1 count=5 spans [0.0 0.0 30.0 28.0]
+  Group clean location=2 count=5 spans [44.0 48.15384615384615 74.0 76.15384615384616]
+  Group ingest location=2 count=5 spans [0.0 66.0 30.0 94.0]
+  Group ingest location=3 count=5 spans [0.0 36.00000000000001 30.0 64.0]
+folds 1
+  37 group us/clean members silver/us/customers silver/us/invoices silver/us/orders silver/us/payments silver/us/shipments
+positions
+  bronze/apac/customers_raw -> 0
+  bronze/apac/invoices_raw -> 1
+  bronze/apac/orders_raw -> 2
+  bronze/apac/payments_raw -> 3
+  bronze/apac/shipments_raw -> 4
+  bronze/eu/customers_raw -> 5
+  bronze/eu/invoices_raw -> 6
+  bronze/eu/orders_raw -> 7
+  bronze/eu/payments_raw -> 8
+  bronze/eu/shipments_raw -> 9
+  bronze/us/customers_raw -> 10
+  bronze/us/invoices_raw -> 11
+  bronze/us/orders_raw -> 12
+  bronze/us/payments_raw -> 13
+  bronze/us/shipments_raw -> 14
+  dims/calendar -> 15
+  gold/customers_global -> 16
+  gold/invoices_global -> 17
+  gold/orders_global -> 18
+  gold/payments_global -> 19
+  gold/revenue -> 20
+  gold/shipments_global -> 21
+  misc/scratch_0 -> 22
+  misc/scratch_1 -> 23
+  misc/scratch_2 -> 24
+  misc/scratch_3 -> 25
+  reports/board_pack -> 26
+  silver/apac/customers -> 27
+  silver/apac/invoices -> 28
+  silver/apac/orders -> 29
+  silver/apac/payments -> 30
+  silver/apac/shipments -> 31
+  silver/eu/customers -> 32
+  silver/eu/invoices -> 33
+  silver/eu/orders -> 34
+  silver/eu/payments -> 35
+  silver/eu/shipments -> 36
+  silver/us/customers -> 37
+  silver/us/invoices -> 37
+  silver/us/orders -> 37
+  silver/us/payments -> 37
+  silver/us/shipments -> 37

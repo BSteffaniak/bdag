@@ -1,0 +1,25 @@
+options node 30.0x4.0 layer_gap 14.0 node_gap 2.0 edge_gap 1.0 component_gap 6.0 cluster true
+bounds [0.0 0.0 74.0 28.165525060596437]
+nodes 4
+  0 a label=a x=0.0 y=0.0 layer=0
+  1 b label=b x=44.0 y=0.0 layer=1
+  2 lonely label=lonely x=0.0 y=24.165525060596437 layer=0
+  3 lonely2 label=lonely2 x=44.0 y=24.165525060596437 layer=0
+edges 2
+  0 0->1 (30.0,2.0) (44.0,2.0)
+  1 1->0 (74.0,2.0) (0.0,2.0)
+adjacency
+  0 in [1] out [0]
+  1 in [0] out [1]
+  2 in [] out []
+  3 in [] out []
+regions 3
+  Location here location=0 count=4 spans [0.0 0.0 30.0 28.165525060596437] [44.0 0.0 74.0 28.165525060596437]
+  Group x location=0 count=3 spans [0.0 0.0 30.0 28.165525060596437] [44.0 0.0 74.0 4.0]
+  Group y location=0 count=1 spans [44.0 24.165525060596437 74.0 28.165525060596437]
+folds 0
+positions
+  a -> 0
+  b -> 1
+  lonely -> 2
+  lonely2 -> 3

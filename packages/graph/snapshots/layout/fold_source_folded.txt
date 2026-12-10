@@ -1,0 +1,25 @@
+options node 30.0x4.0 layer_gap 14.0 node_gap 2.0 edge_gap 1.0 component_gap 6.0 cluster true
+bounds [0.0 0.0 118.0 4.0]
+nodes 3
+  0 a label=mid x=44.0 y=0.0 layer=1
+  1 out label=out x=88.0 y=0.0 layer=2
+  2 raw label=raw x=0.0 y=0.0 layer=0
+edges 2
+  0 0->1 (74.0,2.0) (88.0,2.0)
+  1 2->0 (30.0,2.0) (44.0,2.0)
+adjacency
+  0 in [1] out [0]
+  1 in [0] out []
+  2 in [] out [1]
+regions 3
+  Location here location=0 count=5 spans [0.0 0.0 30.0 4.0] [44.0 0.0 74.0 4.0] [88.0 0.0 118.0 4.0]
+  Group ingest location=0 count=1 spans [0.0 0.0 30.0 4.0]
+  Group serve location=0 count=1 spans [88.0 0.0 118.0 4.0]
+folds 1
+  0 group here/mid members a b c
+positions
+  a -> 0
+  b -> 0
+  c -> 0
+  out -> 1
+  raw -> 2

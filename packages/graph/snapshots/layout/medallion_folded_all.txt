@@ -1,0 +1,96 @@
+options node 30.0x4.0 layer_gap 14.0 node_gap 2.0 edge_gap 1.0 component_gap 6.0 cluster true
+bounds [0.0 0.0 162.0 46.34798181098704]
+nodes 10
+  0 bronze/apac/customers_raw label=ingest x=0.0 y=0.0 layer=0
+  1 bronze/eu/customers_raw label=ingest x=0.0 y=18.0 layer=0
+  2 bronze/us/customers_raw label=ingest x=0.0 y=12.0 layer=0
+  3 dims/calendar label=dims x=0.0 y=6.0 layer=0
+  4 gold/customers_global label=marts x=88.0 y=7.357142857142858 layer=2
+  5 misc/scratch_0 label=misc x=0.0 y=42.34798181098704 layer=0
+  6 reports/board_pack label=reports x=132.0 y=13.107142857142858 layer=3
+  7 silver/apac/customers label=clean x=44.0 y=0.8571428571428568 layer=1
+  8 silver/eu/customers label=clean x=44.0 y=14.857142857142858 layer=1
+  9 silver/us/customers label=clean x=44.0 y=8.857142857142858 layer=1
+edges 12
+  0 0->7 (30.0,2.0) (44.0,2.8571428571428568)
+  1 1->6 (30.0,20.0) (44.0,20.857142857142858) (74.0,20.857142857142858) (88.0,20.857142857142858) (118.0,20.857142857142858) (132.0,15.107142857142858)
+  2 1->8 (30.0,20.0) (44.0,16.857142857142858)
+  3 2->9 (30.0,14.0) (44.0,10.857142857142858)
+  4 3->4 (30.0,8.0) (44.0,6.857142857142858) (74.0,6.857142857142858) (88.0,9.357142857142858)
+  5 3->7 (30.0,8.0) (44.0,2.8571428571428568)
+  6 3->8 (30.0,8.0) (44.0,16.857142857142858)
+  7 3->9 (30.0,8.0) (44.0,10.857142857142858)
+  8 4->6 (118.0,9.357142857142858) (132.0,15.107142857142858)
+  9 7->4 (74.0,2.8571428571428568) (88.0,9.357142857142858)
+  10 8->4 (74.0,16.857142857142858) (88.0,9.357142857142858)
+  11 9->4 (74.0,10.857142857142858) (88.0,9.357142857142858)
+adjacency
+  0 in [] out [0]
+  1 in [] out [1, 2]
+  2 in [] out [3]
+  3 in [] out [4, 5, 6, 7]
+  4 in [4, 9, 10, 11] out [8]
+  5 in [] out []
+  6 in [1, 8] out []
+  7 in [0, 5] out [9]
+  8 in [2, 6] out [10]
+  9 in [3, 7] out [11]
+regions 4
+  Location analytics location=0 count=12 spans [0.0 6.0 30.0 46.34798181098704] [88.0 7.357142857142858 118.0 11.357142857142858] [132.0 13.107142857142858 162.0 17.107142857142858]
+  Location apac location=1 count=10 spans [0.0 0.0 30.0 4.0] [44.0 0.8571428571428568 74.0 4.857142857142857]
+  Location eu location=2 count=10 spans [0.0 18.0 30.0 22.0] [44.0 14.857142857142858 74.0 18.857142857142858]
+  Location us location=3 count=10 spans [0.0 12.0 30.0 16.0] [44.0 8.857142857142858 74.0 12.857142857142858]
+folds 10
+  0 group apac/ingest members bronze/apac/customers_raw bronze/apac/invoices_raw bronze/apac/orders_raw bronze/apac/payments_raw bronze/apac/shipments_raw
+  1 group eu/ingest members bronze/eu/customers_raw bronze/eu/invoices_raw bronze/eu/orders_raw bronze/eu/payments_raw bronze/eu/shipments_raw
+  2 group us/ingest members bronze/us/customers_raw bronze/us/invoices_raw bronze/us/orders_raw bronze/us/payments_raw bronze/us/shipments_raw
+  3 group analytics/dims members dims/calendar
+  4 group analytics/marts members gold/customers_global gold/invoices_global gold/orders_global gold/payments_global gold/revenue gold/shipments_global
+  5 group analytics/misc members misc/scratch_0 misc/scratch_1 misc/scratch_2 misc/scratch_3
+  6 group analytics/reports members reports/board_pack
+  7 group apac/clean members silver/apac/customers silver/apac/invoices silver/apac/orders silver/apac/payments silver/apac/shipments
+  8 group eu/clean members silver/eu/customers silver/eu/invoices silver/eu/orders silver/eu/payments silver/eu/shipments
+  9 group us/clean members silver/us/customers silver/us/invoices silver/us/orders silver/us/payments silver/us/shipments
+positions
+  bronze/apac/customers_raw -> 0
+  bronze/apac/invoices_raw -> 0
+  bronze/apac/orders_raw -> 0
+  bronze/apac/payments_raw -> 0
+  bronze/apac/shipments_raw -> 0
+  bronze/eu/customers_raw -> 1
+  bronze/eu/invoices_raw -> 1
+  bronze/eu/orders_raw -> 1
+  bronze/eu/payments_raw -> 1
+  bronze/eu/shipments_raw -> 1
+  bronze/us/customers_raw -> 2
+  bronze/us/invoices_raw -> 2
+  bronze/us/orders_raw -> 2
+  bronze/us/payments_raw -> 2
+  bronze/us/shipments_raw -> 2
+  dims/calendar -> 3
+  gold/customers_global -> 4
+  gold/invoices_global -> 4
+  gold/orders_global -> 4
+  gold/payments_global -> 4
+  gold/revenue -> 4
+  gold/shipments_global -> 4
+  misc/scratch_0 -> 5
+  misc/scratch_1 -> 5
+  misc/scratch_2 -> 5
+  misc/scratch_3 -> 5
+  reports/board_pack -> 6
+  silver/apac/customers -> 7
+  silver/apac/invoices -> 7
+  silver/apac/orders -> 7
+  silver/apac/payments -> 7
+  silver/apac/shipments -> 7
+  silver/eu/customers -> 8
+  silver/eu/invoices -> 8
+  silver/eu/orders -> 8
+  silver/eu/payments -> 8
+  silver/eu/shipments -> 8
+  silver/us/customers -> 9
+  silver/us/invoices -> 9
+  silver/us/orders -> 9
+  silver/us/payments -> 9
+  silver/us/shipments -> 9

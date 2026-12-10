@@ -1,0 +1,46 @@
+options node 30.0x4.0 layer_gap 14.0 node_gap 2.0 edge_gap 1.0 component_gap 6.0 cluster true
+bounds [0.0 0.0 74.0 46.0]
+nodes 9
+  0 n0 label=n0 x=44.0 y=0.0 layer=1
+  1 n1 label=n1 x=44.0 y=24.0 layer=1
+  2 n2 label=n2 x=44.0 y=6.0 layer=1
+  3 n3 label=n3 x=44.0 y=30.0 layer=1
+  4 n4 label=n4 x=44.0 y=12.0 layer=1
+  5 n5 label=n5 x=44.0 y=36.0 layer=1
+  6 n6 label=n6 x=44.0 y=18.0 layer=1
+  7 n7 label=n7 x=44.0 y=42.0 layer=1
+  8 src label=src x=0.0 y=21.0 layer=0
+edges 8
+  0 8->0 (30.0,23.0) (44.0,2.0)
+  1 8->1 (30.0,23.0) (44.0,26.0)
+  2 8->2 (30.0,23.0) (44.0,8.0)
+  3 8->3 (30.0,23.0) (44.0,32.0)
+  4 8->4 (30.0,23.0) (44.0,14.0)
+  5 8->5 (30.0,23.0) (44.0,38.0)
+  6 8->6 (30.0,23.0) (44.0,20.0)
+  7 8->7 (30.0,23.0) (44.0,44.0)
+adjacency
+  0 in [0] out []
+  1 in [1] out []
+  2 in [2] out []
+  3 in [3] out []
+  4 in [4] out []
+  5 in [5] out []
+  6 in [6] out []
+  7 in [7] out []
+  8 in [] out [0, 1, 2, 3, 4, 5, 6, 7]
+regions 3
+  Location here location=0 count=9 spans [0.0 21.0 30.0 25.0] [44.0 0.0 74.0 46.0]
+  Group a location=0 count=5 spans [0.0 21.0 30.0 25.0] [44.0 0.0 74.0 22.0]
+  Group b location=0 count=4 spans [44.0 24.0 74.0 46.0]
+folds 0
+positions
+  n0 -> 0
+  n1 -> 1
+  n2 -> 2
+  n3 -> 3
+  n4 -> 4
+  n5 -> 5
+  n6 -> 6
+  n7 -> 7
+  src -> 8

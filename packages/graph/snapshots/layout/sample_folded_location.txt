@@ -1,0 +1,21 @@
+options node 30.0x4.0 layer_gap 14.0 node_gap 2.0 edge_gap 1.0 component_gap 6.0 cluster true
+bounds [0.0 0.0 74.0 4.0]
+nodes 2
+  0 bronze/eu/orders/orders_raw label=ingest_eu x=0.0 y=0.0 layer=0
+  1 gold/sales/revenue label=revenue x=44.0 y=0.0 layer=1
+edges 1
+  0 0->1 (30.0,2.0) (44.0,2.0)
+adjacency
+  0 in [] out [0]
+  1 in [0] out []
+regions 3
+  Location analytics location=0 count=1 spans [44.0 0.0 74.0 4.0]
+  Location ingest_eu location=1 count=3 spans [0.0 0.0 30.0 4.0]
+  Group sales location=0 count=1 spans [44.0 0.0 74.0 4.0]
+folds 1
+  0 location ingest_eu members bronze/eu/orders/orders_raw silver/eu/billing/invoices silver/eu/orders/orders_daily
+positions
+  bronze/eu/orders/orders_raw -> 0
+  gold/sales/revenue -> 1
+  silver/eu/billing/invoices -> 0
+  silver/eu/orders/orders_daily -> 0
