@@ -25,7 +25,7 @@ fn path(name: &str) -> PathBuf {
 }
 
 /// Replace what changes with the clock: `12d ago`, `20:46:40`, `2026-12-01`.
-fn normalize(frame: &str) -> String {
+pub fn normalize(frame: &str) -> String {
     frame
         .lines()
         .map(|line| {

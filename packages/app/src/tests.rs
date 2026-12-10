@@ -58,7 +58,7 @@ fn test_config() -> Config {
     config
 }
 
-fn launch(env: &str) -> Launch {
+pub fn launch(env: &str) -> Launch {
     let config = test_config();
     Launch {
         env: config.env[env].clone(),
@@ -92,7 +92,7 @@ fn live_launch(env: Option<&str>) -> Launch {
     }
 }
 
-fn node(key: &str, group: &str, location: &str, deps: &[&str], partitioned: bool) -> AssetNode {
+pub fn node(key: &str, group: &str, location: &str, deps: &[&str], partitioned: bool) -> AssetNode {
     serde_json::from_value(json!({
         "id": key,
         "assetKey": {"path": key.split('/').collect::<Vec<_>>()},
@@ -107,7 +107,7 @@ fn node(key: &str, group: &str, location: &str, deps: &[&str], partitioned: bool
 }
 
 /// Fill `dependedByKeys` like the server does.
-fn with_reverse_edges(mut nodes: Vec<AssetNode>) -> Vec<AssetNode> {
+pub fn with_reverse_edges(mut nodes: Vec<AssetNode>) -> Vec<AssetNode> {
     let edges: Vec<(AssetKey, AssetKey)> = nodes
         .iter()
         .flat_map(|n| {
@@ -634,6 +634,12 @@ async fn live_preview() {
 pub fn app_with_big_graph() -> App {
     let mut app = App::new(launch("staging"));
     app.client = None;
+    let _ = app.on_message(Msg::Graph(Ok(big_graph_nodes())));
+    app
+}
+
+/// The assets of [`app_with_big_graph`].
+pub fn big_graph_nodes() -> Vec<AssetNode> {
     let mut nodes = Vec::new();
     let tables = ["orders", "customers", "invoices", "payments", "shipments"];
     for region in ["eu", "us", "apac"] {
@@ -700,8 +706,7 @@ pub fn app_with_big_graph() -> App {
             false,
         ));
     }
-    let _ = app.on_message(Msg::Graph(Ok(with_reverse_edges(nodes))));
-    app
+    with_reverse_edges(nodes)
 }
 
 fn graph_frames(zooms: &[f64]) -> Vec<String> {

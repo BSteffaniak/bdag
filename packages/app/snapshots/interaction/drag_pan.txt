@@ -1,0 +1,36 @@
+## start
+  camera   x=147.000000 y=34.888889 zoom=0.500000
+  target   x=147.000000 y=34.888889 zoom=0.500000
+  selected gold/revenue  (row 20)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## drag on empty canvas pans
+  camera   x=127.000000 y=24.888889 zoom=0.500000
+  target   x=127.000000 y=24.888889 zoom=0.500000
+  selected gold/revenue  (row 20)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## drag starting on a node pans
+  camera   x=141.000000 y=30.888889 zoom=0.500000
+  target   x=141.000000 y=30.888889 zoom=0.500000
+  selected gold/revenue  (row 20)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## middle drag pans
+  camera   x=133.000000 y=30.888889 zoom=0.500000
+  target   x=133.000000 y=30.888889 zoom=0.500000
+  selected gold/revenue  (row 20)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+

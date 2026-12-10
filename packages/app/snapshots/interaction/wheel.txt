@@ -1,0 +1,81 @@
+## start
+  camera   x=147.000000 y=34.888889 zoom=0.500000
+  target   x=147.000000 y=34.888889 zoom=0.500000
+  selected -  (row 0)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## wheel up zooms in around the pointer
+  camera   x=150.727273 y=33.070707 zoom=0.550000
+  target   x=150.727273 y=33.070707 zoom=0.550000
+  selected -  (row 0)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## wheel down zooms back out
+  camera   x=147.000000 y=34.888889 zoom=0.500000
+  target   x=147.000000 y=34.888889 zoom=0.500000
+  selected -  (row 0)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## shift+wheel up pans left
+  camera   x=131.000000 y=34.888889 zoom=0.500000
+  target   x=131.000000 y=34.888889 zoom=0.500000
+  selected -  (row 0)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## shift+wheel down pans right
+  camera   x=147.000000 y=34.888889 zoom=0.500000
+  target   x=147.000000 y=34.888889 zoom=0.500000
+  selected -  (row 0)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## wheel left pans left
+  camera   x=135.000000 y=34.888889 zoom=0.500000
+  target   x=135.000000 y=34.888889 zoom=0.500000
+  selected -  (row 0)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## wheel right pans right
+  camera   x=147.000000 y=34.888889 zoom=0.500000
+  target   x=147.000000 y=34.888889 zoom=0.500000
+  selected -  (row 0)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## wheel up to the closest zoom
+  camera   x=181.166667 y=18.222222 zoom=3.000000
+  target   x=181.166667 y=18.222222 zoom=3.000000
+  selected -  (row 0)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## wheel down to the farthest zoom
+  camera   x=-4937.000000 y=2514.888889 zoom=0.004000
+  target   x=-4937.000000 y=2514.888889 zoom=0.004000
+  selected -  (row 0)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap None
+

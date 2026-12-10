@@ -1,0 +1,54 @@
+## start
+  camera   x=153.666667 y=30.444444 zoom=0.450000
+  target   x=153.666667 y=30.444444 zoom=0.450000
+  selected gold/revenue  (row 20)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## shift+v shows the list
+  camera   x=153.666667 y=30.444444 zoom=0.450000
+  target   x=153.666667 y=30.444444 zoom=0.450000
+  selected gold/revenue  (row 20)
+  marked   []
+  folded   []
+  view List · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## shift+v back to the graph
+  camera   x=153.666667 y=30.444444 zoom=0.450000
+  target   x=153.666667 y=30.444444 zoom=0.450000
+  selected gold/revenue  (row 20)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## to the list again
+  camera   x=153.666667 y=30.444444 zoom=0.450000
+  target   x=153.666667 y=30.444444 zoom=0.450000
+  selected gold/revenue  (row 20)
+  marked   []
+  folded   []
+  view List · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## moved in the list
+  camera   x=153.666667 y=30.444444 zoom=0.450000
+  target   x=153.666667 y=30.444444 zoom=0.450000
+  selected misc/scratch_1  (row 23)
+  marked   []
+  folded   []
+  view List · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## back to the graph, revealing the new pick
+  camera   x=153.666667 y=30.444444 zoom=0.450000
+  target   x=153.666667 y=75.333333 zoom=0.450000
+  selected misc/scratch_1  (row 23)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+

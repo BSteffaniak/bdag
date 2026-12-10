@@ -1,0 +1,162 @@
+## start
+  camera   x=59.000000 y=40.000000 zoom=0.500000
+  target   x=59.000000 y=40.000000 zoom=0.500000
+  selected silver/us/orders  (row 39)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## shift+h pans left a third
+  camera   x=-46.333333 y=40.000000 zoom=0.500000
+  target   x=-46.333333 y=40.000000 zoom=0.500000
+  selected silver/us/orders  (row 39)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## shift+l pans back
+  camera   x=59.000000 y=40.000000 zoom=0.500000
+  target   x=59.000000 y=40.000000 zoom=0.500000
+  selected silver/us/orders  (row 39)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## shift+k pans up half
+  camera   x=59.000000 y=3.000000 zoom=0.500000
+  target   x=59.000000 y=3.000000 zoom=0.500000
+  selected silver/us/orders  (row 39)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## shift+j pans back
+  camera   x=59.000000 y=40.000000 zoom=0.500000
+  target   x=59.000000 y=40.000000 zoom=0.500000
+  selected silver/us/orders  (row 39)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## + zooms in around the selection
+  camera   x=59.000000 y=40.000000 zoom=0.800000
+  target   x=59.000000 y=40.000000 zoom=0.800000
+  selected silver/us/orders  (row 39)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## - zooms back out
+  camera   x=59.000000 y=40.000000 zoom=0.500000
+  target   x=59.000000 y=40.000000 zoom=0.500000
+  selected silver/us/orders  (row 39)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## l moves right (downstream)
+  camera   x=59.000000 y=40.000000 zoom=0.500000
+  target   x=59.000000 y=40.000000 zoom=0.500000
+  selected gold/orders_global  (row 18)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## j moves down
+  camera   x=59.000000 y=40.000000 zoom=0.500000
+  target   x=59.000000 y=40.000000 zoom=0.500000
+  selected gold/payments_global  (row 19)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## h moves left (upstream)
+  camera   x=59.000000 y=40.000000 zoom=0.500000
+  target   x=59.000000 y=40.000000 zoom=0.500000
+  selected silver/us/payments  (row 40)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## k moves up
+  camera   x=59.000000 y=40.000000 zoom=0.500000
+  target   x=59.000000 y=40.000000 zoom=0.500000
+  selected silver/us/orders  (row 39)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## k moves up again
+  camera   x=59.000000 y=40.000000 zoom=0.500000
+  target   x=59.000000 y=40.000000 zoom=0.500000
+  selected silver/us/customers  (row 37)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## arrow right moves right
+  camera   x=59.000000 y=40.000000 zoom=0.500000
+  target   x=59.000000 y=40.000000 zoom=0.500000
+  selected gold/customers_global  (row 16)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## arrow down moves down
+  camera   x=59.000000 y=40.000000 zoom=0.500000
+  target   x=59.000000 y=40.000000 zoom=0.500000
+  selected gold/orders_global  (row 18)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## arrow left moves left
+  camera   x=59.000000 y=40.000000 zoom=0.500000
+  target   x=59.000000 y=40.000000 zoom=0.500000
+  selected silver/us/orders  (row 39)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## arrow up moves up
+  camera   x=59.000000 y=40.000000 zoom=0.500000
+  target   x=59.000000 y=40.000000 zoom=0.500000
+  selected silver/us/customers  (row 37)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## deselected
+  camera   x=59.000000 y=40.000000 zoom=0.500000
+  target   x=59.000000 y=40.000000 zoom=0.500000
+  selected -  (row 37)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## l with nothing selected picks the middle
+  camera   x=59.000000 y=40.000000 zoom=0.500000
+  target   x=59.000000 y=40.000000 zoom=0.500000
+  selected silver/us/orders  (row 39)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+

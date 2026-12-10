@@ -1,0 +1,45 @@
+## start
+  camera   x=15.000000 y=88.000000 zoom=0.600000
+  target   x=15.000000 y=88.000000 zoom=0.600000
+  selected bronze/eu/orders_raw  (row 7)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## pressing the minimap centers there
+  camera   x=154.500000 y=67.250000 zoom=0.600000
+  target   x=154.500000 y=67.250000 zoom=0.600000
+  selected bronze/eu/orders_raw  (row 7)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## dragging across it follows
+  camera   x=22.071429 y=23.750000 zoom=0.600000
+  target   x=22.071429 y=23.750000 zoom=0.600000
+  selected bronze/eu/orders_raw  (row 7)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## dragging past its edge clamps
+  camera   x=0.000000 y=118.000000 zoom=0.600000
+  target   x=0.000000 y=118.000000 zoom=0.600000
+  selected bronze/eu/orders_raw  (row 7)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## release
+  camera   x=0.000000 y=118.000000 zoom=0.600000
+  target   x=0.000000 y=118.000000 zoom=0.600000
+  selected bronze/eu/orders_raw  (row 7)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+

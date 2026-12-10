@@ -1,0 +1,126 @@
+## start
+  camera   x=147.000000 y=34.888889 zoom=0.300000
+  target   x=147.000000 y=34.888889 zoom=0.300000
+  selected gold/revenue  (row 20)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## . focuses at reading zoom
+  camera   x=147.000000 y=34.888889 zoom=1.000000
+  target   x=147.000000 y=34.888889 zoom=1.000000
+  selected gold/revenue  (row 20)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## . again for full detail
+  camera   x=147.000000 y=34.888889 zoom=2.200000
+  target   x=147.000000 y=34.888889 zoom=2.200000
+  selected gold/revenue  (row 20)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## 0 fits everything
+  camera   x=103.000000 y=60.000000 zoom=0.301724
+  target   x=103.000000 y=60.000000 zoom=0.301724
+  selected gold/revenue  (row 20)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap None
+
+## shift+f fits the lineage
+  camera   x=103.000000 y=49.000000 zoom=0.426829
+  target   x=103.000000 y=49.000000 zoom=0.426829
+  selected gold/revenue  (row 20)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## t traces
+  camera   x=103.000000 y=49.000000 zoom=0.426829
+  target   x=103.000000 y=49.000000 zoom=0.426829
+  selected gold/revenue  (row 20)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace true · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## t again stops
+  camera   x=103.000000 y=49.000000 zoom=0.426829
+  target   x=103.000000 y=49.000000 zoom=0.426829
+  selected gold/revenue  (row 20)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## t traces again
+  camera   x=103.000000 y=49.000000 zoom=0.426829
+  target   x=103.000000 y=49.000000 zoom=0.426829
+  selected gold/revenue  (row 20)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace true · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## clearing the selection ends the trace
+  camera   x=103.000000 y=49.000000 zoom=0.426829
+  target   x=103.000000 y=49.000000 zoom=0.426829
+  selected -  (row 20)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## . with nothing selected fits everything
+  camera   x=103.000000 y=60.000000 zoom=0.301724
+  target   x=103.000000 y=60.000000 zoom=0.301724
+  selected -  (row 20)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap None
+
+## look again
+  camera   x=147.000000 y=34.888889 zoom=0.300000
+  target   x=147.000000 y=34.888889 zoom=0.300000
+  selected -  (row 20)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## two marked, nothing selected
+  camera   x=147.000000 y=34.888889 zoom=0.300000
+  target   x=147.000000 y=34.888889 zoom=0.300000
+  selected -  (row 20)
+  marked   [gold/orders_global, silver/us/orders]
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## . fits the marked assets
+  camera   x=81.000000 y=40.000000 zoom=1.250000
+  target   x=81.000000 y=40.000000 zoom=1.250000
+  selected -  (row 20)
+  marked   [gold/orders_global, silver/us/orders]
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## shift+f with nothing selected does nothing
+  camera   x=81.000000 y=40.000000 zoom=1.250000
+  target   x=81.000000 y=40.000000 zoom=1.250000
+  selected -  (row 20)
+  marked   [gold/orders_global, silver/us/orders]
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+

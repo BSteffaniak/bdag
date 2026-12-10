@@ -1,0 +1,99 @@
+## start
+  camera   x=59.000000 y=46.000000 zoom=0.400000
+  target   x=59.000000 y=46.000000 zoom=0.400000
+  selected silver/us/payments  (row 40)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## z folds the group
+  camera   x=59.000000 y=44.153846 zoom=0.400000
+  target   x=59.000000 y=44.153846 zoom=0.400000
+  selected silver/us/payments  (row 40)
+  marked   []
+  folded   [Group { location: "us", name: "clean" }]
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 38 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## z again unfolds it
+  camera   x=59.000000 y=46.000000 zoom=0.400000
+  target   x=59.000000 y=46.000000 zoom=0.400000
+  selected silver/us/payments  (row 40)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## alt+z folds the location
+  camera   x=59.000000 y=36.075000 zoom=0.400000
+  target   x=59.000000 y=36.075000 zoom=0.400000
+  selected silver/us/payments  (row 40)
+  marked   []
+  folded   [Location("us")]
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 33 · viewport (1, 4, 158, 37) · minimap Some((139, 5, 19, 10))
+
+## alt+z again unfolds it
+  camera   x=59.000000 y=46.000000 zoom=0.400000
+  target   x=59.000000 y=46.000000 zoom=0.400000
+  selected silver/us/payments  (row 40)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## z folds the group again
+  camera   x=59.000000 y=44.153846 zoom=0.400000
+  target   x=59.000000 y=44.153846 zoom=0.400000
+  selected silver/us/payments  (row 40)
+  marked   []
+  folded   [Group { location: "us", name: "clean" }]
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 38 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## enter on a fold unfolds it
+  camera   x=59.000000 y=46.000000 zoom=0.400000
+  target   x=59.000000 y=46.000000 zoom=0.400000
+  selected silver/us/payments  (row 40)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## z folds once more
+  camera   x=59.000000 y=44.153846 zoom=0.400000
+  target   x=59.000000 y=44.153846 zoom=0.400000
+  selected silver/us/payments  (row 40)
+  marked   []
+  folded   [Group { location: "us", name: "clean" }]
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 38 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## clicking the selected fold opens it
+  camera   x=59.000000 y=46.000000 zoom=0.400000
+  target   x=59.000000 y=46.000000 zoom=0.400000
+  selected silver/us/payments  (row 40)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## shift+z folds every group
+  camera   x=81.000000 y=23.173991 zoom=0.755157
+  target   x=81.000000 y=23.173991 zoom=0.755157
+  selected silver/us/payments  (row 40)
+  marked   []
+  folded   [Group { location: "analytics", name: "dims" }, Group { location: "analytics", name: "marts" }, Group { location: "analytics", name: "misc" }, Group { location: "analytics", name: "reports" }, Group { location: "apac", name: "clean" }, Group { location: "apac", name: "ingest" }, Group { location: "eu", name: "clean" }, Group { location: "eu", name: "ingest" }, Group { location: "us", name: "clean" }, Group { location: "us", name: "ingest" }]
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 10 · viewport (1, 4, 158, 37) · minimap None
+
+## shift+z again unfolds everything
+  camera   x=103.000000 y=60.000000 zoom=0.301724
+  target   x=59.000000 y=46.000000 zoom=0.900000
+  selected silver/us/payments  (row 40)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap None
+

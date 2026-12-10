@@ -117,6 +117,8 @@ fn pointer_at(
 }
 
 #[cfg(test)]
+mod parity;
+#[cfg(test)]
 mod snapshots;
 #[cfg(test)]
 mod tests;

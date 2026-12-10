@@ -1,0 +1,63 @@
+## start
+  camera   x=147.000000 y=34.888889 zoom=0.400000
+  target   x=147.000000 y=34.888889 zoom=0.400000
+  selected gold/revenue  (row 20)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## shift+z folds every group
+  camera   x=81.000000 y=23.173991 zoom=0.755157
+  target   x=81.000000 y=23.173991 zoom=0.755157
+  selected gold/revenue  (row 20)
+  marked   []
+  folded   [Group { location: "analytics", name: "dims" }, Group { location: "analytics", name: "marts" }, Group { location: "analytics", name: "misc" }, Group { location: "analytics", name: "reports" }, Group { location: "apac", name: "clean" }, Group { location: "apac", name: "ingest" }, Group { location: "eu", name: "clean" }, Group { location: "eu", name: "ingest" }, Group { location: "us", name: "clean" }, Group { location: "us", name: "ingest" }]
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 10 · viewport (1, 4, 158, 37) · minimap None
+
+## ctrl+f opens find
+  camera   x=81.000000 y=23.173991 zoom=0.755157
+  target   x=81.000000 y=23.173991 zoom=0.755157
+  selected gold/revenue  (row 20)
+  marked   []
+  folded   [Group { location: "analytics", name: "dims" }, Group { location: "analytics", name: "marts" }, Group { location: "analytics", name: "misc" }, Group { location: "analytics", name: "reports" }, Group { location: "apac", name: "clean" }, Group { location: "apac", name: "ingest" }, Group { location: "eu", name: "clean" }, Group { location: "eu", name: "ingest" }, Group { location: "us", name: "clean" }, Group { location: "us", name: "ingest" }]
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 10 · viewport (1, 4, 158, 37) · minimap None
+
+## typed
+  camera   x=81.000000 y=23.173991 zoom=0.755157
+  target   x=81.000000 y=23.173991 zoom=0.755157
+  selected gold/revenue  (row 20)
+  marked   []
+  folded   [Group { location: "analytics", name: "dims" }, Group { location: "analytics", name: "marts" }, Group { location: "analytics", name: "misc" }, Group { location: "analytics", name: "reports" }, Group { location: "apac", name: "clean" }, Group { location: "apac", name: "ingest" }, Group { location: "eu", name: "clean" }, Group { location: "eu", name: "ingest" }, Group { location: "us", name: "clean" }, Group { location: "us", name: "ingest" }]
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 10 · viewport (1, 4, 158, 37) · minimap None
+
+## enter goes there
+  camera   x=81.000000 y=27.849763 zoom=0.755157
+  target   x=81.000000 y=27.849763 zoom=0.755157
+  selected bronze/apac/invoices_raw  (row 1)
+  marked   []
+  folded   [Group { location: "analytics", name: "dims" }, Group { location: "analytics", name: "marts" }, Group { location: "analytics", name: "misc" }, Group { location: "analytics", name: "reports" }, Group { location: "apac", name: "clean" }, Group { location: "eu", name: "clean" }, Group { location: "eu", name: "ingest" }, Group { location: "us", name: "clean" }, Group { location: "us", name: "ingest" }]
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 14 · viewport (1, 4, 158, 37) · minimap Some((136, 5, 22, 10))
+
+## ctrl+f again
+  camera   x=81.000000 y=27.849763 zoom=0.755157
+  target   x=81.000000 y=27.849763 zoom=0.755157
+  selected bronze/apac/invoices_raw  (row 1)
+  marked   []
+  folded   [Group { location: "analytics", name: "dims" }, Group { location: "analytics", name: "marts" }, Group { location: "analytics", name: "misc" }, Group { location: "analytics", name: "reports" }, Group { location: "apac", name: "clean" }, Group { location: "eu", name: "clean" }, Group { location: "eu", name: "ingest" }, Group { location: "us", name: "clean" }, Group { location: "us", name: "ingest" }]
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 14 · viewport (1, 4, 158, 37) · minimap Some((136, 5, 22, 10))
+
+## enter goes to another
+  camera   x=81.000000 y=27.849763 zoom=0.755157
+  target   x=81.000000 y=27.849763 zoom=0.755157
+  selected reports/board_pack  (row 26)
+  marked   []
+  folded   [Group { location: "analytics", name: "dims" }, Group { location: "analytics", name: "marts" }, Group { location: "analytics", name: "misc" }, Group { location: "apac", name: "clean" }, Group { location: "eu", name: "clean" }, Group { location: "eu", name: "ingest" }, Group { location: "us", name: "clean" }, Group { location: "us", name: "ingest" }]
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 14 · viewport (1, 4, 158, 37) · minimap Some((136, 5, 22, 10))
+

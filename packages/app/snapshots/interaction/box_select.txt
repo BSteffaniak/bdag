@@ -1,0 +1,36 @@
+## start
+  camera   x=103.000000 y=40.000000 zoom=0.400000
+  target   x=103.000000 y=40.000000 zoom=0.400000
+  selected -  (row 0)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## ctrl+drag draws a box
+  camera   x=103.000000 y=40.000000 zoom=0.400000
+  target   x=103.000000 y=40.000000 zoom=0.400000
+  selected -  (row 0)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## release toggles what it covers
+  camera   x=103.000000 y=40.000000 zoom=0.400000
+  target   x=103.000000 y=40.000000 zoom=0.400000
+  selected -  (row 0)
+  marked   [gold/customers_global, gold/invoices_global, gold/orders_global, gold/payments_global, gold/revenue, silver/apac/shipments, silver/us/customers, silver/us/invoices, silver/us/orders, silver/us/payments]
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## the same box again unmarks
+  camera   x=103.000000 y=40.000000 zoom=0.400000
+  target   x=103.000000 y=40.000000 zoom=0.400000
+  selected -  (row 0)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+

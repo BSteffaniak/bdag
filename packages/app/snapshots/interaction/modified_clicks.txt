@@ -1,0 +1,54 @@
+## start
+  camera   x=147.000000 y=34.888889 zoom=0.300000
+  target   x=147.000000 y=34.888889 zoom=0.300000
+  selected -  (row 0)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## ctrl+click marks
+  camera   x=147.000000 y=34.888889 zoom=0.300000
+  target   x=147.000000 y=34.888889 zoom=0.300000
+  selected -  (row 0)
+  marked   [gold/revenue]
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## ctrl+click marks another
+  camera   x=147.000000 y=34.888889 zoom=0.300000
+  target   x=147.000000 y=34.888889 zoom=0.300000
+  selected -  (row 0)
+  marked   [gold/orders_global, gold/revenue]
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## ctrl+click again unmarks
+  camera   x=147.000000 y=34.888889 zoom=0.300000
+  target   x=147.000000 y=34.888889 zoom=0.300000
+  selected -  (row 0)
+  marked   [gold/revenue]
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## alt+click marks the paths from the anchor
+  camera   x=147.000000 y=34.888889 zoom=0.300000
+  target   x=147.000000 y=34.888889 zoom=0.300000
+  selected -  (row 0)
+  marked   [gold/orders_global, gold/revenue, silver/eu/orders]
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected true
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
+## a plain click selects one and clears the marks
+  camera   x=147.000000 y=34.888889 zoom=0.300000
+  target   x=147.000000 y=34.888889 zoom=0.300000
+  selected reports/board_pack  (row 26)
+  marked   []
+  folded   []
+  view Graph · focus List · detail_open false · trace false · deselected false
+  hover - · layout nodes 42 · viewport (1, 4, 158, 37) · minimap Some((142, 5, 16, 10))
+
