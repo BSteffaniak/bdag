@@ -1,0 +1,38 @@
+# The graph view's performance baseline (packages/app/tests/graph_perf.rs):
+# a deterministic 3000-asset graph laid out and drawn at 200x60.
+#
+# [output] and [work.<profile>] are deterministic: what is laid out and
+# drawn must match exactly, and allocations may grow at most 10%.
+# [timing.<profile>] is wall time in milliseconds on the machine that wrote
+# it (an Apple silicon laptop); a time fails only beyond 10x its baseline and
+# 500 ms over. A profile without numbers here is not checked.
+# Rewrite with BDAG_UPDATE_PERF=1 after an intended change.
+
+[output]
+edges                      = 5371
+"frame_0.01_painted_cells" = 1263
+"frame_0.1_painted_cells"  = 3719
+"frame_0.3_painted_cells"  = 6122
+"frame_1.0_painted_cells"  = 7162
+nodes                      = 3000
+regions                    = 24
+route_points               = 22824
+
+[work.debug]
+"frame_0.01_allocations" = 10952
+"frame_0.01_bytes"       = 1277422
+"frame_0.1_allocations"  = 11623
+"frame_0.1_bytes"        = 1238406
+"frame_0.3_allocations"  = 12529
+"frame_0.3_bytes"        = 1256380
+"frame_1.0_allocations"  = 11616
+"frame_1.0_bytes"        = 1192424
+layout_allocations       = 1238641
+layout_bytes             = 66019054
+
+[timing.debug]
+"frame_0.01" = 23.09
+"frame_0.1"  = 36.62
+"frame_0.3"  = 39.16
+"frame_1.0"  = 22.76
+layout       = 1541.12
