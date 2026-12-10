@@ -134,6 +134,10 @@ const fn profile() -> &'static str {
 
 fn launch() -> Launch {
     let mut config = Config::default();
+    // Pin the assistant off: otherwise its status (and the chrome drawn
+    // for it) depends on whether feature unification enabled `assistant`,
+    // and the frames would differ between package and workspace builds.
+    config.assistant.disabled = true;
     let mut env = default_envs()["local"].clone();
     "https://dagster.staging.example.com/graphql".clone_into(&mut env.url);
     env.web_url = None;
