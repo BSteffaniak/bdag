@@ -15,20 +15,26 @@
 //! Edges are smooth curves drawn on a braille canvas (2×4 dots per cell) at
 //! every zoom, so they move by sub-cell amounts while the camera glides.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bdag_client::models::format::{ago, now};
 use bdag_client::models::{AssetNode, AssetStatus, MaterializationSummary};
 use bdag_graph::{Layout, Region, RegionLevel};
 use bdag_theme::{Rgb, Theme, color};
+use bmux_tui::chrome::BorderSet;
 use bmux_tui::geometry::Rect;
 use bmux_tui::paint::{LocalRect, PaintCx};
 use bmux_tui::style::{Modifier, Style};
 use bmux_tui::text::{Line, Span};
 use bmux_tui::text_width::display_width;
+use bmux_tui_components::plane::{
+    Claim, ExpandedItem, InitialFraming, ItemRole, Occupancy, OverviewConfig, OverviewItem,
+    OverviewLayout, OverviewStyles, WorldBounds, ZoomControl, ZoomControlStyles, blend,
+};
 
 use super::{asset_dot, health_mark, panel_bg, placeholder};
-use crate::graph_view::{CARD_ZOOM, GraphView, MAX_ZOOM, MIN_ZOOM};
+use crate::graph_view::{GraphView, item, node};
 use crate::keymap::Action;
 use crate::state::{App, Focus, Scope};
 use crate::ui;
@@ -220,23 +226,14 @@ impl Braille {
     }
 }
 
-/// How a node relates to the selection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Role {
-    Selected,
-    Hovered,
-    Marked,
-    Upstream,
-    Downstream,
-    Other,
-}
-
 /// Everything a frame needs, computed once.
 struct Scene<'a> {
     theme: Theme,
     layout: &'a Layout,
     nodes: &'a [AssetNode],
     view: &'a GraphView,
+    /// The node under the pointer.
+    hover: Option<usize>,
     selected: Option<usize>,
     upstream: BTreeSet<usize>,
     downstream: BTreeSet<usize>,
@@ -250,28 +247,30 @@ struct Scene<'a> {
     unhealthy: BTreeSet<usize>,
     /// Where running assets are in their pulse, 0 (dim) to 1 (bright).
     pulse: f64,
+    /// The node drawn wider than its box, as drawn (layout write-back).
+    expanded: Cell<Option<ExpandedItem>>,
 }
 
 impl Scene<'_> {
-    fn role(&self, i: usize) -> Role {
+    fn role(&self, i: usize) -> ItemRole {
         if Some(i) == self.selected {
-            Role::Selected
-        } else if Some(i) == self.view.hover {
-            Role::Hovered
+            ItemRole::Selected
+        } else if Some(i) == self.hover {
+            ItemRole::Hovered
         } else if self.marked.contains(&i) {
-            Role::Marked
+            ItemRole::Marked
         } else if self.upstream.contains(&i) {
-            Role::Upstream
+            ItemRole::Upstream
         } else if self.downstream.contains(&i) {
-            Role::Downstream
+            ItemRole::Downstream
         } else {
-            Role::Other
+            ItemRole::Other
         }
     }
 
     /// Faded when tracing and outside the lineage.
     fn faded(&self, i: usize) -> bool {
-        self.view.trace && self.selected.is_some() && self.role(i) == Role::Other
+        self.view.trace && self.selected.is_some() && self.role(i) == ItemRole::Other
     }
 
     /// A node's status color; running ones breathe.
@@ -287,7 +286,7 @@ impl Scene<'_> {
     /// Whether a node shows its whole name, growing past its box if it
     /// must: the one under the pointer (selected or not).
     fn expands(&self, i: usize) -> bool {
-        self.view.hover == Some(i)
+        self.hover == Some(i)
     }
 
     /// A node's name: the whole key when it expands, else the layout's
@@ -309,10 +308,43 @@ impl Scene<'_> {
         if !self.expands(i) || needed <= w {
             return (x0, w);
         }
-        let v = self.view.viewport;
+        let v = self.view.plane.viewport();
         let (left, right) = (i32::from(v.x), i32::from(v.right()));
         let w = needed.min(right - left);
         (x0.min(right - w).max(left), w)
+    }
+
+    /// The screen cells from `from` to `to` (exclusive corners) that are on
+    /// the canvas, if any.
+    fn on_canvas(&self, from: (i64, i64), to: (i64, i64)) -> Option<Rect> {
+        let canvas = self.view.plane.viewport();
+        let (left, top) = (
+            from.0.max(i64::from(canvas.x)),
+            from.1.max(i64::from(canvas.y)),
+        );
+        let (right, bottom) = (
+            to.0.min(i64::from(canvas.right())),
+            to.1.min(i64::from(canvas.bottom())),
+        );
+        match (
+            u16::try_from(left),
+            u16::try_from(top),
+            u16::try_from(right - left),
+            u16::try_from(bottom - top),
+        ) {
+            (Ok(x), Ok(y), Ok(width), Ok(height)) if width > 0 && height > 0 => {
+                Some(Rect::new(x, y, width, height))
+            }
+            _ => None,
+        }
+    }
+
+    /// Note that node `i` was drawn widened over `from..to`, so the pointer
+    /// hits it wherever it is drawn.
+    fn note_expanded(&self, i: usize, from: (i64, i64), to: (i64, i64)) {
+        if let Some(rect) = self.on_canvas(from, to) {
+            self.expanded.set(Some(ExpandedItem::new(item(i), rect)));
+        }
     }
 
     fn fade(&self, rgb: Rgb, faded: bool) -> Rgb {
@@ -419,11 +451,13 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         .and_then(|g| layout.position(g));
 
     // Layout write-back: the canvas size, and the first framing.
-    let resized = app.assets.graph.viewport != canvas;
+    let resized = app.assets.graph.plane.viewport() != canvas;
     // A resize keeps the selection in view only if it was in view: after
     // panning away from it, the camera stays where it was put.
-    let selection_shown = selected.is_some_and(|s| app.assets.graph.visible_nodes().contains(&s));
-    app.assets.graph.viewport = canvas;
+    // (Asked only after a resize, the one time it matters.)
+    let selection_shown =
+        resized && selected.is_some_and(|s| app.assets.graph.visible_nodes().contains(&s));
+    app.assets.graph.plane.set_viewport(canvas);
     // The canvas pans by dragging (a ctrl+drag draws a selection box);
     // nodes, drawn later, take a hand pointer over it.
     super::pointer::grab(
@@ -431,9 +465,9 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         canvas,
         app.assets
             .graph
-            .drag
-            .as_ref()
-            .is_some_and(|d| !d.ctrl && d.node.is_none()),
+            .input
+            .gesture()
+            .is_some_and(|g| !g.modifiers.ctrl && g.item.is_none()),
     );
     if app.assets.graph.needs_framing {
         frame_initial(&mut app.assets.graph, &layout, selected);
@@ -442,10 +476,11 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         && let Some(s) = selected
     {
         app.assets.graph.reveal(s);
-        app.assets.graph.settle();
+        app.assets.graph.plane.settle();
     }
 
     let view = &app.assets.graph;
+    let hover = view.hover();
     let (upstream, downstream) = selected.map_or_else(Default::default, |s| {
         (layout.reachable(s, true), layout.reachable(s, false))
     });
@@ -454,6 +489,7 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         layout: &layout,
         nodes: graph.nodes(),
         view,
+        hover,
         selected,
         upstream,
         downstream,
@@ -492,13 +528,14 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             .map(|(i, _)| i)
             .collect(),
         pulse: pulse(app.tick),
+        expanded: Cell::new(None),
     };
 
-    let mut minimap = None;
+    let mut overview = None;
     cx.with_child(0, 0, LocalRect::terminal(canvas), |cx| {
         draw_regions(&scene, cx, canvas);
         let mut braille = Braille::new(canvas.width, canvas.height);
-        let zoom = view.camera.zoom;
+        let zoom = view.plane.camera().zoom;
         let o = layout.options;
         let node_h = o.node_height * zoom;
         draw_edges(&scene, &mut braille, canvas, node_h >= PILL_HEIGHT);
@@ -527,8 +564,10 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         let mut occupancy = Occupancy::new(canvas);
         for i in &visible {
             let n = &layout.nodes[*i];
-            let (sx, sy) = view.to_screen(n.x, n.y);
-            let (ex, ey) = view.to_screen(n.x + o.node_width, n.y + o.node_height);
+            let (sx, sy) = view.plane.to_screen(n.x, n.y);
+            let (ex, ey) = view
+                .plane
+                .to_screen(n.x + o.node_width, n.y + o.node_height);
             // Pills are one row, centered.
             let (sy, ey) = if (PILL_HEIGHT..3.0).contains(&node_h) {
                 let mid = f64::midpoint(sy, ey).floor();
@@ -542,41 +581,44 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         if node_h < PILL_HEIGHT {
             draw_labels(&scene, cx, canvas, &visible, &mut occupancy);
         }
-        minimap = draw_minimap(&scene, cx, canvas);
-        draw_zoom(&scene, cx, canvas);
-        draw_region(&scene, cx, canvas);
+        overview = draw_overview(&scene, cx, canvas);
+        let _ = ZoomControl::DEFAULT.paint(cx, canvas, zoom, &zoom_styles(&theme));
+        // The ctrl+drag selection box.
+        view.input
+            .paint_box(cx, canvas, Style::new().fg(color(theme.special)));
         draw_marked_chip(app, &scene, cx, canvas, app.assets.marked.len());
         if !view.detail_open {
             draw_chip(app, &scene, cx, canvas);
         }
     });
-    app.assets.graph.minimap = minimap;
+    let expanded = scene.expanded.get();
+    app.assets.graph.overview = overview;
+    app.assets.graph.expanded = expanded;
 }
 
 /// The opening shot: the whole graph, then glide toward the selection when
-/// the graph is too big to read whole.
+/// the graph is too big to read whole; or where the camera was when bdag
+/// last quit.
 fn frame_initial(view: &mut GraphView, layout: &Layout, selected: Option<usize>) {
     view.needs_framing = false;
-    // Where the camera was when bdag last quit.
     if let Some(camera) = view.saved_camera.take() {
-        view.target = camera;
-        view.settle();
+        view.plane.set_camera(camera);
         return;
     }
-    view.frame(layout.bounds);
-    view.settle();
-    if let Some(s) = selected
-        && view.target.zoom < 0.5
-    {
-        view.focus(s, Some(0.9));
-    }
+    let b = layout.bounds;
+    let focus = selected.and_then(|s| view.rect(s));
+    view.plane.frame_initial(
+        WorldBounds::new(b.min_x, b.min_y, b.max_x, b.max_y),
+        focus.as_ref(),
+        &InitialFraming::DEFAULT,
+    );
 }
 
 /// The color an edge between two nodes takes, with its draw priority.
 fn edge_ink(scene: &Scene<'_>, from: usize, to: usize) -> (u8, Rgb) {
     let t = &scene.theme;
     let sel = scene.selected;
-    let hov = scene.view.hover;
+    let hov = scene.hover;
     if sel == Some(to) || (scene.upstream.contains(&from) && scene.upstream.contains(&to)) {
         let direct = sel == Some(to);
         return (if direct { 9 } else { 6 }, mix(t.accent, t.text, 0.1));
@@ -612,7 +654,7 @@ fn edge_ink(scene: &Scene<'_>, from: usize, to: usize) -> (u8, Rgb) {
 fn mid_row(scene: &Scene<'_>, node: usize) -> i64 {
     let o = scene.layout.options;
     let n = &scene.layout.nodes[node];
-    let (_, sy) = scene.view.to_screen(n.x, n.y + o.node_height / 2.0);
+    let (_, sy) = scene.view.plane.to_screen(n.x, n.y + o.node_height / 2.0);
     #[allow(clippy::cast_possible_truncation)] // screen coordinates are small
     let row = sy.floor() as i64;
     row
@@ -653,7 +695,7 @@ fn draw_edges(scene: &Scene<'_>, braille: &mut Braille, canvas: Rect, snap: bool
             .points
             .iter()
             .map(|(x, y)| {
-                let (sx, sy) = view.to_screen(*x, *y);
+                let (sx, sy) = view.plane.to_screen(*x, *y);
                 ((sx - ox) * 2.0, (sy - oy) * 4.0)
             })
             .collect();
@@ -813,8 +855,10 @@ fn draw_dot(scene: &Scene<'_>, braille: &mut Braille, canvas: Rect, i: usize) {
     let o = scene.layout.options;
     let n = &scene.layout.nodes[i];
     let view = scene.view;
-    let (sx, sy) = view.to_screen(n.x, n.y);
-    let (ex, ey) = view.to_screen(n.x + o.node_width, n.y + o.node_height);
+    let (sx, sy) = view.plane.to_screen(n.x, n.y);
+    let (ex, ey) = view
+        .plane
+        .to_screen(n.x + o.node_width, n.y + o.node_height);
     let (ox, oy) = (f64::from(canvas.x), f64::from(canvas.y));
     #[allow(clippy::cast_possible_truncation)] // screen-sized
     let (px0, py0, px1, py1) = (
@@ -826,14 +870,14 @@ fn draw_dot(scene: &Scene<'_>, braille: &mut Braille, canvas: Rect, i: usize) {
     let role = scene.role(i);
     let t = &scene.theme;
     let (priority, rgb) = match role {
-        Role::Selected => (20, t.accent),
-        Role::Hovered => (19, t.text),
-        Role::Marked => (18, t.special),
+        ItemRole::Selected => (20, t.accent),
+        ItemRole::Hovered => (19, t.text),
+        ItemRole::Marked => (18, t.special),
         _ => (12, scene.fade(scene.status_ink(i), scene.faded(i))),
     };
     let (px1, py1) = (px1.max(px0 + 1), py1.max(py0 + 1));
     braille.fill(px0, py0, px1, py1, priority, rgb);
-    if role == Role::Selected {
+    if role == ItemRole::Selected {
         // A ring so the selection stands out in a dense map.
         for d in [-2, -1, px1 - px0, px1 - px0 + 1] {
             braille.fill(px0 + d, py0 - 1, px0 + d + 1, py1 + 1, priority, rgb);
@@ -847,7 +891,7 @@ fn draw_arrowheads(scene: &Scene<'_>, braille: &mut Braille, canvas: Rect) {
     let o = scene.layout.options;
     for edge in &scene.layout.edges {
         let n = &scene.layout.nodes[edge.to];
-        let (sx, _) = scene.view.to_screen(n.x, n.y + o.node_height / 2.0);
+        let (sx, _) = scene.view.plane.to_screen(n.x, n.y + o.node_height / 2.0);
         let (_, rgb) = edge_ink(scene, edge.from, edge.to);
         braille.arrow(
             cell(sx) - 1 - i64::from(canvas.x),
@@ -1036,24 +1080,11 @@ fn card_lines(app: &App, scene: &Scene<'_>, i: usize, width: usize, bg: Rgb) -> 
 /// A drawn node takes a hand pointer (a click selects it), clipped to the
 /// canvas; not while the canvas is being dragged.
 fn node_pointer(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, from: (i64, i64), to: (i64, i64)) {
-    if scene.view.drag.is_some() {
+    if scene.view.input.is_pressed() {
         return;
     }
-    let v = scene.view.viewport;
-    let (left, top) = (from.0.max(i64::from(v.x)), from.1.max(i64::from(v.y)));
-    let (right, bottom) = (
-        to.0.min(i64::from(v.right())),
-        to.1.min(i64::from(v.bottom())),
-    );
-    if let (Ok(x), Ok(y), Ok(w), Ok(h)) = (
-        u16::try_from(left),
-        u16::try_from(top),
-        u16::try_from(right - left),
-        u16::try_from(bottom - top),
-    ) && w > 0
-        && h > 0
-    {
-        super::pointer::action(cx, Rect::new(x, y, w, h));
+    if let Some(rect) = scene.on_canvas(from, to) {
+        super::pointer::action(cx, rect);
     }
 }
 
@@ -1063,8 +1094,10 @@ fn draw_card(app: &App, scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
     let n = &scene.layout.nodes[i];
     let view = scene.view;
     let t = &scene.theme;
-    let (sx, sy) = view.to_screen(n.x, n.y);
-    let (ex, ey) = view.to_screen(n.x + o.node_width, n.y + o.node_height);
+    let (sx, sy) = view.plane.to_screen(n.x, n.y);
+    let (ex, ey) = view
+        .plane
+        .to_screen(n.x + o.node_width, n.y + o.node_height);
     let (x0, y0, x1, y1) = (cell(sx), cell(sy), cell(ex), cell(ey));
     let (w, h) = (x1 - x0, y1 - y0);
     if w < 4 || h < 3 {
@@ -1075,28 +1108,31 @@ fn draw_card(app: &App, scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
         #[allow(clippy::cast_possible_truncation)] // screen coordinates
         let (x0i, wi) = (x0 as i32, w as i32);
         let needed = i32::try_from(display_width(&scene.name(i))).unwrap_or(i32::MAX - 12) + 11;
-        let (x0i, wi) = scene.span(i, x0i, wi, needed);
-        (i64::from(x0i), i64::from(x0i + wi), i64::from(wi))
+        let (x0w, ww) = scene.span(i, x0i, wi, needed);
+        if ww > wi {
+            scene.note_expanded(i, (i64::from(x0w), y0), (i64::from(x0w + ww), y1));
+        }
+        (i64::from(x0w), i64::from(x0w + ww), i64::from(ww))
     };
     node_pointer(scene, cx, (x0, y0), (x1, y1));
     let role = scene.role(i);
     let faded = scene.faded(i);
     let status = status_of(app, scene, i);
     let bg = match role {
-        Role::Selected => mix(scene.card_bg, t.accent, 0.10),
-        Role::Hovered => mix(scene.card_bg, t.text, 0.05),
-        Role::Marked => mix(scene.card_bg, t.special, 0.14),
+        ItemRole::Selected => mix(scene.card_bg, t.accent, 0.10),
+        ItemRole::Hovered => mix(scene.card_bg, t.text, 0.05),
+        ItemRole::Marked => mix(scene.card_bg, t.special, 0.14),
         _ => scene.card_bg,
     };
     let bg = scene.fade(bg, faded);
     let border = match role {
-        Role::Selected => t.accent,
-        Role::Hovered => t.text,
-        Role::Marked => t.special,
-        Role::Upstream => mix(t.accent, t.border, 0.45),
-        Role::Downstream => mix(t.accent2, t.border, 0.45),
-        Role::Other if status == AssetStatus::Running => scene.status_ink(i),
-        Role::Other => t.border,
+        ItemRole::Selected => t.accent,
+        ItemRole::Hovered => t.text,
+        ItemRole::Marked => t.special,
+        ItemRole::Upstream => mix(t.accent, t.border, 0.45),
+        ItemRole::Downstream => mix(t.accent2, t.border, 0.45),
+        ItemRole::Other if status == AssetStatus::Running => scene.status_ink(i),
+        ItemRole::Other => t.border,
     };
     let border = scene.fade(border, faded);
     #[allow(clippy::cast_possible_truncation)] // screen coordinates
@@ -1108,7 +1144,7 @@ fn draw_card(app: &App, scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
         }
     }
     let line = Style::new().fg(color(border)).bg(color(bg));
-    let heavy = role == Role::Selected;
+    let heavy = role == ItemRole::Selected;
     // Folded clusters get a double border, so they read as "more inside".
     let (h_, v_, tl, tr, bl, br) = if heavy {
         ("━", "┃", "┏", "┓", "┗", "┛")
@@ -1163,8 +1199,8 @@ fn draw_pill(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
     let n = &scene.layout.nodes[i];
     let view = scene.view;
     let t = &scene.theme;
-    let (sx, sy) = view.to_screen(n.x, n.y + o.node_height / 2.0);
-    let (ex, _) = view.to_screen(n.x + o.node_width, n.y);
+    let (sx, sy) = view.plane.to_screen(n.x, n.y + o.node_height / 2.0);
+    let (ex, _) = view.plane.to_screen(n.x + o.node_width, n.y);
     #[allow(clippy::cast_possible_truncation)] // screen coordinates
     let (x0, x1, y) = (cell(sx) as i32, cell(ex) as i32, sy.floor() as i64);
     let w = (x1 - x0).max(1);
@@ -1173,12 +1209,12 @@ fn draw_pill(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
     let faded = scene.faded(i);
     let tone_rgb = scene.status_ink(i);
     let (bg, fg, name_fg) = match role {
-        Role::Selected => (t.accent, t.bg, t.bg),
-        Role::Hovered => (mix(scene.card_bg, t.text, 0.18), tone_rgb, t.text),
-        Role::Marked => (mix(scene.card_bg, t.special, 0.42), t.special, t.text),
-        Role::Upstream => (mix(scene.card_bg, t.accent, 0.18), tone_rgb, t.text),
-        Role::Downstream => (mix(scene.card_bg, t.accent2, 0.18), tone_rgb, t.text),
-        Role::Other => (scene.card_bg, tone_rgb, t.text),
+        ItemRole::Selected => (t.accent, t.bg, t.bg),
+        ItemRole::Hovered => (mix(scene.card_bg, t.text, 0.18), tone_rgb, t.text),
+        ItemRole::Marked => (mix(scene.card_bg, t.special, 0.42), t.special, t.text),
+        ItemRole::Upstream => (mix(scene.card_bg, t.accent, 0.18), tone_rgb, t.text),
+        ItemRole::Downstream => (mix(scene.card_bg, t.accent2, 0.18), tone_rgb, t.text),
+        ItemRole::Other => (scene.card_bg, tone_rgb, t.text),
     };
     let (bg, fg, name_fg) = (
         scene.fade(bg, faded),
@@ -1192,20 +1228,24 @@ fn draw_pill(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
         return;
     }
     let name = scene.name(i);
-    let (x0, w) = scene.span(
+    let (x0w, ww) = scene.span(
         i,
         x0,
         w,
         i32::try_from(display_width(&name)).unwrap_or(i32::MAX - 2) + 2,
     );
+    if ww > w {
+        scene.note_expanded(i, (i64::from(x0w), y), (i64::from(x0w + ww), y + 1));
+    }
+    let (x0, w) = (x0w, ww);
     // A status stripe on the left, the name, and a soft cap on the right.
-    let stripe = if role == Role::Selected { t.bg } else { fg };
+    let stripe = if role == ItemRole::Selected { t.bg } else { fg };
     cx.replace_cell(x0, y, "▎", Style::new().fg(color(stripe)).bg(color(bg)));
     cx.set_cell(x0 + w - 1, y, "▌", Style::new().fg(color(bg)));
     let text_w = usize::try_from(w - 2).unwrap_or(0);
     let name = name.as_str();
     let mut name_style = Style::new().fg(color(name_fg)).bg(color(bg));
-    if role == Role::Selected {
+    if role == ItemRole::Selected {
         name_style = name_style.add_modifier(Modifier::BOLD);
     }
     cx.write_line(
@@ -1229,24 +1269,26 @@ fn draw_labels(
     let o = scene.layout.options;
     let view = scene.view;
     let t = &scene.theme;
-    let zoom = view.camera.zoom;
-    let mut candidates: Vec<(Role, usize, usize)> = visible
+    let zoom = view.plane.camera().zoom;
+    let mut candidates: Vec<(ItemRole, usize, usize)> = visible
         .iter()
         .map(|i| {
             let degree = scene.layout.incoming[*i].len() + scene.layout.outgoing[*i].len();
             (scene.role(*i), usize::MAX - degree, *i)
         })
-        .filter(|(role, _, _)| *role != Role::Other || zoom >= 0.06)
+        .filter(|(role, _, _)| *role != ItemRole::Other || zoom >= 0.06)
         .collect();
     candidates.sort_unstable();
     let mut placed = 0;
     for (role, _, i) in candidates {
-        if placed >= 80 && role == Role::Other {
+        if placed >= 80 && role == ItemRole::Other {
             break;
         }
         let n = &scene.layout.nodes[i];
-        let (sx, _) = view.to_screen(n.x, n.y);
-        let (ex, cy) = view.to_screen(n.x + o.node_width, n.y + o.node_height / 2.0);
+        let (sx, _) = view.plane.to_screen(n.x, n.y);
+        let (ex, cy) = view
+            .plane
+            .to_screen(n.x + o.node_width, n.y + o.node_height / 2.0);
         let expands = scene.expands(i);
         let text = if expands {
             ui::ellipsize(&scene.name(i), usize::from(canvas.width.saturating_sub(3)))
@@ -1282,16 +1324,16 @@ fn draw_labels(
         let (lx, ly) = (lx as usize, ly as usize);
         placed += 1;
         let style = match role {
-            Role::Selected => Style::new()
+            ItemRole::Selected => Style::new()
                 .fg(color(t.bg))
                 .bg(color(t.accent))
                 .add_modifier(Modifier::BOLD),
-            Role::Hovered => Style::new().fg(color(t.text)).bg(color(scene.card_bg)),
-            Role::Marked => Style::new()
+            ItemRole::Hovered => Style::new().fg(color(t.text)).bg(color(scene.card_bg)),
+            ItemRole::Marked => Style::new()
                 .fg(color(t.special))
                 .add_modifier(Modifier::BOLD),
-            Role::Upstream | Role::Downstream => Style::new().fg(color(t.text)),
-            Role::Other => Style::new().fg(color(scene.fade(t.muted, scene.faded(i)))),
+            ItemRole::Upstream | ItemRole::Downstream => Style::new().fg(color(t.text)),
+            ItemRole::Other => Style::new().fg(color(scene.fade(t.muted, scene.faded(i)))),
         };
         let (x, y) = (
             canvas.x + u16::try_from(lx).unwrap_or(0),
@@ -1305,92 +1347,6 @@ fn draw_labels(
             &format!(" {text}"),
             style,
         );
-    }
-}
-
-/// Which canvas cells already carry something legible (nodes, labels).
-struct Occupancy {
-    origin: (i64, i64),
-    w: usize,
-    h: usize,
-    /// 0 free, [`NODE`], or [`LABEL`].
-    taken: Vec<u8>,
-}
-
-/// A cell covered by a node.
-const NODE: u8 = 1;
-/// A cell covered by a label.
-const LABEL: u8 = 2;
-
-/// What a label may cover.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Claim {
-    /// Only free cells.
-    Free,
-    /// Free cells or nodes (titles over a dense map), never other labels.
-    OverNodes,
-    /// Anything (the selection's label).
-    Force,
-}
-
-impl Occupancy {
-    fn new(canvas: Rect) -> Self {
-        let (w, h) = (usize::from(canvas.width), usize::from(canvas.height));
-        Self {
-            origin: (i64::from(canvas.x), i64::from(canvas.y)),
-            w,
-            h,
-            taken: vec![0; w * h],
-        }
-    }
-
-    /// Mark a screen rectangle (fractional cells) as taken.
-    fn block(&mut self, x0: f64, y0: f64, x1: f64, y1: f64) {
-        #[allow(clippy::cast_possible_truncation)] // screen coordinates
-        let (x0, y0, x1, y1) = (
-            x0.floor() as i64 - self.origin.0,
-            y0.floor() as i64 - self.origin.1,
-            x1.ceil() as i64 - self.origin.0,
-            y1.ceil() as i64 - self.origin.1,
-        );
-        #[allow(clippy::cast_possible_wrap)] // canvas sizes are small
-        let (w, h) = (self.w as i64, self.h as i64);
-        for y in y0.max(0)..y1.min(h) {
-            for x in x0.max(0)..x1.min(w) {
-                #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)] // in bounds
-                let i = (y * w + x) as usize;
-                self.taken[i] = NODE;
-            }
-        }
-    }
-
-    /// Claim `len` cells at canvas-relative `(x, y)` plus a one-cell margin;
-    /// fails when off the canvas or when a cell is covered by something the
-    /// claim may not cover.
-    fn claim(&mut self, x: i64, y: i64, len: usize, claim: Claim) -> bool {
-        #[allow(clippy::cast_possible_wrap)] // canvas sizes are small
-        let (w, h, len) = (self.w as i64, self.h as i64, len as i64);
-        if y < 0 || y >= h || x < 0 || x + len > w {
-            return false;
-        }
-        let (start, end) = ((x - 1).max(0), (x + len + 1).min(w));
-        #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)] // in bounds
-        let row = (y * w) as usize;
-        #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)] // in bounds
-        let (check_start, check_end) = (row + x as usize, row + (x + len) as usize);
-        let blocked = |t: &u8| match claim {
-            Claim::Free => *t != 0,
-            Claim::OverNodes => *t == LABEL,
-            Claim::Force => false,
-        };
-        if self.taken[check_start..check_end].iter().any(blocked) {
-            return false;
-        }
-        #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)] // in bounds
-        for cell in &mut self.taken[(row + start as usize)..(row + end as usize)] {
-            *cell = LABEL;
-        }
-        true
     }
 }
 
@@ -1415,7 +1371,7 @@ const GROUP_ZOOM: f64 = 0.1;
 /// reads as one shape.
 fn draw_regions(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, canvas: Rect) {
     let view = scene.view;
-    let zoom = view.camera.zoom;
+    let zoom = view.plane.camera().zoom;
     let o = scene.layout.options;
     let locations = scene
         .layout
@@ -1454,8 +1410,8 @@ fn draw_regions(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, canvas: Rect) {
         let fill_rgb = mix(scene.canvas_bg, hue, alpha);
         let style = Style::new().bg(color(fill_rgb));
         let mut fill = |x0: f64, y0: f64, x1: f64, y1: f64| {
-            let (sx0, sy0) = view.to_screen(x0, y0);
-            let (sx1, sy1) = view.to_screen(x1, y1);
+            let (sx0, sy0) = view.plane.to_screen(x0, y0);
+            let (sx1, sy1) = view.plane.to_screen(x1, y1);
             let (cx0, cy0, cx1, cy1) = (
                 cell(sx0).max(i64::from(canvas.x)),
                 cell(sy0).max(i64::from(canvas.y)),
@@ -1495,7 +1451,7 @@ fn draw_region_labels(
     occupancy: &mut Occupancy,
 ) {
     let view = scene.view;
-    let zoom = view.camera.zoom;
+    let zoom = view.plane.camera().zoom;
     let t = &scene.theme;
     let locations = scene
         .layout
@@ -1520,8 +1476,8 @@ fn draw_region_labels(
             // Groups label their first column, just above it.
             RegionLevel::Group => region.spans[0],
         };
-        let (sx0, sy0) = view.to_screen(span.min_x, span.min_y);
-        let (sx1, sy1) = view.to_screen(span.max_x, span.max_y);
+        let (sx0, sy0) = view.plane.to_screen(span.min_x, span.min_y);
+        let (sx1, sy1) = view.plane.to_screen(span.max_x, span.max_y);
         let hue = location_hue(t, region.location);
         let (texts, style, x, y, claim) = match region.level {
             RegionLevel::Location => {
@@ -1538,7 +1494,7 @@ fn draw_region_labels(
                         .add_modifier(Modifier::BOLD),
                     f64::midpoint(sx0, sx1) - f64::from(width) / 2.0,
                     sy0.max(f64::from(canvas.y)) + 0.5,
-                    Claim::OverNodes,
+                    Claim::OverItems,
                 )
             }
             RegionLevel::Group => (
@@ -1551,7 +1507,7 @@ fn draw_region_labels(
                     .fg(color(mix(hue, t.muted, 0.35)))
                     .add_modifier(Modifier::ITALIC),
                 sx0,
-                sy0 - view.camera.zoom.mul_add(0.7, 1.0),
+                sy0 - view.plane.camera().zoom.mul_add(0.7, 1.0),
                 Claim::Free,
             ),
         };
@@ -1576,116 +1532,57 @@ fn draw_region_labels(
     }
 }
 
-/// A minimap of the whole graph with the viewport outlined, when the graph
-/// does not fit on screen. Returns its rectangle.
-fn draw_minimap(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, canvas: Rect) -> Option<Rect> {
+/// The overview of the whole graph with the viewport outlined, when the
+/// graph does not fit on screen.
+fn draw_overview(
+    scene: &Scene<'_>,
+    cx: &mut PaintCx<'_, '_>,
+    canvas: Rect,
+) -> Option<OverviewLayout> {
     let view = scene.view;
-    let t = &scene.theme;
     let b = scene.layout.bounds;
-    let (vx0, vy0) = view.to_world(f64::from(canvas.x), f64::from(canvas.y));
-    let (vx1, vy1) = view.to_world(f64::from(canvas.right()), f64::from(canvas.bottom()));
-    let fits = vx0 <= b.min_x && vy0 <= b.min_y && vx1 >= b.max_x && vy1 >= b.max_y;
-    if fits || canvas.width < 50 || canvas.height < 16 {
-        return None;
-    }
-    // Size: up to a quarter of the canvas, keeping the graph's aspect.
-    let max_w = (f64::from(canvas.width) / 5.0).clamp(14.0, 32.0);
-    let max_h = (f64::from(canvas.height) / 5.0).clamp(4.0, 9.0);
-    let scale = (max_w / b.width().max(1.0)).min(max_h / b.height().max(1.0));
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped above
-    let (iw, ih) = (
-        (b.width() * scale).ceil().max(6.0) as u16,
-        (b.height() * scale).ceil().max(2.0) as u16,
-    );
-    let rect = Rect::new(canvas.right() - iw - 3, canvas.y + 1, iw + 2, ih + 2);
-    let bg = t.bg;
-    ui::fill(cx, rect, Style::new().bg(color(bg)));
-    let border = Style::new().fg(color(t.border)).bg(color(bg));
-    for x in rect.x..rect.right() {
-        let (top, bottom) = match x {
-            _ if x == rect.x => ("╭", "╰"),
-            _ if x == rect.right() - 1 => ("╮", "╯"),
-            _ => ("─", "─"),
-        };
-        ui::put_str(cx, x, rect.y, 1, top, border);
-        ui::put_str(cx, x, rect.bottom() - 1, 1, bottom, border);
-    }
-    for y in (rect.y + 1)..(rect.bottom() - 1) {
-        ui::put_str(cx, rect.x, y, 1, "│", border);
-        ui::put_str(cx, rect.right() - 1, y, 1, "│", border);
-    }
-    let mut braille = Braille::new(iw, ih);
-    let to = |x: f64, y: f64| ((x - b.min_x) * scale * 2.0, (y - b.min_y) * scale * 4.0);
-    let o = scene.layout.options;
-    for (i, n) in scene.layout.nodes.iter().enumerate() {
-        let (px, py) = to(n.x, n.y);
-        let (qx, qy) = to(n.x + o.node_width, n.y + o.node_height);
-        let role = scene.role(i);
-        let (p, rgb) = match role {
-            Role::Selected => (9, t.accent),
-            Role::Marked => (7, t.special),
-            Role::Upstream | Role::Downstream => (5, mix(t.text, t.accent, 0.4)),
-            _ => (1, mix(t.muted, bg, 0.2)),
-        };
-        #[allow(clippy::cast_possible_truncation)] // minimap-sized
-        braille.fill(
-            px.floor() as i64,
-            py.floor() as i64,
-            (qx.floor() as i64).max(px.floor() as i64 + 1),
-            (qy.floor() as i64).max(py.floor() as i64 + 1),
-            p,
-            rgb,
-        );
-    }
-    // The viewport outline.
-    let (ax, ay) = to(vx0.max(b.min_x - 2.0), vy0.max(b.min_y - 2.0));
-    let (bx, by) = to(vx1.min(b.max_x + 2.0), vy1.min(b.max_y + 2.0));
-    let ink = t.accent2;
-    for (p, q) in [
-        ((ax, ay), (bx, ay)),
-        ((bx, ay), (bx, by)),
-        ((bx, by), (ax, by)),
-        ((ax, by), (ax, ay)),
-    ] {
-        braille.line(p, q, 8, ink);
-    }
-    let inner = (rect.x + 1, rect.y + 1);
-    braille.blit(cx, inner);
-    Some(rect)
+    let visible = view.plane.visible_world();
+    let overview = OverviewLayout::compute(
+        WorldBounds::new(b.min_x, b.min_y, b.max_x, b.max_y),
+        visible,
+        canvas,
+        &OverviewConfig::DEFAULT,
+    )?;
+    let items = view
+        .index
+        .iter()
+        .map(|(id, rect)| OverviewItem::new(rect, scene.role(node(id)).overview_emphasis()));
+    overview.paint(cx, items, visible, &overview_styles(&scene.theme));
+    Some(overview)
 }
 
-/// A zoom slider in the bottom-right corner.
-fn draw_zoom(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, canvas: Rect) {
-    let t = &scene.theme;
-    let zoom = scene.view.camera.zoom;
-    let pct = format!("{:>4.0}%", zoom * 100.0);
-    let track: u32 = 14;
-    let frac = (zoom.ln() - MIN_ZOOM.ln()) / (MAX_ZOOM.ln() - MIN_ZOOM.ln());
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped
-    let knob = (frac.clamp(0.0, 1.0) * f64::from(track - 1)).round() as u32;
-    let card_frac = (CARD_ZOOM.ln() - MIN_ZOOM.ln()) / (MAX_ZOOM.ln() - MIN_ZOOM.ln());
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped
-    let card_at = (card_frac * f64::from(track - 1)).round() as u32;
-    let bg = color(scene.canvas_bg);
-    let mut spans = vec![Span::styled("− ", Style::new().fg(color(t.muted)).bg(bg))];
-    for k in 0..track {
-        let (sym, rgb) = if k == knob {
-            ("●", t.accent)
-        } else if k < knob {
-            ("━", mix(t.accent, t.border, 0.35))
-        } else if k == card_at {
-            ("┆", t.border)
-        } else {
-            ("─", t.border)
-        };
-        spans.push(Span::styled(sym, Style::new().fg(color(rgb)).bg(bg)));
+/// The overview's colors.
+fn overview_styles(t: &Theme) -> OverviewStyles {
+    let bg = color(t.bg);
+    OverviewStyles {
+        background: Style::new().bg(bg),
+        border: Style::new().fg(color(t.border)).bg(bg),
+        border_set: BorderSet::ROUNDED,
+        item: Style::new().fg(blend(color(t.muted), bg, 0.2)),
+        related: Style::new().fg(blend(color(t.text), color(t.accent), 0.4)),
+        marked: Style::new().fg(color(t.special)),
+        selected: Style::new().fg(color(t.accent)),
+        viewport: Style::new().fg(color(t.accent2)),
     }
-    spans.push(Span::styled(" +", Style::new().fg(color(t.muted)).bg(bg)));
-    spans.push(Span::styled(pct, Style::new().fg(color(t.text)).bg(bg)));
-    let line = Line::from_spans(spans);
-    let w = ui::line_width(&line);
-    if canvas.width > w + 2 {
-        ui::put(cx, canvas.right() - w - 1, canvas.bottom() - 1, w, &line);
+}
+
+/// The zoom slider's colors.
+fn zoom_styles(t: &Theme) -> ZoomControlStyles {
+    let on_canvas = |rgb: Rgb| Style::new().fg(color(rgb)).bg(color(t.surface));
+    ZoomControlStyles {
+        buttons: on_canvas(t.muted),
+        filled: Style::new()
+            .fg(blend(color(t.accent), color(t.border), 0.35))
+            .bg(color(t.surface)),
+        knob: on_canvas(t.accent),
+        marker: on_canvas(t.border),
+        track: on_canvas(t.border),
+        label: on_canvas(t.text),
     }
 }
 
@@ -1742,32 +1639,6 @@ fn draw_marked_chip(
     let w = ui::line_width(&line).min(canvas.width.saturating_sub(2));
     if canvas.height > 3 {
         ui::put(cx, canvas.x + 1, canvas.bottom() - 2, w, &line);
-    }
-}
-
-/// The ctrl+drag selection box.
-fn draw_region(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, canvas: Rect) {
-    let Some((a, b)) = scene.view.region else {
-        return;
-    };
-    let t = &scene.theme;
-    let clamp_x = |x: u16| x.clamp(canvas.x, canvas.right().saturating_sub(1));
-    let clamp_y = |y: u16| y.clamp(canvas.y, canvas.bottom().saturating_sub(1));
-    let (x0, x1) = (clamp_x(a.0.min(b.0)), clamp_x(a.0.max(b.0)));
-    let (y0, y1) = (clamp_y(a.1.min(b.1)), clamp_y(a.1.max(b.1)));
-    let line = Style::new().fg(color(t.special));
-    for x in x0..=x1 {
-        for y in [y0, y1] {
-            cx.set_cell(i32::from(x), i64::from(y), "┄", line);
-        }
-    }
-    for y in y0..=y1 {
-        for x in [x0, x1] {
-            cx.set_cell(i32::from(x), i64::from(y), "┆", line);
-        }
-    }
-    for (x, y, c) in [(x0, y0, "┌"), (x1, y0, "┐"), (x0, y1, "└"), (x1, y1, "┘")] {
-        cx.set_cell(i32::from(x), i64::from(y), c, line);
     }
 }
 

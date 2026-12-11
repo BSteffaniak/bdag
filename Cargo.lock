@@ -4293,6 +4293,7 @@ dependencies = [
  "bmux_text_edit",
  "bmux_tui",
  "bmux_unicode_segmentation",
+ "libm",
  "serde",
  "serde_json",
  "web-time",

@@ -61,7 +61,7 @@ pub struct Session {
     pub deselected: bool,
     /// Where the graph's camera was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub camera: Option<crate::graph_view::Camera>,
+    pub camera: Option<bmux_tui_components::plane::PlaneCamera>,
 }
 
 /// A folded cluster: a code location, or a group within one.
@@ -139,7 +139,7 @@ impl App {
             deselected: self.assets.graph.deselected,
             // The camera's destination; never shown this run, the saved one.
             camera: if self.assets.graph.layout.is_some() {
-                Some(self.assets.graph.target)
+                Some(self.assets.graph.plane.target())
             } else {
                 self.assets.graph.saved_camera
             },

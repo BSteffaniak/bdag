@@ -17,10 +17,10 @@ use bmux_tui_components::uniform_list::UniformListState;
 use bmux_tui_runtime::Update;
 
 use crate::field::FieldOutcome;
-use crate::graph_view::Heading;
 use crate::keymap::{Action, Resolved, Scope};
 use crate::msg::Msg;
 use crate::state::{App, AssetTab, AssetView, Focus, Modal, PaletteTarget, Stream};
+use bmux_tui_components::plane::Heading;
 
 /// Whether a stroke types a character (no ctrl or alt).
 const fn printable(stroke: KeyStroke) -> Option<char> {

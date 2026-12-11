@@ -1,38 +1,38 @@
 //! Keys, mouse, and animation frames for the asset graph canvas.
+//!
+//! Gestures go through the plane's [`PlaneController`]; this module is
+//! bdag's policy on what they mean ([`PlaneOutcome`]): a click selects an
+//! asset alone, ctrl+click toggles it in the multi-selection, alt+click adds
+//! the range along its lineage, a click on the selected asset opens its
+//! details (or unfolds a folded cluster), ctrl+drag toggles every asset in
+//! the box, and a click on empty canvas clears the selection. Keys reach
+//! the plane only through actions of [`crate::keymap`].
+//!
+//! [`PlaneController`]: bmux_tui_components::plane::PlaneController
 
-use std::time::{Duration, Instant};
+use std::collections::BTreeSet;
+use std::time::Instant;
 
 use crate::keymap::Action;
 use bdag_assistant_models::Screen;
 use bdag_client::models::{AssetKey, AssetStatus};
-use bdag_graph::Bounds;
 use bmux_tui::event::{MouseButton, MouseEvent, MouseEventKind};
+use bmux_tui::geometry::Point;
+use bmux_tui_components::plane::{ExpandedItem, Heading, PlaneOutcome};
 use bmux_tui_runtime::{TimerId, Update};
 
-use crate::graph_view::{Drag, Heading, READ_ZOOM};
+use crate::graph_view::{input_context, item, node};
 use crate::msg::Msg;
 use crate::state::{App, AssetView, Focus};
 
 /// The animation frame timer.
 pub const FRAME_TIMER: &str = "graph-frame";
-/// Frame spacing while the camera moves.
-const FRAME: Duration = Duration::from_millis(16);
-/// Zoom per scroll notch (trackpads send many small notches).
-const SCROLL_ZOOM: f64 = 1.1;
-/// Zoom per key press.
-const KEY_ZOOM: f64 = 1.6;
 /// Ticks of quiet in the filter before the graph lays out again.
 const SYNC_DELAY: u64 = 2;
 /// Largest graph laid out on the UI thread (bigger ones go to a task).
 const INLINE_LAYOUT: usize = 400;
 /// Most statuses requested for what is on screen at once.
 const STATUS_BATCH: usize = 250;
-
-/// Squared visual distance from `(cx, cy)` (rows count double).
-fn d(p: (f64, f64), cx: f64, cy: f64) -> f64 {
-    let (dx, dy) = (p.0 - cx, (p.1 - cy) * 2.0);
-    dx.mul_add(dx, dy * dy)
-}
 
 impl App {
     /// Whether the graph canvas is showing.
@@ -133,7 +133,7 @@ impl App {
         let layout = view.layout.as_ref()?;
         let index = self.graph()?.index(self.selected_asset()?)?;
         let (x, y) = layout.center(layout.position(index)?);
-        Some((index, view.to_screen(x, y)))
+        Some((index, view.plane.to_screen(x, y)))
     }
 
     /// Put the anchored asset back where it was on screen (when it is still
@@ -150,7 +150,7 @@ impl App {
         else {
             return;
         };
-        view.place(world, screen);
+        view.plane.place(world, screen);
         view.needs_framing = false;
     }
 
@@ -161,16 +161,20 @@ impl App {
         layout.position(index)
     }
 
-    /// Select the asset at a layout position.
-    fn graph_select(&mut self, node: usize) -> Update<Msg> {
-        let Some(index) = self
-            .assets
+    /// The graph index of the asset at a layout position (a folded
+    /// cluster's first asset).
+    fn graph_index(&self, node: usize) -> Option<usize> {
+        self.assets
             .graph
             .layout
             .as_ref()
             .and_then(|l| l.nodes.get(node))
             .map(|n| n.index)
-        else {
+    }
+
+    /// Select the asset at a layout position.
+    fn graph_select(&mut self, node: usize) -> Update<Msg> {
+        let Some(index) = self.graph_index(node) else {
             return Update::none();
         };
         let Some(row) = self.assets.visible.iter().position(|v| *v == index) else {
@@ -201,25 +205,37 @@ impl App {
     /// Start (or keep) the frame timer while the camera moves.
     fn kick(&mut self) -> Update<Msg> {
         let view = &mut self.assets.graph;
-        if view.animating() && !view.frame_scheduled {
-            match self.hub.get() {
-                Some(hub) => {
-                    view.frame_scheduled = true;
-                    hub.schedule_timer_after(TimerId::new(FRAME_TIMER), FRAME);
-                }
-                // Headless (tests): no runtime, so arrive at once.
-                None => view.settle(),
+        let next = view.input.kick(&view.plane, Instant::now());
+        self.schedule_frame(next)
+    }
+
+    /// Schedule the frame a camera motion asked for. Headless (tests),
+    /// there is no runtime, so the camera arrives at once.
+    fn schedule_frame(&mut self, next: Option<Instant>) -> Update<Msg> {
+        let view = &mut self.assets.graph;
+        if let Some(hub) = self.hub.get() {
+            if next.is_some() {
+                hub.schedule_timer_after(
+                    TimerId::new(FRAME_TIMER),
+                    view.input.config.frame_interval,
+                );
             }
+        } else {
+            if view.plane.is_animating() {
+                view.plane.settle();
+            }
+            // Nothing will fire: forget any frame the motion asked for.
+            let _ = view.input.frame(&mut view.plane, Instant::now());
         }
         Update::redraw()
     }
 
     /// Advance the camera one frame.
     pub fn on_graph_frame(&mut self) -> Update<Msg> {
-        self.assets.graph.frame_scheduled = false;
-        let moving = self.assets.graph.step(Instant::now());
-        let update = if moving {
-            self.kick()
+        let view = &mut self.assets.graph;
+        let next = view.input.frame(&mut view.plane, Instant::now());
+        let update = if next.is_some() {
+            self.schedule_frame(next)
         } else {
             self.request_latest_window().merge(Update::redraw())
         };
@@ -232,7 +248,8 @@ impl App {
         if !self.graph_active() {
             return Update::none();
         }
-        let mut update = if self.assets.graph.animating() && !self.assets.graph.frame_scheduled {
+        let view = &self.assets.graph;
+        let mut update = if view.plane.is_animating() && !view.input.frame_scheduled() {
             self.kick()
         } else {
             Update::none()
@@ -254,15 +271,10 @@ impl App {
             return Vec::new();
         };
         let view = &self.assets.graph;
-        let mut visible = view.visible_nodes();
-        let (cx, cy) = (view.camera.x, view.camera.y);
-        visible.sort_by(|a, b| {
-            let da = layout.center(*a);
-            let db = layout.center(*b);
-            d(da, cx, cy).total_cmp(&d(db, cx, cy))
-        });
-        visible
+        view.plane
+            .visible_by_distance(&view.index)
             .into_iter()
+            .map(node)
             .flat_map(|i| {
                 layout
                     .folds
@@ -279,29 +291,42 @@ impl App {
         if !self.graph_active() {
             return Update::none();
         }
-        let view = &self.assets.graph;
-        let (vw, vh) = (
-            f64::from(view.viewport.width),
-            f64::from(view.viewport.height),
-        );
-        match action {
-            Action::PanLeft => self.graph_pan(-vw / 3.0, 0.0),
-            Action::PanRight => self.graph_pan(vw / 3.0, 0.0),
-            Action::PanUp => self.graph_pan(0.0, -vh / 2.0),
-            Action::PanDown => self.graph_pan(0.0, vh / 2.0),
-            Action::ZoomIn => self.graph_zoom_key(KEY_ZOOM),
-            Action::ZoomOut => self.graph_zoom_key(1.0 / KEY_ZOOM),
-            Action::GraphFit => {
-                if let Some(bounds) = self.assets.graph.layout.as_ref().map(|l| l.bounds) {
-                    self.assets.graph.frame(bounds);
-                }
-                self.kick()
+        let selected = self.graph_selected().map(item);
+        let now = Instant::now();
+        let view = &mut self.assets.graph;
+        let (plane, input, index) = (&mut view.plane, &mut view.input, &view.index);
+        let response = match action {
+            Action::PanLeft => input.pan(plane, Heading::Left, now),
+            Action::PanRight => input.pan(plane, Heading::Right, now),
+            Action::PanUp => input.pan(plane, Heading::Up, now),
+            Action::PanDown => input.pan(plane, Heading::Down, now),
+            Action::ZoomIn => input.zoom_in(plane, index, selected, now),
+            Action::ZoomOut => input.zoom_out(plane, index, selected, now),
+            Action::GraphFit => input.fit(plane, index, now),
+            Action::GraphFocus => {
+                let marked: Vec<_> = view.layout.as_ref().map_or_else(Vec::new, |layout| {
+                    self.assets
+                        .marked
+                        .iter()
+                        .filter_map(|i| layout.position(*i))
+                        .map(item)
+                        .collect()
+                });
+                input.focus(plane, index, selected, marked, now)
             }
-            Action::GraphFocus => self.graph_focus_selected(),
-            Action::GraphLineage => self.graph_frame_lineage(),
+            Action::GraphLineage => {
+                let (Some(s), Some(layout)) = (selected, view.layout.as_ref()) else {
+                    return Update::none();
+                };
+                let s = node(s);
+                let mut members = layout.reachable(s, true);
+                members.extend(layout.reachable(s, false));
+                members.insert(s);
+                input.frame_items(plane, index, members.into_iter().map(item), now)
+            }
             Action::GraphTrace => {
-                self.assets.graph.trace = !self.assets.graph.trace;
-                Update::redraw()
+                view.trace = !view.trace;
+                return Update::redraw();
             }
             Action::GraphDetails => {
                 if self.selected_asset().is_none() {
@@ -311,10 +336,11 @@ impl App {
                     return self.toggle_fold(false);
                 }
                 self.focus_asset_detail();
-                Update::redraw()
+                return Update::redraw();
             }
-            _ => Update::none(),
-        }
+            _ => return Update::none(),
+        };
+        self.schedule_frame(response.next_frame)
     }
 
     /// Whether a running asset is on the graph canvas (it pulses, so the
@@ -392,260 +418,90 @@ impl App {
         update.merge(self.request_latest_window())
     }
 
+    /// Move the selection toward `heading`, preferring direct neighbors
+    /// along the flow; with nothing selected, start nearest the middle of
+    /// the screen.
     pub(crate) fn graph_move(&mut self, heading: Heading) -> Update<Msg> {
+        let selected = self.graph_selected();
         let view = &self.assets.graph;
-        let next = self.graph_selected().map_or_else(
-            // Nothing selected yet: start nearest the middle of the screen.
-            || {
-                let layout = view.layout.as_ref();
-                let (cx, cy) = (view.camera.x, view.camera.y);
-                view.visible_nodes().into_iter().min_by(|a, b| {
-                    let p = |i: usize| layout.map_or((0.0, 0.0), |l| l.center(i));
-                    d(p(*a), cx, cy).total_cmp(&d(p(*b), cx, cy))
-                })
-            },
-            |from| view.neighbor(from, heading),
-        );
-        next.map_or_else(Update::none, |n| self.graph_select(n))
-    }
-
-    fn graph_pan(&mut self, dx: f64, dy: f64) -> Update<Msg> {
-        self.assets.graph.pan_by(dx, dy);
-        self.kick()
-    }
-
-    /// Zoom around the selection when it is on screen, else the center.
-    fn graph_zoom_key(&mut self, factor: f64) -> Update<Msg> {
-        let at = self.graph_selected().and_then(|s| {
-            let view = &self.assets.graph;
-            let (x, y) = view.layout.as_ref()?.center(s);
-            let (sx, sy) = view.to_screen(x, y);
-            let v = view.viewport;
-            let inside = sx >= f64::from(v.x)
-                && sx < f64::from(v.right())
-                && sy >= f64::from(v.y)
-                && sy < f64::from(v.bottom());
-            inside.then_some((sx, sy))
-        });
-        self.assets.graph.zoom_by(factor, at);
-        self.kick()
-    }
-
-    /// Center on the selection at reading zoom; again for full detail.
-    /// Focus the selected asset; with none, fit the marked assets, or with
-    /// none of those either, everything.
-    fn graph_focus_selected(&mut self) -> Update<Msg> {
-        let Some(s) = self.graph_selected() else {
-            let Some(layout) = self.assets.graph.layout.clone() else {
-                return Update::none();
-            };
-            let marked: Vec<usize> = self
-                .assets
-                .marked
-                .iter()
-                .filter_map(|i| layout.position(*i))
-                .collect();
-            if marked.is_empty() {
-                self.assets.graph.frame(layout.bounds);
-                return self.kick();
-            }
-            return self.frame_positions(&layout, marked);
-        };
-        let view = &mut self.assets.graph;
-        let zoom = if (view.target.zoom - READ_ZOOM).abs() < 0.05 {
-            2.2
-        } else {
-            READ_ZOOM
-        };
-        view.focus(s, Some(zoom));
-        self.kick()
-    }
-
-    /// Fit the selection and everything up- and downstream of it.
-    fn graph_frame_lineage(&mut self) -> Update<Msg> {
-        let Some(s) = self.graph_selected() else {
-            return Update::none();
-        };
-        let Some(layout) = self.assets.graph.layout.clone() else {
-            return Update::none();
-        };
-        let mut members = layout.reachable(s, true);
-        members.extend(layout.reachable(s, false));
-        members.insert(s);
-        self.frame_positions(&layout, members)
-    }
-
-    /// Fit these laid-out nodes (layout positions).
-    fn frame_positions(
-        &mut self,
-        layout: &bdag_graph::Layout,
-        positions: impl IntoIterator<Item = usize>,
-    ) -> Update<Msg> {
-        let o = layout.options;
-        let mut b = Bounds {
-            min_x: f64::INFINITY,
-            min_y: f64::INFINITY,
-            max_x: f64::NEG_INFINITY,
-            max_y: f64::NEG_INFINITY,
-        };
-        for i in positions {
-            let n = &layout.nodes[i];
-            b.min_x = b.min_x.min(n.x);
-            b.min_y = b.min_y.min(n.y);
-            b.max_x = b.max_x.max(n.x + o.node_width);
-            b.max_y = b.max_y.max(n.y + o.node_height);
+        let linked: BTreeSet<_> = match (selected, view.layout.as_ref(), heading) {
+            (Some(s), Some(layout), Heading::Left) => layout.parents(s),
+            (Some(s), Some(layout), Heading::Right) => layout.children(s),
+            _ => Vec::new(),
         }
-        self.assets.graph.frame(b);
-        self.kick()
+        .into_iter()
+        .map(item)
+        .collect();
+        let next = view.input.move_selection(
+            &view.plane,
+            &view.index,
+            selected.map(item),
+            heading,
+            &linked,
+        );
+        next.map_or_else(Update::none, |n| self.graph_select(node(n)))
     }
 
     /// Mouse on the graph canvas. `None` when the pointer is elsewhere.
-    #[allow(clippy::too_many_lines)] // one match over every mouse gesture
     pub fn on_graph_mouse(&mut self, mouse: &MouseEvent) -> Option<Update<Msg>> {
         if !self.graph_active() || self.modal.is_some() {
             return None;
         }
-        let (px, py) = (mouse.position.x, mouse.position.y);
-        let view = &self.assets.graph;
-        let v = view.viewport;
-        let inside = px >= v.x && px < v.right() && py >= v.y && py < v.bottom();
-        let dragging = view.drag.is_some();
-        if !inside && !dragging {
-            return None;
-        }
-        let at = (f64::from(px) + 0.5, f64::from(py) + 0.5);
-        let on_minimap = view
-            .minimap
-            .is_some_and(|r| px >= r.x && px < r.right() && py >= r.y && py < r.bottom());
-        Some(match mouse.kind {
-            MouseEventKind::ScrollUp if mouse.modifiers.shift => self.graph_pan(-8.0, 0.0),
-            MouseEventKind::ScrollDown if mouse.modifiers.shift => self.graph_pan(8.0, 0.0),
-            MouseEventKind::ScrollUp => {
-                self.assets.graph.zoom_by(SCROLL_ZOOM, Some(at));
-                self.kick()
+        let selected = self.graph_selected();
+        let view = &mut self.assets.graph;
+        let expanded: Vec<ExpandedItem> = view.expanded.into_iter().collect();
+        let context = input_context(&view.index, view.overview.as_ref(), &expanded, selected);
+        let response = view
+            .input
+            .handle_mouse(mouse, &mut view.plane, &context, Instant::now());
+        Some(match response.outcome {
+            PlaneOutcome::Ignored => return None,
+            // A release with no press in progress still settles the view.
+            PlaneOutcome::Redraw if matches!(mouse.kind, MouseEventKind::Up(_)) => {
+                self.request_latest_window().merge(Update::redraw())
             }
-            MouseEventKind::ScrollDown => {
-                self.assets.graph.zoom_by(1.0 / SCROLL_ZOOM, Some(at));
-                self.kick()
-            }
-            MouseEventKind::ScrollLeft => self.graph_pan(-6.0, 0.0),
-            MouseEventKind::ScrollRight => self.graph_pan(6.0, 0.0),
-            MouseEventKind::Down(MouseButton::Left | MouseButton::Middle) => {
-                if self.focus != Focus::List {
-                    self.focus = Focus::List;
-                }
-                let node = if on_minimap {
-                    None
-                } else {
-                    self.assets.graph.node_at(px, py)
-                };
-                let camera = self.assets.graph.camera;
-                self.assets.graph.drag = Some(Drag {
-                    start: (px, py),
-                    camera,
-                    moved: false,
-                    node,
-                    minimap: on_minimap,
-                    ctrl: mouse.modifiers.ctrl,
-                    alt: mouse.modifiers.alt,
-                });
-                if on_minimap {
-                    self.minimap_jump(px, py);
-                }
+            PlaneOutcome::Redraw | PlaneOutcome::Hover(_) | PlaneOutcome::BoxSelecting { .. } => {
                 Update::redraw()
             }
-            MouseEventKind::Drag(MouseButton::Left | MouseButton::Middle) => {
-                let Some(mut drag) = self.assets.graph.drag else {
-                    return Some(Update::none());
-                };
-                if drag.minimap {
-                    self.minimap_jump(px, py);
-                    return Some(Update::redraw());
-                }
-                let dx = f64::from(px) - f64::from(drag.start.0);
-                let dy = f64::from(py) - f64::from(drag.start.1);
-                if drag.moved || dx.abs() >= 1.0 || dy.abs() >= 1.0 {
-                    drag.moved = true;
-                    if drag.ctrl {
-                        // ctrl+drag draws a selection region instead of panning.
-                        self.assets.graph.region = Some((drag.start, (px, py)));
-                    } else {
-                        self.assets.graph.drag_to(drag.camera, dx, dy);
-                    }
-                    self.assets.graph.drag = Some(drag);
-                }
+            PlaneOutcome::Handled | PlaneOutcome::ContextAt { .. } => Update::none(),
+            PlaneOutcome::Pressed { .. } | PlaneOutcome::OverviewJump => {
+                self.focus = Focus::List;
                 Update::redraw()
             }
-            MouseEventKind::Up(_) => {
-                let drag = self.assets.graph.drag.take();
-                let region = self.assets.graph.region.take();
-                let index_of = |app: &Self, node: usize| {
-                    app.assets
-                        .graph
-                        .layout
-                        .as_ref()
-                        .and_then(|l| l.nodes.get(node))
-                        .map(|n| n.index)
-                };
-                match drag {
-                    Some(Drag {
-                        moved: true,
-                        ctrl: true,
-                        ..
-                    }) => region.map_or_else(Update::redraw, |(a, b)| self.toggle_region(a, b)),
-                    Some(Drag {
-                        moved: false,
-                        node: Some(node),
-                        minimap: false,
-                        ctrl,
-                        alt,
-                        ..
-                    }) => {
-                        let index = index_of(self, node);
-                        if ctrl {
-                            index.map_or_else(Update::none, |i| self.toggle_mark(i))
-                        } else if alt {
-                            index.map_or_else(Update::none, |i| self.mark_range(i))
-                        } else if self.graph_selected() == Some(node)
-                            && self.cursor_folded().is_some()
-                        {
-                            // Clicking a selected folded cluster opens it.
-                            self.toggle_fold(false)
-                        } else if self.graph_selected() == Some(node) {
-                            self.assets.marked.clear();
-                            self.focus_asset_detail();
-                            Update::redraw()
-                        } else {
-                            // A plain click selects just this asset.
-                            self.assets.marked.clear();
-                            self.assets.anchor = index;
-                            self.graph_select(node)
-                        }
-                    }
-                    // A click on empty canvas clears the selection.
-                    Some(Drag {
-                        moved: false,
-                        node: None,
-                        minimap: false,
-                        ..
-                    }) => self.graph_deselect(),
-                    _ => self.request_latest_window().merge(Update::redraw()),
+            PlaneOutcome::CameraMoved => self.schedule_frame(response.next_frame),
+            PlaneOutcome::Click { item, modifiers } => {
+                let node = node(item);
+                let index = self.graph_index(node);
+                if modifiers.ctrl {
+                    index.map_or_else(Update::none, |i| self.toggle_mark(i))
+                } else if modifiers.alt {
+                    index.map_or_else(Update::none, |i| self.mark_range(i))
+                } else {
+                    // A plain click selects just this asset.
+                    self.assets.marked.clear();
+                    self.assets.anchor = index;
+                    self.graph_select(node)
                 }
             }
-            MouseEventKind::Move => {
-                let hover = if on_minimap {
-                    None
-                } else {
-                    self.assets.graph.node_at(px, py)
-                };
-                if hover == self.assets.graph.hover {
-                    Update::none()
-                } else {
-                    self.assets.graph.hover = hover;
-                    Update::redraw()
-                }
+            PlaneOutcome::Activate(_) if self.cursor_folded().is_some() => {
+                // Clicking a selected folded cluster opens it.
+                self.toggle_fold(false)
             }
-            _ => Update::none(),
+            PlaneOutcome::Activate(_) => {
+                self.assets.marked.clear();
+                self.focus_asset_detail();
+                Update::redraw()
+            }
+            // A click on empty canvas clears the selection.
+            PlaneOutcome::EmptyClick => self.graph_deselect(),
+            PlaneOutcome::BoxSelect { items, .. } => {
+                let indices: Vec<usize> = items
+                    .into_iter()
+                    .filter_map(|i| self.graph_index(node(i)))
+                    .collect();
+                self.toggle_marks(indices)
+            }
+            PlaneOutcome::DragEnded => self.request_latest_window().merge(Update::redraw()),
         })
     }
 
@@ -671,31 +527,28 @@ impl App {
         if !self.graph_active() {
             return None;
         }
-        let view = &self.assets.graph;
-        let v = view.viewport;
-        let inside = x >= v.x && x < v.right() && y >= v.y && y < v.bottom();
-        let on_minimap = view
-            .minimap
-            .is_some_and(|r| x >= r.x && x < r.right() && y >= r.y && y < r.bottom());
-        if !inside || on_minimap {
+        let selected = self.graph_selected();
+        let view = &mut self.assets.graph;
+        let expanded: Vec<ExpandedItem> = view.expanded.into_iter().collect();
+        let press = MouseEvent::new(MouseEventKind::Down(MouseButton::Right), Point::new(x, y));
+        let context = input_context(&view.index, view.overview.as_ref(), &expanded, selected);
+        let outcome = view
+            .input
+            .handle_mouse(&press, &mut view.plane, &context, Instant::now())
+            .outcome;
+        let PlaneOutcome::ContextAt { item, .. } = outcome else {
             return None;
-        }
+        };
         self.focus = Focus::List;
-        let Some(node) = self.assets.graph.node_at(x, y) else {
+        let Some(node) = item.map(node) else {
             return Some((Place::GraphCanvas, Update::redraw()));
         };
-        let index = self
-            .assets
-            .graph
-            .layout
-            .as_ref()
-            .and_then(|l| l.nodes.get(node))
-            .map(|n| n.index);
+        let index = self.graph_index(node);
         if index.is_some_and(|i| !self.assets.marked.contains(&i)) {
             self.assets.marked.clear();
             self.assets.anchor = index;
         }
-        let update = if self.graph_selected() == Some(node) {
+        let update = if selected == Some(node) {
             Update::redraw()
         } else {
             self.graph_select(node)
@@ -707,14 +560,9 @@ impl App {
     pub(crate) fn graph_selection_point(&self) -> Option<(u16, u16)> {
         let node = self.graph_selected()?;
         let view = &self.assets.graph;
-        let layout = view.layout.as_ref()?;
-        let options = layout.options;
-        let node = layout.nodes.get(node)?;
-        let (sx, sy) = view.to_screen(
-            node.x + options.node_width / 2.0,
-            node.y + options.node_height / 2.0,
-        );
-        let v = view.viewport;
+        let (cx, cy) = view.rect(node)?.center();
+        let (sx, sy) = view.plane.to_screen(cx, cy);
+        let v = view.plane.viewport();
         let (x, y) = (sx.floor(), sy.floor());
         (x >= f64::from(v.x)
             && x < f64::from(v.right())
@@ -726,23 +574,5 @@ impl App {
             let point = (x as u16, y as u16);
             point
         })
-    }
-
-    /// Center the camera on the world point under a minimap cell.
-    fn minimap_jump(&mut self, px: u16, py: u16) {
-        let view = &mut self.assets.graph;
-        let (Some(r), Some(layout)) = (view.minimap, view.layout.as_ref()) else {
-            return;
-        };
-        let b = layout.bounds;
-        let (iw, ih) = (
-            f64::from(r.width.saturating_sub(2)),
-            f64::from(r.height.saturating_sub(2)),
-        );
-        let fx = ((f64::from(px) + 0.5 - f64::from(r.x + 1)) / iw).clamp(0.0, 1.0);
-        let fy = ((f64::from(py) + 0.5 - f64::from(r.y + 1)) / ih).clamp(0.0, 1.0);
-        view.target.x = b.width().mul_add(fx, b.min_x);
-        view.target.y = b.height().mul_add(fy, b.min_y);
-        view.settle();
     }
 }

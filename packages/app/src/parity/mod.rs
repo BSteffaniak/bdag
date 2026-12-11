@@ -255,21 +255,30 @@ pub fn look_at(app: &mut App, key: &str, zoom: f64, shift: (f64, f64)) {
     let pos = position(app, key);
     let view = &mut app.assets.graph;
     view.focus(pos, Some(zoom));
-    view.target.x += shift.0 / zoom;
-    view.target.y += shift.1 / zoom;
-    view.settle();
+    {
+        let mut t = view.plane.target();
+        t.x += shift.0 / zoom;
+        view.plane.set_target(t);
+    }
+    {
+        let mut t = view.plane.target();
+        t.y += shift.1 / zoom;
+        view.plane.set_target(t);
+    }
+    view.plane.settle();
 }
 
 /// Center the camera on the middle of the whole layout at `zoom`.
 pub fn look_at_middle(app: &mut App, zoom: f64) {
     let b = app.assets.graph.layout.as_ref().unwrap().bounds;
     let view = &mut app.assets.graph;
-    view.target = crate::graph_view::Camera {
-        x: f64::midpoint(b.min_x, b.max_x),
-        y: f64::midpoint(b.min_y, b.max_y),
-        zoom,
-    };
-    view.settle();
+    view.plane
+        .set_target(bmux_tui_components::plane::PlaneCamera {
+            x: f64::midpoint(b.min_x, b.max_x),
+            y: f64::midpoint(b.min_y, b.max_y),
+            zoom,
+        });
+    view.plane.settle();
 }
 
 /// The screen cell at the middle of an asset's node (drawn camera).
@@ -277,7 +286,7 @@ pub fn node_cell(app: &App, key: &str) -> (u16, u16) {
     let pos = position(app, key);
     let layout = app.assets.graph.layout.as_ref().unwrap();
     let (x, y) = layout.center(pos);
-    let (sx, sy) = app.assets.graph.to_screen(x, y);
+    let (sx, sy) = app.assets.graph.plane.to_screen(x, y);
     // On screen in every script that uses it.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let cell = (sx.floor() as u16, sy.floor() as u16);
@@ -346,9 +355,9 @@ pub fn drag(app: &mut App, from: (u16, u16), to: (u16, u16), mods: MouseModifier
 /// canvas's top-left corner.
 pub fn empty_cell(app: &App) -> (u16, u16) {
     let view = &app.assets.graph;
-    let v = view.viewport;
+    let v = view.plane.viewport();
     let on_minimap = |x: u16, y: u16| {
-        view.minimap
+        view.minimap()
             .is_some_and(|r| x >= r.x && x < r.right() && y >= r.y && y < r.bottom())
     };
     (v.y + 1..v.bottom())

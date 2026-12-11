@@ -20,9 +20,10 @@ use super::{
     ALT, CTRL, NONE, SHIFT, check_file, click, drag, empty_cell, frame, graph_app, hit_cell,
     look_at, mouse, position, select,
 };
-use crate::graph_view::{Camera, READ_ZOOM};
+use crate::graph_view::READ_ZOOM;
 use crate::state::{App, AssetView, Focus};
 use crate::tests::ch;
+use bmux_tui_components::plane::PlaneCamera as Camera;
 
 const W: u16 = 160;
 const H: u16 = 44;
@@ -77,8 +78,8 @@ fn state(app: &App) -> String {
     marked.sort();
     let folded: Vec<String> = v.folded.iter().map(|c| format!("{c:?}")).collect();
     let mut out = String::new();
-    let _ = writeln!(out, "  camera   {}", camera_line(v.camera));
-    let _ = writeln!(out, "  target   {}", camera_line(v.target));
+    let _ = writeln!(out, "  camera   {}", camera_line(v.plane.camera()));
+    let _ = writeln!(out, "  target   {}", camera_line(v.plane.target()));
     let _ = writeln!(
         out,
         "  selected {}  (row {})",
@@ -96,15 +97,15 @@ fn state(app: &App) -> String {
     let _ = writeln!(
         out,
         "  hover {} · layout nodes {} · viewport {:?} · minimap {:?}",
-        key_of(v.hover),
+        key_of(v.hover()),
         v.layout.as_ref().map_or(0, |l| l.nodes.len()),
         (
-            v.viewport.x,
-            v.viewport.y,
-            v.viewport.width,
-            v.viewport.height
+            v.plane.viewport().x,
+            v.plane.viewport().y,
+            v.plane.viewport().width,
+            v.plane.viewport().height
         ),
-        v.minimap.map(|r| (r.x, r.y, r.width, r.height)),
+        v.minimap().map(|r| (r.x, r.y, r.width, r.height)),
     );
     out
 }
@@ -151,7 +152,7 @@ impl Script {
     }
 
     const fn camera(&self) -> Camera {
-        self.app.assets.graph.camera
+        self.app.assets.graph.plane.camera()
     }
 
     fn finish(self) {
@@ -247,12 +248,12 @@ fn ctrl_drag_box_selects_without_panning() {
         "ctrl+drag draws a box",
         &mouse(MouseEventKind::Drag(MouseButton::Left), x + 18, y + 4, CTRL),
     );
-    assert!(s.app.assets.graph.region.is_some());
+    assert!(s.app.assets.graph.input.box_rect().is_some());
     s.event(
         "release toggles what it covers",
         &mouse(MouseEventKind::Up(MouseButton::Left), x + 18, y + 4, CTRL),
     );
-    assert!(s.app.assets.graph.region.is_none());
+    assert!(s.app.assets.graph.input.box_rect().is_none());
     assert!(s.marked().contains(&"gold/orders_global".to_owned()));
     assert_eq!(s.camera(), camera, "a box never pans");
     // The same box again toggles them back.
@@ -275,7 +276,7 @@ fn dragging_pans_and_keeps_the_selection() {
     let after = s.camera();
     assert!(close(after.x, 10.0f64.mul_add(-1.0 / zoom, before.x)));
     assert!(close(after.y, 5.0f64.mul_add(-1.0 / zoom, before.y)));
-    assert_eq!(s.app.assets.graph.target, after);
+    assert_eq!(s.app.assets.graph.plane.target(), after);
     assert_eq!(
         s.selected().as_deref(),
         Some("gold/revenue"),
@@ -316,21 +317,21 @@ fn the_wheel_zooms_around_the_pointer_and_shift_pans() {
     let mut s = Script::new("wheel", start("gold/revenue", 0.5));
     let at = (100u16, 12u16);
     let point = (f64::from(at.0) + 0.5, f64::from(at.1) + 0.5);
-    let world = s.app.assets.graph.to_world(point.0, point.1);
+    let world = s.app.assets.graph.plane.to_world(point.0, point.1);
     let zoom = s.camera().zoom;
     s.event(
         "wheel up zooms in around the pointer",
         &mouse(MouseEventKind::ScrollUp, at.0, at.1, NONE),
     );
     assert!(close(s.camera().zoom, zoom * 1.1));
-    let now = s.app.assets.graph.to_world(point.0, point.1);
+    let now = s.app.assets.graph.plane.to_world(point.0, point.1);
     assert!(close(now.0, world.0) && close(now.1, world.1));
     s.event(
         "wheel down zooms back out",
         &mouse(MouseEventKind::ScrollDown, at.0, at.1, NONE),
     );
     assert!(close(s.camera().zoom, zoom));
-    let now = s.app.assets.graph.to_world(point.0, point.1);
+    let now = s.app.assets.graph.plane.to_world(point.0, point.1);
     assert!(close(now.0, world.0) && close(now.1, world.1));
     let before = s.camera();
     s.event(
@@ -360,14 +361,20 @@ fn the_wheel_zooms_around_the_pointer_and_shift_pans() {
             .on_event(&mouse(MouseEventKind::ScrollUp, at.0, at.1, NONE));
     }
     s.step("wheel up to the closest zoom");
-    assert!(close(s.camera().zoom, crate::graph_view::MAX_ZOOM));
+    assert!(close(
+        s.camera().zoom,
+        bmux_tui_components::plane::ZoomLimits::DEFAULT.max
+    ));
     for _ in 0..120 {
         let _ = s
             .app
             .on_event(&mouse(MouseEventKind::ScrollDown, at.0, at.1, NONE));
     }
     s.step("wheel down to the farthest zoom");
-    assert!(close(s.camera().zoom, crate::graph_view::MIN_ZOOM));
+    assert!(close(
+        s.camera().zoom,
+        bmux_tui_components::plane::ZoomLimits::DEFAULT.min
+    ));
     s.finish();
 }
 
@@ -378,8 +385,8 @@ fn keys_pan_zoom_and_move() {
     look_at(&mut app, "silver/us/orders", 0.5, (0.0, 0.0));
     let mut s = Script::new("keys", app);
     let (vw, vh) = (
-        f64::from(s.app.assets.graph.viewport.width),
-        f64::from(s.app.assets.graph.viewport.height),
+        f64::from(s.app.assets.graph.plane.viewport().width),
+        f64::from(s.app.assets.graph.plane.viewport().height),
     );
     let before = s.camera();
     s.event("shift+h pans left a third", &ch('H'));
@@ -433,7 +440,7 @@ fn the_minimap_jumps_and_drags() {
     select(&mut app, "bronze/eu/orders_raw");
     look_at(&mut app, "bronze/eu/orders_raw", 0.6, (0.0, 0.0));
     let mut s = Script::new("minimap", app);
-    let r = s.app.assets.graph.minimap.expect("a minimap");
+    let r = s.app.assets.graph.minimap().expect("a minimap");
     let bounds = s.app.assets.graph.layout.as_ref().unwrap().bounds;
     let inner = (r.x + 1, r.y + 1, r.width - 2, r.height - 2);
     let at = (inner.0 + inner.2 * 3 / 4, inner.1 + inner.3 / 2);
@@ -647,12 +654,16 @@ fn the_camera_survives_the_list_and_a_relaunch() {
     select(&mut first, "silver/eu/payments");
     look_at(&mut first, "silver/eu/payments", 0.37, (5.0, 1.0));
     let _ = frame(&mut first, W, H);
-    let left = first.assets.graph.target;
+    let left = first.assets.graph.plane.target();
     assert!(first.on_event(&ch('q')).is_none(), "q quits, saving first");
     let mut second = with_state();
     let _ = frame(&mut second, W, H);
     assert_eq!(second.assets.view, AssetView::Graph);
-    assert_eq!(second.assets.graph.camera, left, "the camera comes back");
+    assert_eq!(
+        second.assets.graph.plane.camera(),
+        left,
+        "the camera comes back"
+    );
     assert_eq!(
         second
             .selected_asset()

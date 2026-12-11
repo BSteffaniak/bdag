@@ -257,12 +257,13 @@ fn measure() -> Measures {
     );
     for (name, zoom) in ZOOMS {
         let view = &mut app.assets.graph;
-        view.target = bdag_app::graph_view::Camera {
-            x: middle.0,
-            y: middle.1,
-            zoom,
-        };
-        view.settle();
+        view.plane
+            .set_target(bmux_tui_components::plane::PlaneCamera {
+                x: middle.0,
+                y: middle.1,
+                zoom,
+            });
+        view.plane.settle();
         let (allocs, bytes, rows) = work(|| render_to_text(&mut app, SIZE.0, SIZE.1));
         counts.insert(format!("frame_{name}_allocations"), allocs);
         counts.insert(format!("frame_{name}_bytes"), bytes);

@@ -138,25 +138,10 @@ impl App {
             .collect()
     }
 
-    /// Toggle every asset whose node meets the screen rectangle between two
-    /// corners (a ctrl+drag region in the graph).
-    pub fn toggle_region(&mut self, a: (u16, u16), b: (u16, u16)) -> Update<Msg> {
-        let view = &self.assets.graph;
-        let Some(layout) = view.layout.as_ref() else {
-            return Update::none();
-        };
-        let o = layout.options;
-        let (x0, y0) = view.to_world(f64::from(a.0.min(b.0)), f64::from(a.1.min(b.1)));
-        let (x1, y1) = view.to_world(f64::from(a.0.max(b.0)) + 1.0, f64::from(a.1.max(b.1)) + 1.0);
-        let hit: Vec<usize> = layout
-            .nodes
-            .iter()
-            .filter(|n| {
-                n.x + o.node_width >= x0 && n.x <= x1 && n.y + o.node_height >= y0 && n.y <= y1
-            })
-            .map(|n| n.index)
-            .collect();
-        for index in hit {
+    /// Toggle each of these assets (graph indices) in the multi-selection
+    /// (a ctrl+drag box in the graph).
+    pub fn toggle_marks(&mut self, indices: impl IntoIterator<Item = usize>) -> Update<Msg> {
+        for index in indices {
             if !self.assets.marked.remove(&index) {
                 self.assets.marked.insert(index);
             }

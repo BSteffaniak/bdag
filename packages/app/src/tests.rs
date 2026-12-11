@@ -569,8 +569,16 @@ async fn live_preview() {
     let latest = client.assets_latest(&keys).await;
     let _ = app.on_message(Msg::Latest(keys, latest.map_err(e)));
     if let Some(bounds) = app.assets.graph.layout.as_ref().map(|l| l.bounds) {
-        app.assets.graph.frame(bounds);
-        app.assets.graph.settle();
+        app.assets
+            .graph
+            .plane
+            .frame(bmux_tui_components::plane::WorldBounds::new(
+                bounds.min_x,
+                bounds.min_y,
+                bounds.max_x,
+                bounds.max_y,
+            ));
+        app.assets.graph.plane.settle();
         print(&mut app, "graph: everything");
     }
     for zoom in [0.04, 0.12, 0.3, 1.0, 1.8] {
@@ -580,7 +588,7 @@ async fn live_preview() {
             .and_then(|i| app.assets.graph.layout.as_ref()?.position(i));
         if let Some(s) = selected {
             app.assets.graph.focus(s, Some(zoom));
-            app.assets.graph.settle();
+            app.assets.graph.plane.settle();
             let keys = app.graph_status_keys();
             let latest = client.assets_latest(&keys).await;
             let _ = app.on_message(Msg::Latest(keys, latest.map_err(e)));
@@ -719,14 +727,18 @@ fn graph_frames(zooms: &[f64]) -> Vec<String> {
     let _ = render_to_text(&mut app, 160, 44);
     for zoom in zooms {
         let view = &mut app.assets.graph;
-        view.target.zoom = *zoom;
+        {
+            let mut t = view.plane.target();
+            t.zoom = *zoom;
+            view.plane.set_target(t);
+        }
         let sel = app
             .graph()
             .and_then(|g| g.index(&AssetKey::parse("gold/revenue")))
             .and_then(|i| app.assets.graph.layout.as_ref().unwrap().position(i))
             .unwrap();
         app.assets.graph.focus(sel, Some(*zoom));
-        app.assets.graph.settle();
+        app.assets.graph.plane.settle();
         out.push(format!(
             "--- zoom {zoom} ---\n{}",
             screen(&mut app, 160, 44)
@@ -810,8 +822,12 @@ fn graph_scale_timing() {
     println!("layout of {n}: {:?}", t.elapsed());
     let _ = render_to_text(&mut app, 200, 60);
     for zoom in [0.01, 0.1, 0.3, 1.0] {
-        app.assets.graph.target.zoom = zoom;
-        app.assets.graph.settle();
+        {
+            let mut t = app.assets.graph.plane.target();
+            t.zoom = zoom;
+            app.assets.graph.plane.set_target(t);
+        }
+        app.assets.graph.plane.settle();
         let t = std::time::Instant::now();
         for _ in 0..10 {
             let _ = render_to_text(&mut app, 200, 60);
@@ -1493,12 +1509,12 @@ fn node_cell(app: &mut App, key: &str) -> (u16, u16) {
     let index = graph_index(app, key);
     let layout = app.assets.graph.layout.clone().unwrap();
     let pos = layout.position(index).unwrap();
-    let zoom = app.assets.graph.camera.zoom;
+    let zoom = app.assets.graph.plane.camera().zoom;
     app.assets.graph.focus(pos, Some(zoom));
-    app.assets.graph.settle();
+    app.assets.graph.plane.settle();
     let _ = screen(app, 160, 44);
     let (x, y) = layout.center(pos);
-    let (sx, sy) = app.assets.graph.to_screen(x, y);
+    let (sx, sy) = app.assets.graph.plane.to_screen(x, y);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let cell = (sx as u16, sy as u16);
     cell
@@ -1661,8 +1677,12 @@ fn list_mouse_selection() {
 fn graph_mouse_selection() {
     use bmux_tui::event::{MouseButton, MouseEventKind};
     let mut app = graph_app();
-    app.assets.graph.target.zoom = 0.3;
-    app.assets.graph.settle();
+    {
+        let mut t = app.assets.graph.plane.target();
+        t.zoom = 0.3;
+        app.assets.graph.plane.set_target(t);
+    }
+    app.assets.graph.plane.settle();
     let _ = screen(&mut app, 160, 44);
     let (x, y) = node_cell(&mut app, "gold/revenue");
     modified_click(&mut app, x, y, true, false);
@@ -1684,7 +1704,7 @@ fn graph_mouse_selection() {
     assert!(app.assets.marked.is_empty());
     // ctrl+drag a region around one node toggles it (and does not pan).
     let (x, y) = node_cell(&mut app, "reports/board_pack");
-    let camera = app.assets.graph.camera;
+    let camera = app.assets.graph.plane.camera();
     let _ = app.on_event(&mouse_with(
         MouseEventKind::Down(MouseButton::Left),
         x - 2,
@@ -1709,7 +1729,7 @@ fn graph_mouse_selection() {
         false,
     ));
     assert_eq!(marked_keys(&app), ["reports/board_pack"]);
-    assert_eq!(app.assets.graph.camera, camera);
+    assert_eq!(app.assets.graph.plane.camera(), camera);
     let text = screen(&mut app, 160, 44);
     assert!(text.contains("✓ 1 selected"), "{text}");
 }
@@ -1897,7 +1917,7 @@ fn a_small_selection_lays_out_while_typing_and_keeps_the_selection_in_place() {
     let layout = app.assets.graph.layout.clone().unwrap();
     let pos = layout.position(graph_index(&app, "gold/revenue")).unwrap();
     let (x, y) = layout.center(pos);
-    let (sx, sy) = app.assets.graph.to_screen(x, y);
+    let (sx, sy) = app.assets.graph.plane.to_screen(x, y);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let after = (sx as u16, sy as u16);
     assert_eq!(after, before, "the selection stays where it was");
@@ -2981,7 +3001,7 @@ fn right_clicking_the_graph_offers_node_and_canvas_actions() {
     assert!(labels.contains(&"Open the detail".to_owned()), "{labels:?}");
     let _ = app.on_event(&key(KeyCode::Escape));
     // Empty canvas: the view's own actions.
-    let v = app.assets.graph.viewport;
+    let v = app.assets.graph.plane.viewport();
     let empty = (v.x..v.right())
         .flat_map(|x| (v.y..v.bottom()).map(move |y| (x, y)))
         .find(|&(x, y)| {
@@ -2989,7 +3009,7 @@ fn right_clicking_the_graph_offers_node_and_canvas_actions() {
                 && !app
                     .assets
                     .graph
-                    .minimap
+                    .minimap()
                     .is_some_and(|r| x >= r.x && x < r.right() && y >= r.y && y < r.bottom())
         })
         .unwrap();
@@ -3095,24 +3115,28 @@ fn going_back_to_the_graph_keeps_the_camera_where_it_was() {
     let mut app = app_with_big_graph();
     let _ = app.on_event(&ch('V'));
     let _ = screen(&mut app, 160, 44);
-    app.assets.graph.settle();
+    app.assets.graph.plane.settle();
     let _ = screen(&mut app, 160, 44);
     // Look somewhere else without changing the selection.
     for _ in 0..6 {
         let _ = app.on_event(&ch('L'));
     }
-    app.assets.graph.settle();
+    app.assets.graph.plane.settle();
     let _ = screen(&mut app, 160, 44);
-    let looked_at = app.assets.graph.camera;
+    let looked_at = app.assets.graph.plane.camera();
     let selected = app.assets.rows.selected;
     // To the list and back.
     let _ = app.on_event(&ch('V'));
     let _ = screen(&mut app, 160, 44);
     let _ = app.on_event(&ch('V'));
     let _ = screen(&mut app, 160, 44);
-    app.assets.graph.settle();
+    app.assets.graph.plane.settle();
     assert_eq!(app.assets.rows.selected, selected);
-    assert_eq!(app.assets.graph.camera, looked_at, "the camera stayed put");
+    assert_eq!(
+        app.assets.graph.plane.camera(),
+        looked_at,
+        "the camera stayed put"
+    );
     // An asset picked in the list meanwhile is brought into view.
     let _ = app.on_event(&ch('V'));
     let _ = app.go(Target::Asset {
@@ -3120,7 +3144,7 @@ fn going_back_to_the_graph_keeps_the_camera_where_it_was() {
     });
     let _ = app.on_event(&ch('V'));
     let _ = screen(&mut app, 160, 44);
-    app.assets.graph.settle();
+    app.assets.graph.plane.settle();
     let _ = screen(&mut app, 160, 44);
     assert!(
         app.graph_selection_point().is_some(),
@@ -3130,7 +3154,7 @@ fn going_back_to_the_graph_keeps_the_camera_where_it_was() {
 
 /// An empty canvas cell (not a node, not the minimap).
 fn empty_canvas_cell(app: &App) -> (u16, u16) {
-    let v = app.assets.graph.viewport;
+    let v = app.assets.graph.plane.viewport();
     (v.x..v.right())
         .flat_map(|x| (v.y..v.bottom()).map(move |y| (x, y)))
         .find(|&(x, y)| {
@@ -3138,7 +3162,7 @@ fn empty_canvas_cell(app: &App) -> (u16, u16) {
                 && !app
                     .assets
                     .graph
-                    .minimap
+                    .minimap()
                     .is_some_and(|r| x >= r.x && x < r.right() && y >= r.y && y < r.bottom())
         })
         .unwrap()
@@ -3198,9 +3222,9 @@ fn the_graph_camera_comes_back_after_a_relaunch() {
         let _ = first.on_event(&ch('L'));
     }
     let _ = first.on_event(&ch('+'));
-    first.assets.graph.settle();
+    first.assets.graph.plane.settle();
     let _ = screen(&mut first, 160, 44);
-    let looked_at = first.assets.graph.camera;
+    let looked_at = first.assets.graph.plane.camera();
     // Quit with the key, as people do.
     assert!(first.on_event(&ch('q')).is_none());
 
@@ -3213,9 +3237,9 @@ fn the_graph_camera_comes_back_after_a_relaunch() {
     }
     let _ = second.sync_graph();
     let _ = screen(&mut second, 160, 44);
-    second.assets.graph.settle();
+    second.assets.graph.plane.settle();
     let _ = screen(&mut second, 160, 44);
-    assert_eq!(second.assets.graph.camera, looked_at);
+    assert_eq!(second.assets.graph.plane.camera(), looked_at);
 }
 
 #[test]
@@ -3257,8 +3281,12 @@ fn hovering_shows_the_whole_name_at_any_zoom() {
         .unwrap()
         .options
         .node_height;
-    app.assets.graph.target.zoom = 0.5 / node_h;
-    app.assets.graph.settle();
+    {
+        let mut t = app.assets.graph.plane.target();
+        t.zoom = 0.5 / node_h;
+        app.assets.graph.plane.set_target(t);
+    }
+    app.assets.graph.plane.settle();
     let key = "bronze/apac/shipments_raw";
     let hover = |app: &mut App, (x, y): (u16, u16)| {
         let _ = app.on_event(&Event::Mouse(bmux_tui::event::MouseEvent::new(
@@ -3269,7 +3297,7 @@ fn hovering_shows_the_whole_name_at_any_zoom() {
     };
     let cell = node_cell(&mut app, key);
     let frame = hover(&mut app, cell);
-    let hovered = app.assets.graph.hover.expect("hovering a dot");
+    let hovered = app.assets.graph.hover().expect("hovering a dot");
     let layout = app.assets.graph.layout.clone().unwrap();
     let hovered_key = app.graph().unwrap().nodes()[layout.nodes[hovered].index]
         .asset_key
@@ -3279,21 +3307,25 @@ fn hovering_shows_the_whole_name_at_any_zoom() {
         "the whole name of {hovered_key} shows (wanted {key})\n{frame}"
     );
     // At the canvas's right edge, the name goes left of the node instead.
-    let v = app.assets.graph.viewport;
-    let zoom = app.assets.graph.camera.zoom;
-    app.assets.graph.target.x -= f64::from(v.width / 2 - 3) / zoom;
-    app.assets.graph.settle();
-    app.assets.graph.hover = None;
+    let v = app.assets.graph.plane.viewport();
+    let zoom = app.assets.graph.plane.camera().zoom;
+    {
+        let mut t = app.assets.graph.plane.target();
+        t.x -= f64::from(v.width / 2 - 3) / zoom;
+        app.assets.graph.plane.set_target(t);
+    }
+    app.assets.graph.plane.settle();
+    app.assets.graph.input.clear_hover();
     let _ = screen(&mut app, 160, 44);
     let (wx, wy) = layout.center(hovered);
-    let (sx, sy) = app.assets.graph.to_screen(wx, wy);
+    let (sx, sy) = app.assets.graph.plane.to_screen(wx, wy);
     assert!(sx > f64::from(v.right()) - 6.0, "near the right edge: {sx}");
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let frame = hover(&mut app, (sx as u16, sy as u16));
     let now = app
         .assets
         .graph
-        .hover
+        .hover()
         .expect("hovering the dot at the edge");
     let now_key = app.graph().unwrap().nodes()[layout.nodes[now].index]
         .asset_key
@@ -3711,9 +3743,17 @@ fn edges_meet_their_arrowheads_at_any_camera_offset() {
     let zoom = 1.0 / node_h;
     let (mut arrows, mut straight) = (0, 0);
     for step in 0..8 {
-        app.assets.graph.target.zoom = zoom;
-        app.assets.graph.target.y += 0.37 / zoom;
-        app.assets.graph.settle();
+        {
+            let mut t = app.assets.graph.plane.target();
+            t.zoom = zoom;
+            app.assets.graph.plane.set_target(t);
+        }
+        {
+            let mut t = app.assets.graph.plane.target();
+            t.y += 0.37 / zoom;
+            app.assets.graph.plane.set_target(t);
+        }
+        app.assets.graph.plane.settle();
         let frame = screen(&mut app, 160, 44);
         assert!(!frame.contains('▸'), "arrowheads are dots now\n{frame}");
         for line in frame.lines() {
@@ -5052,20 +5092,21 @@ fn focus_with_nothing_selected_fits_the_marked_assets_or_everything() {
     for _ in 0..4 {
         let _ = app.on_event(&ch('+'));
     }
-    let zoomed = app.assets.graph.target.zoom;
+    let zoomed = app.assets.graph.plane.target().zoom;
     assert!(app.graph_selected().is_none(), "nothing selected");
     let _ = app.on_event(&ch('.'));
-    let focused = app.assets.graph.target;
+    let focused = app.assets.graph.plane.target();
     let _ = app.on_event(&ch('0'));
     assert_eq!(
-        app.assets.graph.target, focused,
+        app.assets.graph.plane.target(),
+        focused,
         "the same as fitting everything"
     );
     assert!(focused.zoom < zoomed);
     // With marked assets, it fits those: closer in than everything.
     app.assets.marked.insert(graph_index(&app, "gold/revenue"));
     let _ = app.on_event(&ch('.'));
-    assert!(app.assets.graph.target.zoom > focused.zoom);
+    assert!(app.assets.graph.plane.target().zoom > focused.zoom);
 }
 
 #[test]
@@ -5073,7 +5114,7 @@ fn the_graph_canvas_grabs_and_its_nodes_point() {
     use bmux_tui::pointer::{PointerIntent, PointerShape};
     let mut app = graph_app();
     let _ = screen(&mut app, 160, 44);
-    let v = app.assets.graph.viewport;
+    let v = app.assets.graph.plane.viewport();
     // An empty corner of the canvas: the open hand.
     let corner = (v.x + 1, v.bottom() - 2);
     let at = |app: &mut App, (x, y): (u16, u16)| crate::pointer_at(app, 160, 44, x, y);
@@ -5108,12 +5149,12 @@ fn only_the_hovered_node_shows_its_whole_name() {
     for _ in 0..3 {
         let _ = app.on_event(&ch('-'));
     }
-    app.assets.graph.settle();
-    app.assets.graph.hover = None;
+    app.assets.graph.plane.settle();
+    app.assets.graph.input.clear_hover();
     // The canvas only, without the selection chip (it names the selection).
     let canvas = |app: &mut App| -> String {
         let frame = screen(app, 160, 44);
-        let v = app.assets.graph.viewport;
+        let v = app.assets.graph.plane.viewport();
         frame
             .lines()
             .skip(usize::from(v.y))
@@ -5136,11 +5177,78 @@ fn only_the_hovered_node_shows_its_whole_name() {
         "the selection alone keeps its short label\n{shown}"
     );
     let layout = app.assets.graph.layout.clone().unwrap();
-    app.assets.graph.hover = layout.position(graph_index(&app, "gold/revenue"));
+    // Point at it.
+    let pos = layout.position(graph_index(&app, "gold/revenue")).unwrap();
+    let (wx, wy) = layout.center(pos);
+    let (sx, sy) = app.assets.graph.plane.to_screen(wx, wy);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // on screen
+    let _ = app.on_event(&mouse_with(
+        bmux_tui::event::MouseEventKind::Move,
+        sx as u16,
+        sy as u16,
+        false,
+        false,
+    ));
+    assert_eq!(app.assets.graph.hover(), Some(pos));
     let shown = canvas(&mut app);
     assert!(
         shown.contains("gold/revenue"),
         "hovered: the whole key\n{shown}"
+    );
+}
+
+#[test]
+fn a_click_on_the_widened_name_of_the_hovered_node_selects_it() {
+    use bmux_tui::event::{MouseButton, MouseEventKind};
+    let mut app = graph_app();
+    let layout = app.assets.graph.layout.clone().unwrap();
+    let pos = layout
+        .position(graph_index(&app, "bronze/apac/shipments_raw"))
+        .unwrap();
+    // Pills, whose short labels are cut.
+    app.assets.graph.focus(pos, Some(0.4));
+    app.assets.graph.plane.settle();
+    let _ = screen(&mut app, 160, 44);
+    let (wx, wy) = layout.center(pos);
+    let (sx, sy) = app.assets.graph.plane.to_screen(wx, wy);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // on screen
+    let (x, y) = (sx as u16, sy as u16);
+    let _ = app.on_event(&mouse_with(MouseEventKind::Move, x, y, false, false));
+    let _ = screen(&mut app, 160, 44);
+    assert_eq!(app.assets.graph.hover(), Some(pos));
+    // The pill grows to the whole key; past its box, the pointer still hits it.
+    let expanded = app.assets.graph.expanded.expect("drawn widened");
+    let rect = app.assets.graph.rect(pos).unwrap();
+    let (right, _) = app.assets.graph.plane.to_screen(rect.right(), wy);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // on screen
+    let box_end = right.ceil() as u16;
+    let past = (box_end + 1).min(expanded.rect.right() - 1);
+    assert!(past >= box_end, "the name reaches past the box");
+    assert_ne!(
+        app.assets
+            .graph
+            .plane
+            .item_at(&app.assets.graph.index, past, y),
+        Some(crate::graph_view::item(pos)),
+        "outside the node's box"
+    );
+    let _ = app.on_event(&mouse_with(
+        MouseEventKind::Down(MouseButton::Left),
+        past,
+        y,
+        false,
+        false,
+    ));
+    let _ = app.on_event(&mouse_with(
+        MouseEventKind::Up(MouseButton::Left),
+        past,
+        y,
+        false,
+        false,
+    ));
+    assert_eq!(
+        app.selected_asset().map(AssetKey::to_slash).as_deref(),
+        Some("bronze/apac/shipments_raw")
     );
 }
 

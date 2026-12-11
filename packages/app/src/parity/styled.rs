@@ -12,7 +12,6 @@ use super::{
     CTRL, NONE, check_file, encode, frame, graph_app, hit_cell, look_at, look_at_middle, mouse,
     node_cell, position, select,
 };
-use crate::graph_view::MAX_ZOOM;
 use crate::state::App;
 use crate::tests::ch;
 
@@ -61,7 +60,10 @@ fn levels_of_detail_and_their_thresholds() {
         ("lod_card_above", 0.755),
         ("lod_cards", 1.0),
         ("lod_cards_close", 2.2),
-        ("lod_cards_max", MAX_ZOOM),
+        (
+            "lod_cards_max",
+            bmux_tui_components::plane::ZoomLimits::DEFAULT.max,
+        ),
     ] {
         let mut app = unselected();
         look_at(&mut app, MIDDLE, zoom, (0.0, 0.0));
@@ -119,7 +121,7 @@ fn hover_expands_the_name_in_each_form() {
         let mut app = unselected();
         // The node's middle a few cells inside the canvas's right edge.
         let shift = if edge {
-            -(f64::from(app.assets.graph.viewport.width) / 2.0 - 6.0)
+            -(f64::from(app.assets.graph.plane.viewport().width) / 2.0 - 6.0)
         } else {
             0.0
         };
@@ -127,7 +129,11 @@ fn hover_expands_the_name_in_each_form() {
         let _ = frame(&mut app, W, H);
         let (x, y) = hit_cell(&app, key);
         let _ = app.on_event(&mouse(MouseEventKind::Move, x, y, NONE));
-        assert_eq!(app.assets.graph.hover, Some(position(&app, key)), "{name}");
+        assert_eq!(
+            app.assets.graph.hover(),
+            Some(position(&app, key)),
+            "{name}"
+        );
         shot(name, &mut app);
     }
     // Hovering the selected node.
