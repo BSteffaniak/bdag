@@ -1053,7 +1053,9 @@ impl Client {
     /// the `known` ones its latest info names
     /// ([`AssetLatestInfo::run_ids`]: in progress, queued, and the latest,
     /// which may have failed before emitting any event). Dagster can't
-    /// filter runs by asset, so this reads them by id.
+    /// filter runs by asset, so this reads them by id; the rest of `filter`
+    /// (statuses, job, tags) narrows them server-side and its `run_ids` is
+    /// replaced.
     ///
     /// # Errors
     ///
@@ -1062,6 +1064,7 @@ impl Client {
         &self,
         key: &AssetKey,
         known: &[String],
+        filter: &RunsFilter,
         limit: u32,
     ) -> Result<Vec<RunSummary>, ClientError> {
         let events = self
@@ -1085,7 +1088,7 @@ impl Client {
         let count = u32::try_from(ids.len()).unwrap_or(u32::MAX);
         let filter = RunsFilter {
             run_ids: ids,
-            ..RunsFilter::default()
+            ..filter.clone()
         };
         let mut runs = self.runs(&filter, None, count).await?;
         runs.sort_by(|a, b| b.creation_time.total_cmp(&a.creation_time));

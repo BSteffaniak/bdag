@@ -5465,7 +5465,10 @@ async fn live_asset_runs() {
             .map(|e| e.run_id.clone())
             .collect::<Vec<_>>()
     );
-    let runs = client.asset_runs(&key, &[], 50).await.expect("runs");
+    let runs = client
+        .asset_runs(&key, &[], &bdag_client::RunsFilter::default(), 50)
+        .await
+        .expect("runs");
     println!("{} runs", runs.len());
     for run in runs.iter().take(8) {
         println!(

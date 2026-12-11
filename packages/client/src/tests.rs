@@ -469,7 +469,12 @@ async fn asset_runs_read_the_runs_its_events_name_newest_first() {
         );
     let client = Client::new(Arc::new(canned.clone()));
     let runs = client
-        .asset_runs(&AssetKey::parse("gold/revenue"), &["r3".to_owned()], 50)
+        .asset_runs(
+            &AssetKey::parse("gold/revenue"),
+            &["r3".to_owned()],
+            &RunsFilter::default(),
+            50,
+        )
         .await
         .unwrap();
     let ids: Vec<&str> = runs.iter().map(|r| r.run_id.as_str()).collect();
@@ -509,10 +514,25 @@ async fn asset_runs_include_a_known_run_that_left_no_asset_event() {
         .asset_runs(
             &AssetKey::parse("silver/sales/orders"),
             &["f1".to_owned()],
+            &RunsFilter {
+                statuses: vec![RunStatus::Failure],
+                ..RunsFilter::default()
+            },
             50,
         )
         .await
         .unwrap();
     assert_eq!(runs.len(), 1);
     assert_eq!(runs[0].run_id, "f1");
+    let (_, vars) = canned
+        .requests()
+        .into_iter()
+        .find(|(op, _)| op == "Runs")
+        .unwrap();
+    assert_eq!(vars["filter"]["runIds"], json!(["f1"]));
+    assert_eq!(
+        vars["filter"]["statuses"],
+        json!(["FAILURE"]),
+        "the caller's filter narrows the ids"
+    );
 }

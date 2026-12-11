@@ -304,7 +304,11 @@ pub fn asset_runs(client: &Client, key: AssetKey, known: Vec<String>) -> Command
     let client = client.clone();
     Command::replace(CommandKey::new("asset-runs"), async move {
         on_tokio(async move {
-            let result = tracked(client.asset_runs(&key, &known, 50).await);
+            let result = tracked(
+                client
+                    .asset_runs(&key, &known, &RunsFilter::default(), 50)
+                    .await,
+            );
             Some(Msg::AssetRuns(key, result))
         })
         .await

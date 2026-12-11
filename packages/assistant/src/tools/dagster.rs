@@ -88,7 +88,9 @@ pub(super) const SPECS: [ToolSpec; 16] = [
     ToolSpec {
         name: "list_runs",
         description: "Recent runs, newest first, filtered by status (failure, success, \
-                      started, queued, canceled…), job, tags, asset, and partition.",
+                      started, queued, canceled…), job, tags, asset, and partition. \
+                      With an asset, runs come from its recent materialization and \
+                      failure events plus its in-progress, queued and latest runs.",
         read_only: true,
         schema: schema::<ListRunsInput>,
     },
@@ -769,7 +771,9 @@ struct ListRunsInput {
     job: Option<String>,
     /// Only runs with all these tags.
     tags: Option<Vec<TagInput>>,
-    /// Only runs that targeted this asset key (slash-joined).
+    /// Only runs that touched this asset key (slash-joined): found through
+    /// its recent materialization/failure events and latest info, not by
+    /// scanning all runs.
     asset: Option<String>,
     /// Only runs of this partition (the `dagster/partition` tag).
     partition: Option<String>,
@@ -896,28 +900,31 @@ async fn list_runs(env: &ToolEnv, input: ListRunsInput) -> Result<Value, ToolErr
         ..RunsFilter::default()
     };
     let cap = limit(input.limit, 20, 100);
-    let asset = input.asset.as_deref().map(AssetKey::parse);
-    let fetch = if asset.is_some() {
-        (cap * 5).min(500)
+    let client = &env.env().client;
+    let runs = if let Some(key) = input.asset.as_deref().map(AssetKey::parse) {
+        // Dagster can't filter runs by asset: read the ones the asset's
+        // events and latest info name. Extra events leave room for the
+        // other filters to narrow them.
+        let known = client
+            .assets_latest(std::slice::from_ref(&key))
+            .await
+            .map_err(dagster_error)?
+            .first()
+            .map_or_else(Vec::new, AssetLatestInfo::run_ids);
+        let events = u32::try_from((cap * 5).min(500)).unwrap_or(500);
+        client
+            .asset_runs(&key, &known, &filter, events)
+            .await
+            .map_err(dagster_error)?
     } else {
-        cap
+        client
+            .runs(&filter, None, u32::try_from(cap).unwrap_or(100))
+            .await
+            .map_err(dagster_error)?
     };
-    let runs = env
-        .env()
-        .client
-        .runs(&filter, None, u32::try_from(fetch).unwrap_or(500))
-        .await
-        .map_err(dagster_error)?;
     let now = now();
     let listed: Vec<Value> = runs
         .iter()
-        .filter(|run| {
-            asset.as_ref().is_none_or(|key| {
-                run.asset_selection
-                    .as_ref()
-                    .is_some_and(|selection| selection.contains(key))
-            })
-        })
         .take(cap)
         .map(|run| run_entry(run, now))
         .collect();
@@ -1583,15 +1590,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn runs_filter_by_status_partition_and_asset() {
+    async fn runs_filter_by_status_and_partition() {
         let canned = graph_canned().with(
             "Runs",
             serde_json::json!({"runsOrError": {"__typename": "Runs", "results": [
                 {"runId": "r1", "status": "FAILURE", "jobName": "__ASSET_JOB", "creationTime": 1.0,
-                 "tags": [{"key": "dagster/partition", "value": "2026-01-01"}], "canTerminate": false,
-                 "assetSelection": [{"path": ["silver", "eu", "orders", "orders_daily"]}]},
-                {"runId": "r2", "status": "FAILURE", "jobName": "other", "creationTime": 2.0,
-                 "tags": [], "canTerminate": false}
+                 "tags": [{"key": "dagster/partition", "value": "2026-01-01"}], "canTerminate": false}
             ]}}),
         );
         let (env, _rx) = env_with(&canned, None);
@@ -1599,11 +1603,10 @@ mod tests {
             invoke(
                 &env,
                 "bdag.list_runs",
-                r#"{"statuses": ["failed"], "partition": "2026-01-01", "asset": "silver/eu/orders/orders_daily"}"#,
+                r#"{"statuses": ["failed"], "partition": "2026-01-01"}"#,
             )
             .await,
         );
-        assert_eq!(out["runs"].as_array().unwrap().len(), 1);
         assert_eq!(out["runs"][0]["run_id"], "r1");
         assert_eq!(out["runs"][0]["partition"], "2026-01-01");
         let (_, vars) = canned
@@ -1616,6 +1619,67 @@ mod tests {
         let (code, _) =
             failed(invoke(&env, "bdag.list_runs", r#"{"statuses": ["exploded"]}"#).await);
         assert_eq!(code, "INVALID_ARGUMENTS");
+    }
+
+    #[tokio::test]
+    async fn runs_of_an_asset_come_from_its_events_and_latest_info() {
+        // `e1` materialized it in a whole-job run (no asset selection); `f1`,
+        // the latest, failed before the asset emitted anything.
+        let canned = graph_canned()
+            .with(
+                "AssetsLatest",
+                serde_json::json!({"assetsLatestInfo": [{
+                    "assetKey": {"path": ["silver", "eu", "orders", "orders_daily"]},
+                    "unstartedRunIds": [], "inProgressRunIds": [],
+                    "latestRun": {"id": "f1", "status": "FAILURE"}
+                }]}),
+            )
+            .with(
+                "AssetEvents",
+                serde_json::json!({"assetsOrError": {"__typename": "AssetConnection", "nodes": [{
+                    "key": {"path": ["silver", "eu", "orders", "orders_daily"]},
+                    "assetEventHistory": {"results": [
+                        {"__typename": "MaterializationEvent", "timestamp": "1000", "runId": "e1",
+                         "partition": null, "metadataEntries": []}
+                    ]}
+                }]}}),
+            )
+            .with(
+                "Runs",
+                serde_json::json!({"runsOrError": {"__typename": "Runs", "results": [
+                    {"runId": "e1", "status": "SUCCESS", "jobName": "daily", "creationTime": 1.0,
+                     "tags": [], "canTerminate": false},
+                    {"runId": "f1", "status": "FAILURE", "jobName": "daily", "creationTime": 2.0,
+                     "tags": [], "canTerminate": false}
+                ]}}),
+            );
+        let (env, _rx) = env_with(&canned, None);
+        let out = completed(
+            invoke(
+                &env,
+                "bdag.list_runs",
+                r#"{"statuses": ["failed"], "asset": "silver/eu/orders/orders_daily"}"#,
+            )
+            .await,
+        );
+        let ids: Vec<&str> = out["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["run_id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, ["f1", "e1"], "newest first");
+        let (_, vars) = canned
+            .requests()
+            .into_iter()
+            .find(|(op, _)| op == "Runs")
+            .unwrap();
+        assert_eq!(vars["filter"]["runIds"], serde_json::json!(["f1", "e1"]));
+        assert_eq!(
+            vars["filter"]["statuses"],
+            serde_json::json!(["FAILURE"]),
+            "the other filters still apply server-side"
+        );
     }
 
     #[tokio::test]
