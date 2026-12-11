@@ -149,6 +149,11 @@ lto           = "thin"
 [profile.dev.package.sha2]
 opt-level = 3
 
+# The asset graph's layered layout runs on every new selection or fold, and
+# unoptimized it takes over a second on a large graph.
+[profile.dev.package.bmux_arrange]
+opt-level = 3
+
 # bcode resolves bmux, switchy and sshenv from crates.io and redirects them to
 # git master with its own [patch.crates-io]; patches do not propagate, so this
 # mirrors bcode's section (keep it in sync when bcode adds crates).
