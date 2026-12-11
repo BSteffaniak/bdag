@@ -835,6 +835,25 @@ impl AssetLatestInfo {
             _ => AssetStatus::Never,
         }
     }
+
+    /// The runs this info names: in progress, queued, then the latest one
+    /// (which may have failed before the asset emitted any event), each once.
+    #[must_use]
+    pub fn run_ids(&self) -> Vec<String> {
+        let mut ids: Vec<String> = Vec::new();
+        let latest = self.latest_run.as_ref().map(|r| &r.id);
+        for id in self
+            .in_progress_run_ids
+            .iter()
+            .chain(&self.unstarted_run_ids)
+            .chain(latest)
+        {
+            if !ids.contains(id) {
+                ids.push(id.clone());
+            }
+        }
+        ids
+    }
 }
 
 /// A coarse asset status.
@@ -1773,6 +1792,31 @@ pub fn millis_to_secs(millis: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn latest_info_names_active_runs_then_the_latest_each_once() {
+        use super::{AssetKey, AssetLatestInfo, RunRef, RunStatus};
+        let mut info = AssetLatestInfo {
+            asset_key: AssetKey::parse("silver/sales/orders"),
+            latest_materialization: None,
+            unstarted_run_ids: vec!["q1".to_owned()],
+            in_progress_run_ids: vec!["p1".to_owned()],
+            latest_run: Some(RunRef {
+                id: "p1".to_owned(),
+                status: RunStatus::Started,
+            }),
+            health: None,
+        };
+        assert_eq!(info.run_ids(), ["p1", "q1"]);
+        // A finished failure with nothing active still names its run.
+        info.unstarted_run_ids.clear();
+        info.in_progress_run_ids.clear();
+        info.latest_run = Some(RunRef {
+            id: "f1".to_owned(),
+            status: RunStatus::Failure,
+        });
+        assert_eq!(info.run_ids(), ["f1"]);
+    }
 
     #[test]
     fn times_parse_relative_dated_and_raw() {

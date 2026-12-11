@@ -1050,8 +1050,10 @@ impl Client {
 
     /// The runs that touched an asset, newest first: those that
     /// materialized it or failed to (from its last `limit` such events) and
-    /// `active` ones (in progress or queued, from its latest info). Dagster
-    /// can't filter runs by asset, so this reads them by id.
+    /// the `known` ones its latest info names
+    /// ([`AssetLatestInfo::run_ids`]: in progress, queued, and the latest,
+    /// which may have failed before emitting any event). Dagster can't
+    /// filter runs by asset, so this reads them by id.
     ///
     /// # Errors
     ///
@@ -1059,7 +1061,7 @@ impl Client {
     pub async fn asset_runs(
         &self,
         key: &AssetKey,
-        active: &[String],
+        known: &[String],
         limit: u32,
     ) -> Result<Vec<RunSummary>, ClientError> {
         let events = self
@@ -1071,7 +1073,7 @@ impl Client {
                 &["MATERIALIZATION", "FAILED_TO_MATERIALIZE"],
             )
             .await?;
-        let mut ids: Vec<String> = active.to_vec();
+        let mut ids: Vec<String> = known.to_vec();
         for id in events.into_iter().filter_map(|e| e.run_id) {
             if !ids.contains(&id) {
                 ids.push(id);

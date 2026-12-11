@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use bdag_assistant_models::{Screen, Target};
 use bdag_client::Client;
-use bdag_client::models::{AssetKey, AssetLive, RunStatus};
+use bdag_client::models::{AssetKey, AssetLatestInfo, AssetLive, RunStatus};
 use bdag_theme::Tone;
 use bmux_tui_runtime::Update;
 
@@ -124,10 +124,9 @@ impl App {
         let (selection, _) = self.asset_selection();
         let latest = &self.latest;
         let status = |k: &AssetKey| {
-            latest.get(k).map_or_else(
-                AssetLive::default,
-                bdag_client::models::AssetLatestInfo::live,
-            )
+            latest
+                .get(k)
+                .map_or_else(AssetLive::default, AssetLatestInfo::live)
         };
         let scope = self.assets.scope.clone();
         let no_schemas = std::collections::BTreeMap::new();
@@ -272,15 +271,12 @@ impl App {
 
     /// Load the runs that touched an asset.
     pub fn load_asset_runs(&mut self, key: AssetKey) -> Update<Msg> {
-        let active: Vec<String> = self.latest.get(&key).map_or_else(Vec::new, |l| {
-            l.in_progress_run_ids
-                .iter()
-                .chain(&l.unstarted_run_ids)
-                .cloned()
-                .collect()
-        });
+        let known = self
+            .latest
+            .get(&key)
+            .map_or_else(Vec::new, AssetLatestInfo::run_ids);
         self.assets.asset_runs.start();
-        self.with_client(|c| tasks::asset_runs(c, key, active))
+        self.with_client(|c| tasks::asset_runs(c, key, known))
     }
 
     /// Load partitions for an asset (if partitioned).

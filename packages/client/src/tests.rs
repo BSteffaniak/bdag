@@ -485,3 +485,34 @@ async fn asset_runs_read_the_runs_its_events_name_newest_first() {
         "each once, active first"
     );
 }
+
+#[tokio::test]
+async fn asset_runs_include_a_known_run_that_left_no_asset_event() {
+    // The latest run failed before the asset's step ran: no events name it.
+    let canned = Canned::new()
+        .with(
+            "AssetEvents",
+            json!({"assetsOrError": {"__typename": "AssetConnection", "nodes": [{
+                "key": {"path": ["silver", "sales", "orders"]},
+                "assetEventHistory": {"results": []}
+            }]}}),
+        )
+        .with(
+            "Runs",
+            json!({"runsOrError": {"__typename": "Runs", "results": [
+                {"runId": "f1", "status": "FAILURE", "jobName": "j", "creationTime": 1.0,
+                 "tags": [], "canTerminate": false}
+            ]}}),
+        );
+    let client = Client::new(Arc::new(canned.clone()));
+    let runs = client
+        .asset_runs(
+            &AssetKey::parse("silver/sales/orders"),
+            &["f1".to_owned()],
+            50,
+        )
+        .await
+        .unwrap();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].run_id, "f1");
+}

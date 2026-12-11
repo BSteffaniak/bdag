@@ -299,12 +299,12 @@ pub fn condition_evaluations(client: &Client, key: AssetKey) -> Command<Msg> {
     })
 }
 
-/// The runs that touched an asset (`active`: in progress or queued).
-pub fn asset_runs(client: &Client, key: AssetKey, active: Vec<String>) -> Command<Msg> {
+/// The runs that touched an asset (`known`: the ones its latest info names).
+pub fn asset_runs(client: &Client, key: AssetKey, known: Vec<String>) -> Command<Msg> {
     let client = client.clone();
     Command::replace(CommandKey::new("asset-runs"), async move {
         on_tokio(async move {
-            let result = tracked(client.asset_runs(&key, &active, 50).await);
+            let result = tracked(client.asset_runs(&key, &known, 50).await);
             Some(Msg::AssetRuns(key, result))
         })
         .await
