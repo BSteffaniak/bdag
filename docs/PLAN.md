@@ -82,13 +82,18 @@ under the pointer, framing, reveal and spatial navigation) over a
 `PlaneIndex` of the nodes, and `PlaneController` turns pointer gestures into
 outcomes that `graph_input` applies with bdag's policy (select, toggle,
 lineage range, open or unfold, box select, context menu); keys reach it only
-through keymap actions. The overview, the zoom slider, label occupancy and
-the box come from the plane too. `view::graph` still draws the zones, edges
-(Bézier curves on a braille canvas, subdivided adaptively and clipped to the
-screen so a frame costs what is visible), dots, pills and cards (whose
-content grows with them) itself, until the plane's composed paint is as
-fast. The parity baseline (`packages/app/src/parity`, the layout snapshots
-and `tests/graph_perf.rs`) guards all of it.
+through keymap actions. The canvas is drawn by the plane's composed paint
+(`Plane::paint_with_scratch`): code locations and groups as zones, edges as
+Bézier curves on a braille raster, then dots, pills and cards (whose content
+grows with them), point labels, the overview and the zoom slider.
+`view::graph` supplies bdag's side: the nodes as plane items (role, status
+tone, names, card content), the edges as a `ConnectorSource` whose colors
+are asked for only near the viewport, the theme's colors and the chips over
+the canvas. The edges' bounds, the zones and the plane's paint buffers are
+kept in `GraphView::paint` (built once per layout, reused every frame), so a
+frame costs what is near the viewport. The parity baseline
+(`packages/app/src/parity`, the layout snapshots and `tests/graph_perf.rs`)
+guards all of it.
 
 ## Configuration
 
