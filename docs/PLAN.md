@@ -67,17 +67,28 @@ schema.
 locally. Live status (latest materialization, partition counts) is fetched
 lazily for what is visible.
 
-**The graph view.** `bdag_graph::layout` places the selected assets in
-layers (Sugiyama: cycle breaking, longest-path layering with sources pulled
-toward their dependents, dummy points on long edges, barycenter crossing
-reduction, then least-squares vertical placement), packs components onto
-shelves, and gives each node its shortest unique key suffix as a label.
-Large graphs are laid out on a blocking task. The app's camera has a
-continuous zoom animated toward a target (scroll zoom stays anchored under
-the pointer); each node's form follows its on-screen size (braille dots,
-pills, cards whose content grows with them) and edges are Bézier curves on a
-braille canvas, subdivided adaptively and clipped to the screen so a frame
-costs what is visible.
+**The graph view.** `bdag_graph::layout` lays out the selected assets with
+`bmux_arrange` (layered: cycle breaking, longest-path layering with sources
+pulled toward their dependents, dummy points on long edges, crossing
+reduction, then least-squares placement across the flow, components packed
+onto shelves). bdag supplies the policy: the assets and dependencies shown,
+code locations and groups as nested zones kept contiguous, (location, group,
+key) order, folded clusters, and each node's shortest unique key suffix as a
+label. Large graphs are laid out on a blocking task.
+
+The canvas is a BMUX plane (`bmux_tui_components::plane`): `PlaneState` is
+the camera (a continuous zoom animated toward a target, scroll zoom anchored
+under the pointer, framing, reveal and spatial navigation) over a
+`PlaneIndex` of the nodes, and `PlaneController` turns pointer gestures into
+outcomes that `graph_input` applies with bdag's policy (select, toggle,
+lineage range, open or unfold, box select, context menu); keys reach it only
+through keymap actions. The overview, the zoom slider, label occupancy and
+the box come from the plane too. `view::graph` still draws the zones, edges
+(Bézier curves on a braille canvas, subdivided adaptively and clipped to the
+screen so a frame costs what is visible), dots, pills and cards (whose
+content grows with them) itself, until the plane's composed paint is as
+fast. The parity baseline (`packages/app/src/parity`, the layout snapshots
+and `tests/graph_perf.rs`) guards all of it.
 
 ## Configuration
 
