@@ -5217,13 +5217,19 @@ fn a_click_on_the_widened_name_of_the_hovered_node_selects_it() {
     let _ = screen(&mut app, 160, 44);
     assert_eq!(app.assets.graph.hover(), Some(pos));
     // The pill grows to the whole key; past its box, the pointer still hits it.
-    let expanded = app.assets.graph.expanded.expect("drawn widened");
+    let expanded = *app.assets.graph.expanded.first().expect("drawn widened");
     let rect = app.assets.graph.rect(pos).unwrap();
     let (right, _) = app.assets.graph.plane.to_screen(rect.right(), wy);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // on screen
     let box_end = right.ceil() as u16;
     let past = (box_end + 1).min(expanded.rect.right() - 1);
     assert!(past >= box_end, "the name reaches past the box");
+    // Clickable there, so it takes the hand pointer, not the canvas grab.
+    assert_eq!(
+        crate::pointer_at(&mut app, 160, 44, past, y),
+        bmux_tui::pointer::PointerIntent::Shape(bmux_tui::pointer::PointerShape::Pointer),
+        "the widened cells point"
+    );
     assert_ne!(
         app.assets
             .graph
@@ -5249,6 +5255,76 @@ fn a_click_on_the_widened_name_of_the_hovered_node_selects_it() {
     assert_eq!(
         app.selected_asset().map(AssetKey::to_slash).as_deref(),
         Some("bronze/apac/shipments_raw")
+    );
+}
+
+#[test]
+fn the_selection_drawn_over_a_widened_name_takes_the_pointer_there() {
+    use crate::graph_view::item;
+    use bmux_tui::event::{MouseButton, MouseEventKind};
+    let mut app = graph_app();
+    let layout = app.assets.graph.layout.clone().unwrap();
+    // Pills (short labels cut), centered on `pos`, with the pointer on it.
+    let hover = |app: &mut App, pos: usize| {
+        app.assets.graph.focus(pos, Some(0.4));
+        app.assets.graph.plane.settle();
+        let _ = screen(app, 160, 44);
+        let (wx, wy) = layout.center(pos);
+        let (sx, sy) = app.assets.graph.plane.to_screen(wx, wy);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // on screen
+        let _ = app.on_event(&mouse_with(
+            MouseEventKind::Move,
+            sx as u16,
+            sy as u16,
+            false,
+            false,
+        ));
+        let _ = screen(app, 160, 44);
+    };
+    // A node whose widened name runs over another node's box.
+    let (hovered, other) = (0..layout.nodes.len())
+        .find_map(|h| {
+            hover(&mut app, h);
+            let e = *app.assets.graph.expanded.first()?;
+            (e.rect.x..e.rect.right()).find_map(|x| {
+                let hit = app
+                    .assets
+                    .graph
+                    .plane
+                    .item_at(&app.assets.graph.index, x, e.rect.y)
+                    .map(crate::graph_view::node)?;
+                (hit != h).then_some((h, hit))
+            })
+        })
+        .expect("some widened name runs over another node");
+    // Select the other node: it is painted last, on top of the widening.
+    let key = app.graph().unwrap().nodes()[layout.nodes[other].index]
+        .asset_key
+        .to_slash();
+    let _ = app.go(Target::Asset { key: key.clone() });
+    hover(&mut app, hovered);
+    assert_eq!(app.assets.graph.hover(), Some(hovered));
+    let expanded = app.assets.graph.expanded.clone();
+    assert_eq!(expanded.len(), 2, "the widening, then the node over it");
+    assert_eq!(expanded[0].id, item(hovered));
+    assert_eq!(expanded[1].id, item(other));
+    let over = expanded[0].rect.intersection(expanded[1].rect);
+    assert!(!over.is_empty());
+    let (x, y) = (over.x, over.y);
+    // Where the selection shows, the pointer hits the selection.
+    assert_eq!(app.assets.graph.node_at(x, y), Some(other));
+    let _ = app.on_event(&mouse_with(MouseEventKind::Move, x, y, false, false));
+    assert_eq!(app.assets.graph.hover(), Some(other));
+    for kind in [
+        MouseEventKind::Down(MouseButton::Left),
+        MouseEventKind::Up(MouseButton::Left),
+    ] {
+        let _ = app.on_event(&mouse_with(kind, x, y, false, false));
+    }
+    assert_eq!(
+        app.selected_asset().map(AssetKey::to_slash).as_deref(),
+        Some(key.as_str()),
+        "a click there keeps (activates) the selection"
     );
 }
 

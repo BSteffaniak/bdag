@@ -15,7 +15,7 @@
 //! Edges are smooth curves drawn on a braille canvas (2×4 dots per cell) at
 //! every zoom, so they move by sub-cell amounts while the camera glides.
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bdag_client::models::format::{ago, now};
@@ -247,8 +247,10 @@ struct Scene<'a> {
     unhealthy: BTreeSet<usize>,
     /// Where running assets are in their pulse, 0 (dim) to 1 (bright).
     pulse: f64,
-    /// The node drawn wider than its box, as drawn (layout write-back).
-    expanded: Cell<Option<ExpandedItem>>,
+    /// What the pointer tests before the index, in paint order: the node
+    /// drawn wider than its box, then any node drawn over that widening
+    /// (layout write-back).
+    expanded: RefCell<Vec<ExpandedItem>>,
 }
 
 impl Scene<'_> {
@@ -343,7 +345,26 @@ impl Scene<'_> {
     /// hits it wherever it is drawn.
     fn note_expanded(&self, i: usize, from: (i64, i64), to: (i64, i64)) {
         if let Some(rect) = self.on_canvas(from, to) {
-            self.expanded.set(Some(ExpandedItem::new(item(i), rect)));
+            self.expanded
+                .borrow_mut()
+                .push(ExpandedItem::new(item(i), rect));
+        }
+    }
+
+    /// Note that node `i` was drawn over `from..to` at its own size. When
+    /// that covers part of an earlier widened node, the pointer must hit
+    /// `i` there, as it is on top; the last expanded item containing a
+    /// cell wins.
+    fn note_drawn(&self, i: usize, from: (i64, i64), to: (i64, i64)) {
+        let Some(rect) = self.on_canvas(from, to) else {
+            return;
+        };
+        let mut expanded = self.expanded.borrow_mut();
+        let covers = expanded
+            .iter()
+            .any(|e| e.id != item(i) && !e.rect.intersection(rect).is_empty());
+        if covers {
+            expanded.push(ExpandedItem::new(item(i), rect));
         }
     }
 
@@ -528,7 +549,7 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             .map(|(i, _)| i)
             .collect(),
         pulse: pulse(app.tick),
-        expanded: Cell::new(None),
+        expanded: RefCell::new(Vec::new()),
     };
 
     let mut overview = None;
@@ -591,7 +612,7 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             draw_chip(app, &scene, cx, canvas);
         }
     });
-    let expanded = scene.expanded.get();
+    let expanded = scene.expanded.take();
     app.assets.graph.overview = overview;
     app.assets.graph.expanded = expanded;
 }
@@ -1111,6 +1132,8 @@ fn draw_card(app: &App, scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
         let (x0w, ww) = scene.span(i, x0i, wi, needed);
         if ww > wi {
             scene.note_expanded(i, (i64::from(x0w), y0), (i64::from(x0w + ww), y1));
+        } else {
+            scene.note_drawn(i, (i64::from(x0w), y0), (i64::from(x0w + ww), y1));
         }
         (i64::from(x0w), i64::from(x0w + ww), i64::from(ww))
     };
@@ -1204,7 +1227,6 @@ fn draw_pill(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
     #[allow(clippy::cast_possible_truncation)] // screen coordinates
     let (x0, x1, y) = (cell(sx) as i32, cell(ex) as i32, sy.floor() as i64);
     let w = (x1 - x0).max(1);
-    node_pointer(scene, cx, (i64::from(x0), y), (i64::from(x0 + w), y + 1));
     let role = scene.role(i);
     let faded = scene.faded(i);
     let tone_rgb = scene.status_ink(i);
@@ -1222,6 +1244,8 @@ fn draw_pill(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
         scene.fade(name_fg, faded),
     );
     if w < 4 {
+        node_pointer(scene, cx, (i64::from(x0), y), (i64::from(x0 + w), y + 1));
+        scene.note_drawn(i, (i64::from(x0), y), (i64::from(x0 + w), y + 1));
         for x in x0..x0 + w {
             cx.set_cell(x, y, "▬", Style::new().fg(color(fg)));
         }
@@ -1236,8 +1260,12 @@ fn draw_pill(scene: &Scene<'_>, cx: &mut PaintCx<'_, '_>, i: usize) {
     );
     if ww > w {
         scene.note_expanded(i, (i64::from(x0w), y), (i64::from(x0w + ww), y + 1));
+    } else {
+        scene.note_drawn(i, (i64::from(x0w), y), (i64::from(x0w + ww), y + 1));
     }
     let (x0, w) = (x0w, ww);
+    // The widened cells select it too, so they take its pointer.
+    node_pointer(scene, cx, (i64::from(x0), y), (i64::from(x0 + w), y + 1));
     // A status stripe on the left, the name, and a soft cap on the right.
     let stripe = if role == ItemRole::Selected { t.bg } else { fg };
     cx.replace_cell(x0, y, "▎", Style::new().fg(color(stripe)).bg(color(bg)));

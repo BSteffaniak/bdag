@@ -18,7 +18,7 @@ use bdag_assistant_models::Screen;
 use bdag_client::models::{AssetKey, AssetStatus};
 use bmux_tui::event::{MouseButton, MouseEvent, MouseEventKind};
 use bmux_tui::geometry::Point;
-use bmux_tui_components::plane::{ExpandedItem, Heading, PlaneOutcome};
+use bmux_tui_components::plane::{Heading, PlaneOutcome};
 use bmux_tui_runtime::{TimerId, Update};
 
 use crate::graph_view::{input_context, item, node};
@@ -457,8 +457,12 @@ impl App {
         }
         let selected = self.graph_selected();
         let view = &mut self.assets.graph;
-        let expanded: Vec<ExpandedItem> = view.expanded.into_iter().collect();
-        let context = input_context(&view.index, view.overview.as_ref(), &expanded, selected);
+        let context = input_context(
+            &view.index,
+            view.overview.as_ref(),
+            &view.expanded,
+            selected,
+        );
         let response = view
             .input
             .handle_mouse(mouse, &mut view.plane, &context, Instant::now());
@@ -537,9 +541,13 @@ impl App {
         }
         let selected = self.graph_selected();
         let view = &mut self.assets.graph;
-        let expanded: Vec<ExpandedItem> = view.expanded.into_iter().collect();
         let press = MouseEvent::new(MouseEventKind::Down(MouseButton::Right), Point::new(x, y));
-        let context = input_context(&view.index, view.overview.as_ref(), &expanded, selected);
+        let context = input_context(
+            &view.index,
+            view.overview.as_ref(),
+            &view.expanded,
+            selected,
+        );
         let outcome = view
             .input
             .handle_mouse(&press, &mut view.plane, &context, Instant::now())

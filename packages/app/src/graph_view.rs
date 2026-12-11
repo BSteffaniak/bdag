@@ -72,8 +72,9 @@ pub struct GraphView {
     /// The overview, when drawn (layout write-back).
     pub overview: Option<OverviewLayout>,
     /// The node drawn wider than its box (the hovered one, showing its
-    /// whole name), when one is (layout write-back).
-    pub expanded: Option<ExpandedItem>,
+    /// whole name), then any node drawn over that widening, in paint order
+    /// (layout write-back).
+    pub expanded: Vec<ExpandedItem>,
     /// Dim everything outside the selection's lineage.
     pub trace: bool,
     /// Frame the graph on the next draw (after a new layout or on entry).
@@ -148,7 +149,7 @@ impl GraphView {
         self.pending = None;
         self.anchor_after = None;
         self.input.reset();
-        self.expanded = None;
+        self.expanded.clear();
     }
 
     /// Use a finished layout. Keeps the camera when the selection survives
@@ -168,7 +169,7 @@ impl GraphView {
         self.built_for = key;
         self.layout = Some(layout);
         self.input.reset();
-        self.expanded = None;
+        self.expanded.clear();
         self.needs_framing = true;
     }
 
@@ -183,11 +184,10 @@ impl GraphView {
     /// overview.
     #[must_use]
     pub fn node_at(&self, sx: u16, sy: u16) -> Option<usize> {
-        let expanded: Vec<ExpandedItem> = self.expanded.into_iter().collect();
         self.input
             .item_at(
                 &self.plane,
-                &input_context(&self.index, self.overview.as_ref(), &expanded, None),
+                &input_context(&self.index, self.overview.as_ref(), &self.expanded, None),
                 sx,
                 sy,
             )
