@@ -294,6 +294,14 @@ impl App {
         let selected = self.graph_selected().map(item);
         let now = Instant::now();
         let view = &mut self.assets.graph;
+        // Before the first layout there is nothing to fit or focus.
+        if view.layout.is_none() {
+            match action {
+                Action::GraphFit => return Update::redraw(),
+                Action::GraphFocus | Action::GraphLineage => return Update::none(),
+                _ => {}
+            }
+        }
         let (plane, input, index) = (&mut view.plane, &mut view.input, &view.index);
         let response = match action {
             Action::PanLeft => input.pan(plane, Heading::Left, now),
