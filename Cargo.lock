@@ -3707,6 +3707,7 @@ name = "bdag_graph"
 version = "0.1.0"
 dependencies = [
  "bdag_client_models",
+ "bmux_arrange",
 ]
 
 [[package]]

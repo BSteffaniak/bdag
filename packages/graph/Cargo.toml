@@ -12,8 +12,12 @@ version.workspace    = true
 
 [dependencies]
 bdag_client_models = { workspace = true }
+bmux_arrange       = { workspace = true }
 
 [features]
 default = []
 
-fail-on-warnings = ["bdag_client_models/fail-on-warnings"]
+fail-on-warnings = [
+    "bdag_client_models/fail-on-warnings",
+    "bmux_arrange/fail-on-warnings",
+]
