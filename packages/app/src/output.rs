@@ -16,7 +16,7 @@ use bdag_config::{ColorMode, GlyphMode, UiConfig};
 use bdag_theme::{Rgb, Theme};
 use bmux_tui::buffer::Buffer;
 use bmux_tui::capabilities::{TerminalBackground, TerminalCapabilities, TerminalColorDepth};
-use bmux_tui::geometry::Point;
+use bmux_tui::geometry::{Point, Rect};
 use bmux_tui::style::{Color, Modifier};
 
 /// How the terminal shows a frame.
@@ -104,7 +104,8 @@ impl Output {
         let area = buffer.area();
         for y in area.y..area.bottom() {
             for x in area.x..area.right() {
-                let Some(cell) = buffer.get_mut(Point::new(x, y)) else {
+                let point = Point::new(x, y);
+                let Some(cell) = buffer.get(point) else {
                     continue;
                 };
                 if cell.is_wide_continuation() {
@@ -126,13 +127,13 @@ impl Output {
                 };
                 match replacement {
                     Some(symbol) => {
-                        cell.set(symbol, style);
+                        buffer.set_cell(point, symbol, style);
                         // A wide glyph's second cell becomes a space.
-                        if wide && let Some(next) = buffer.get_mut(Point::new(x + 1, y)) {
-                            next.set(" ", style);
+                        if wide {
+                            buffer.set_cell(Point::new(x + 1, y), " ", style);
                         }
                     }
-                    None => cell.style = style,
+                    None => buffer.restyle(Rect::new(x, y, 1, 1), |_| style),
                 }
             }
         }
