@@ -16,11 +16,12 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use bdag_graph::{AssetGraph, Cluster, Layout, LayoutOptions};
+use bdag_graph::{AssetGraph, Cluster, Layout, LayoutOptions, RegionLevel};
 use bmux_tui::geometry::Rect;
 use bmux_tui_components::plane::{
-    ExpandedItem, ItemId, OverviewLayout, PlaneCamera, PlaneController, PlaneIndex,
-    PlaneInputConfig, PlaneInputContext, PlaneState, WorldRect,
+    ConnectorRoute, ExpandedItem, ItemBounds, ItemId, OverviewLayout, PlaneCamera, PlaneController,
+    PlaneIndex, PlaneInputConfig, PlaneInputContext, PlaneScratch, PlaneState, WorldBounds,
+    WorldRect, Zone,
 };
 
 /// A comfortable reading zoom for "focus".
@@ -95,6 +96,130 @@ pub struct GraphView {
     /// Where the camera was when bdag last quit, used instead of framing
     /// the first layout.
     pub saved_camera: Option<PlaneCamera>,
+    /// What drawing the canvas keeps between frames.
+    pub paint: GraphPaint,
+}
+
+/// What drawing the canvas keeps between frames: the layout's edge bounds
+/// and regions as the plane draws them, built once per layout, and the
+/// plane's paint buffers, reused frame after frame.
+#[derive(Debug, Default)]
+pub struct GraphPaint {
+    /// World bounds of each edge (its route and both nodes), by edge.
+    pub edge_bounds: Vec<WorldBounds>,
+    /// Code locations, and groups within them, as plane zones.
+    pub zones: Vec<Zone<'static>>,
+    /// The selection's lineage, kept while the selection and layout are.
+    pub lineage: Lineage,
+    /// The plane's paint buffers.
+    pub scratch: PlaneScratch,
+}
+
+/// What is upstream and downstream of a node (the selection), as sets and
+/// as one flag per layout position for quick lookups while drawing.
+#[derive(Debug, Default)]
+pub struct Lineage {
+    /// The node it is the lineage of.
+    pub of: Option<usize>,
+    /// Positions upstream of it.
+    pub upstream: BTreeSet<usize>,
+    /// Positions downstream of it.
+    pub downstream: BTreeSet<usize>,
+    /// [`Lineage::UPSTREAM`] and [`Lineage::DOWNSTREAM`] by position.
+    flags: Vec<u8>,
+}
+
+impl Lineage {
+    /// Flag of a position upstream of the node.
+    pub const UPSTREAM: u8 = 1;
+    /// Flag of a position downstream of the node.
+    pub const DOWNSTREAM: u8 = 2;
+
+    /// The lineage of `of` in `layout` (none for `None`).
+    #[must_use]
+    pub fn new(layout: &Layout, of: Option<usize>) -> Self {
+        let (upstream, downstream) = of.map_or_else(Default::default, |s| {
+            (layout.reachable(s, true), layout.reachable(s, false))
+        });
+        let mut flags = Vec::new();
+        if of.is_some() {
+            flags.resize(layout.nodes.len(), 0);
+            for &i in &upstream {
+                flags[i] |= Self::UPSTREAM;
+            }
+            for &i in &downstream {
+                flags[i] |= Self::DOWNSTREAM;
+            }
+        }
+        Self {
+            of,
+            upstream,
+            downstream,
+            flags,
+        }
+    }
+
+    /// Whether position `i` is upstream of the node.
+    #[must_use]
+    pub fn is_upstream(&self, i: usize) -> bool {
+        self.flags.get(i).is_some_and(|f| f & Self::UPSTREAM != 0)
+    }
+
+    /// Whether position `i` is downstream of the node.
+    #[must_use]
+    pub fn is_downstream(&self, i: usize) -> bool {
+        self.flags.get(i).is_some_and(|f| f & Self::DOWNSTREAM != 0)
+    }
+}
+
+impl GraphPaint {
+    /// Draw `layout` from now on (the paint buffers are kept).
+    pub fn rebuild(&mut self, layout: &Layout) {
+        let o = layout.options;
+        let bounds = |i: usize| {
+            let n = &layout.nodes[i];
+            ItemBounds::new(n.x, n.y, o.node_width, o.node_height)
+        };
+        let edge_bounds = layout
+            .edges
+            .iter()
+            .map(|e| {
+                ConnectorRoute {
+                    points: &e.points,
+                    source: bounds(e.from),
+                    target: bounds(e.to),
+                }
+                .bounds()
+            })
+            .collect();
+        let zones = layout
+            .regions
+            .iter()
+            .map(|r| {
+                let depth = match r.level {
+                    RegionLevel::Location => 0,
+                    RegionLevel::Group => 1,
+                };
+                let spans = r
+                    .spans
+                    .iter()
+                    .map(|s| WorldBounds::new(s.min_x, s.min_y, s.max_x, s.max_y))
+                    .collect();
+                Zone::new(depth, r.location, r.name.clone(), spans, r.count)
+            })
+            .collect();
+        self.edge_bounds = edge_bounds;
+        self.zones = zones;
+        self.lineage = Lineage::default();
+    }
+
+    /// Keep the lineage of `selected` in `layout` (the layout drawn since
+    /// the last [`Self::rebuild`]).
+    pub fn trace(&mut self, layout: &Layout, selected: Option<usize>) {
+        if self.lineage.of != selected {
+            self.lineage = Lineage::new(layout, selected);
+        }
+    }
 }
 
 /// What a layout is built from: the assets shown and the folded clusters.
@@ -145,6 +270,9 @@ impl GraphView {
         }
         self.layout = None;
         self.index = PlaneIndex::default();
+        self.paint.edge_bounds.clear();
+        self.paint.zones.clear();
+        self.paint.lineage = Lineage::default();
         self.built_for = LayoutKey::default();
         self.pending = None;
         self.anchor_after = None;
@@ -167,6 +295,7 @@ impl GraphView {
                 .map(|(i, n)| (item(i), WorldRect::new(n.x, n.y, w, h))),
         );
         self.built_for = key;
+        self.paint.rebuild(&layout);
         self.layout = Some(layout);
         self.input.reset();
         self.expanded.clear();
