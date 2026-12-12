@@ -41,10 +41,10 @@ use bmux_tui::style::{Color, Modifier, Style};
 use bmux_tui::text::{Line, Span};
 use bmux_tui::text_width::display_width;
 use bmux_tui_components::plane::{
-    CardInterior, ConnectorInk, ConnectorRoute, ConnectorSource, DetailLevel, ExpandedItem,
-    ItemBounds, ItemEmphasis, ItemId, ItemRole, OverviewEmphasis, OverviewStyles, Plane, PlaneCues,
-    PlaneItem, PlaneItems, PlaneOptions, PlanePalette, PlaneState, PlaneStyles, WorldBounds,
-    WorldRect, ZoneConfig, ZoomControlStyles, blend,
+    CardInterior, ConnectorInk, ConnectorRoute, ConnectorSource, ItemBounds, ItemEmphasis, ItemId,
+    ItemRole, OverviewEmphasis, OverviewStyles, Plane, PlaneCues, PlaneItem, PlaneItems,
+    PlaneOptions, PlanePalette, PlaneStyles, WorldBounds, WorldRect, ZoneConfig, ZoomControlStyles,
+    blend,
 };
 
 use super::{asset_dot, health_mark, panel_bg, placeholder};
@@ -328,97 +328,6 @@ fn plane_styles(t: &Theme) -> PlaneStyles {
     }
 }
 
-/// Whether `level` is drawn as a card (the plane's cards).
-const fn is_card(level: DetailLevel) -> bool {
-    matches!(
-        level,
-        DetailLevel::Live | DetailLevel::Reflowed | DetailLevel::Thumbnail
-    )
-}
-
-/// Round to the nearest cell (half up), as `i64`.
-#[allow(clippy::cast_possible_truncation)] // screen coordinates are small
-fn cell(v: f64) -> i64 {
-    (v + 0.5).floor() as i64
-}
-
-/// The cells `from..to` (exclusive corners) inside `canvas`, if any.
-fn on_canvas(canvas: Rect, from: (i64, i64), to: (i64, i64)) -> Option<Rect> {
-    let (left, top) = (
-        from.0.max(i64::from(canvas.x)),
-        from.1.max(i64::from(canvas.y)),
-    );
-    let (right, bottom) = (
-        to.0.min(i64::from(canvas.right())),
-        to.1.min(i64::from(canvas.bottom())),
-    );
-    match (
-        u16::try_from(left),
-        u16::try_from(top),
-        u16::try_from(right - left),
-        u16::try_from(bottom - top),
-    ) {
-        (Ok(x), Ok(y), Ok(width), Ok(height)) if width > 0 && height > 0 => {
-            Some(Rect::new(x, y, width, height))
-        }
-        _ => None,
-    }
-}
-
-/// The cells the plane draws node `i` over when it is not widened, inside
-/// the canvas: its card, or its pill's row; none when it is a dot, off
-/// screen or too small to draw.
-fn drawn_cells(scene: &Scene<'_>, plane: &PlaneState, i: usize) -> Option<Rect> {
-    let o = scene.layout.options;
-    let n = &scene.layout.nodes[i];
-    let rect = WorldRect::new(n.x, n.y, o.node_width, o.node_height);
-    if !rect.intersects(&plane.visible_world()) {
-        return None;
-    }
-    let canvas = plane.viewport();
-    let zoom = plane.camera().zoom;
-    let level = plane.config.detail.level(rect.width, rect.height, zoom);
-    if is_card(level) {
-        let (sx, sy) = plane.to_screen(n.x, n.y);
-        let (ex, ey) = plane.to_screen(n.x + o.node_width, n.y + o.node_height);
-        let (x0, y0, x1, y1) = (cell(sx), cell(sy), cell(ex), cell(ey));
-        if x1 - x0 < 4 || y1 - y0 < 3 {
-            return None;
-        }
-        on_canvas(canvas, (x0, y0), (x1, y1))
-    } else if level == DetailLevel::Label {
-        let (sx, sy) = plane.to_screen(n.x, n.y + o.node_height / 2.0);
-        let (ex, _) = plane.to_screen(n.x + o.node_width, n.y);
-        #[allow(clippy::cast_possible_truncation)] // screen coordinates are small
-        let y = sy.floor() as i64;
-        let (x0, x1) = (cell(sx), cell(ex));
-        on_canvas(canvas, (x0, y), (x0 + (x1 - x0).max(1), y + 1))
-    } else {
-        None
-    }
-}
-
-/// What the pointer tests before the index, in paint order: the node drawn
-/// wider than its box, then the selection when it is drawn over that
-/// widening (it is painted after every other node, so it is on top there).
-fn expanded_items(
-    scene: &Scene<'_>,
-    plane: &PlaneState,
-    widened: Option<ExpandedItem>,
-) -> Vec<ExpandedItem> {
-    let Some(widened) = widened else {
-        return Vec::new();
-    };
-    let mut expanded = vec![widened];
-    if let Some(s) = scene.selected.filter(|s| item(*s) != widened.id)
-        && let Some(rect) = drawn_cells(scene, plane, s)
-        && !widened.rect.intersection(rect).is_empty()
-    {
-        expanded.push(ExpandedItem::new(item(s), rect));
-    }
-    expanded
-}
-
 /// Render the graph canvas into `area` (a panel).
 #[allow(clippy::too_many_lines)] // title, write-back, scene, plane, chips
 pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
@@ -582,7 +491,6 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         bounds: &paint.edge_bounds,
     };
     let b = layout.bounds;
-    let pressed = view.input.is_pressed();
     let mut canvas_plane = Plane::new(&scene, &view.index, plane_styles(&theme))
         .connector_source(&edges)
         .zones(&paint.zones)
@@ -597,7 +505,7 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         .hit_prefix("bdag.graph")
         // Nodes take a hand pointer, not while the canvas is pressed; the
         // canvas a closed hand while it pans (a ctrl+drag draws a box).
-        .dragging(pressed)
+        .dragging(view.input.is_pressed())
         .grabbing(
             view.input
                 .gesture()
@@ -613,13 +521,7 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         canvas_plane.keep_in_view(selected.map(item))
     };
     let painted = canvas_plane.paint_with_scratch(cx, &mut plane, canvas, &mut paint.scratch);
-    let expanded = expanded_items(&scene, &plane, painted.expanded);
     cx.with_child(0, 0, LocalRect::terminal(canvas), |cx| {
-        // A widened name selects its node, so its cells take the node's
-        // pointer (the plane gives a widened pill's only to its box).
-        if let Some(widened) = expanded.first().filter(|_| !pressed) {
-            super::pointer::action(cx, widened.rect);
-        }
         // The ctrl+drag selection box.
         view.input
             .paint_box(cx, canvas, Style::new().fg(color(theme.special)));
@@ -633,7 +535,7 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     view.plane = plane;
     view.paint = paint;
     view.overview = painted.overview;
-    view.expanded = expanded;
+    view.expanded = painted.expanded;
 }
 
 /// The color an edge between two nodes takes, with its draw priority.
