@@ -3,10 +3,10 @@
 ─━━━━━━━━━━━━━──────╭  Commands  ──────────────────────────────────────────────────────────────────────────────────────╮────────────────────
 ╭ Locations ────────│ › ▏run a command, or jump to an asset, run, sensor, backfill…                                    │───────────────────╮
 │ ▸ All assets      │                                                                                                  │Events   Auto      │
-│   analytics       │ › Switch between the list and the lineage graph                                      assets  V █ │                   │
-│     sales         │ › Materialize the asset, or the selection                                            assets  m █ │                   │
-│   ingest_eu       │ › Show the asset's overview                                                          assets  i █ │                   │
-│     billing       │ › Show the asset's lineage tree                                                      assets  L █ │                   │
+│   analytics       │ › Switch between the list and the lineage graph                                      assets  V ┃ │                   │
+│     sales         │ › Materialize the asset, or the selection                                            assets  m ┃ │                   │
+│   ingest_eu       │ › Show the asset's overview                                                          assets  i ┃ │                   │
+│     billing       │ › Show the asset's lineage tree                                                      assets  L ┃ │                   │
 │     sales         │ › Show the asset's partitions                                                        assets  P │ │                   │
 │                   │ › Show materialization events                                                        assets  v │ │ream               │
 │                   │ › Show automation condition evaluations                                              assets  a │ │                   │

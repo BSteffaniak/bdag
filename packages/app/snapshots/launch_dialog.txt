@@ -15,13 +15,13 @@
 │           │   [ ] yyyy-mm-dd  materialized                                                                                 │ │▐          │
 │           │   [ ] yyyy-mm-dd  materialized                                                                                 │ │▐          │
 │           │   [ ] yyyy-mm-dd  materialized                                                                                 │ │▐          │
-│           │   [x] yyyy-mm-dd  failed                                                                                       █ │▐          │
-│           │   [ ] yyyy-mm-dd  materialized                                                                                 █ │▐          │
-│           │   [x] yyyy-mm-dd  missing                                                                                      █ │▐          │
-│           │   [x] yyyy-mm-dd  missing                                                                                      █ │▐          │
-│           │   [ ] yyyy-mm-dd  materialized                                                                                 █ │▐          │
-│           │   [ ] yyyy-mm-dd  materialized                                                                                 █ │▐          │
-│           │   [ ] yyyy-mm-dd  materialized                                                                                 █ │▐          │
+│           │   [x] yyyy-mm-dd  failed                                                                                       ┃ │▐          │
+│           │   [ ] yyyy-mm-dd  materialized                                                                                 ┃ │▐          │
+│           │   [x] yyyy-mm-dd  missing                                                                                      ┃ │▐          │
+│           │   [x] yyyy-mm-dd  missing                                                                                      ┃ │▐          │
+│           │   [ ] yyyy-mm-dd  materialized                                                                                 ┃ │▐          │
+│           │   [ ] yyyy-mm-dd  materialized                                                                                 ┃ │▐          │
+│           │   [ ] yyyy-mm-dd  materialized                                                                                 ┃ │▐          │
 │           │   type     yyyy-mm-dd..yyyy-mm-dd, last 7, a prefix, or keys                                                     │▐          │
 │           │            9 chosen · 3 failed · 6 missing · 0 materialized                                                      │▐          │
 │           │   tags     key=value, key=value                                                                                  │▐          │
