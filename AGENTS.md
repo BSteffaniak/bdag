@@ -91,9 +91,8 @@ Every crate root starts with:
 
 1. `cargo clippy --workspace --all-targets -- -D warnings`
 2. `cargo nextest run --no-fail-fast` (or `cargo test --workspace`)
-3. `cargo fmt --all -- --check`
-4. `taplo fmt --check`
-5. `bash scripts/check-workspace-dependencies.sh`
+3. `clippier fmt`
+4. `bash scripts/check-workspace-dependencies.sh`
 
 Report as `command - PASS/FAIL`. For UI changes, also run the live preview
 (`BDAG_PREVIEW_ENV=<env> cargo test -p bdag_app live_preview -- --ignored
