@@ -155,14 +155,7 @@ impl App {
                 Update::none(),
             );
         }
-        let title = regions
-            .window_controls
-            .iter()
-            .map(|(pane, _, r)| (*pane, *r))
-            .chain(regions.titles.iter().copied())
-            .chain(regions.strips.iter().copied())
-            .find(|(_, r)| contains(*r, x, y));
-        if let Some((pane, _)) = title {
+        if let Some(pane) = self.panes.title_at(x, y) {
             self.focus = pane.focus();
             return (Place::PaneTitle, Update::none());
         }

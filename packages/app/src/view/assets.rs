@@ -134,7 +134,11 @@ pub(super) fn sidebar(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     let bg = panel_bg(&theme);
     let focused = app.focus == Focus::Sidebar;
     let title = Line::from_spans(vec![Span::styled("Locations", theme.title().bg(bg))]);
-    let inner = ui::panel(cx, area, &theme, Some(&title), focused, bg);
+    let Some(inner) =
+        super::panes::body(app, cx, crate::panes::PaneId::Sidebar, area, Some(&title))
+    else {
+        return;
+    };
     app.sidebar_rows = usize::from(inner.height);
     let entries = sidebar_entries(app);
     if entries.is_empty() {
@@ -216,7 +220,10 @@ pub(super) fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                 .add_modifier(Modifier::BOLD),
         ),
     ]);
-    let inner = ui::panel(cx, area, &theme, Some(&title), focused, bg);
+    let Some(inner) = super::panes::body(app, cx, crate::panes::PaneId::Assets, area, Some(&title))
+    else {
+        return;
+    };
     app.viewport_rows = usize::from(inner.height.max(1));
     let Some(graph) = app.graph().cloned() else {
         placeholder(
@@ -330,7 +337,11 @@ pub(super) fn detail(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     let bg = panel_bg(&theme);
     let focused = app.focus == Focus::Detail;
     let Some(key) = app.assets.detail_key.clone() else {
-        let inner = ui::panel(cx, area, &theme, None, focused, bg);
+        let Some(inner) =
+            super::panes::body(app, cx, crate::panes::PaneId::AssetDetail, area, None)
+        else {
+            return;
+        };
         placeholder(cx, inner, &theme, app.tick, false, None, "Select an asset");
         return;
     };
@@ -338,7 +349,15 @@ pub(super) fn detail(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         ui::ellipsize_middle(&key.to_slash(), usize::from(area.width.saturating_sub(6))),
         theme.title().bg(bg),
     )]);
-    let inner = ui::panel(cx, area, &theme, Some(&title), focused, bg);
+    let Some(inner) = super::panes::body(
+        app,
+        cx,
+        crate::panes::PaneId::AssetDetail,
+        area,
+        Some(&title),
+    ) else {
+        return;
+    };
     if inner.height < 3 {
         return;
     }

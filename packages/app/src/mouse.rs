@@ -11,8 +11,9 @@
 use std::time::{Duration, Instant};
 
 use crate::keymap::Action;
-use bmux_tui::event::{MouseButton, MouseEvent, MouseEventKind};
-use bmux_tui::geometry::Rect;
+use bmux_tui::component::{Component, Constraints, EventCx, LayoutCx};
+use bmux_tui::event::{Event, EventOutcome, MouseButton, MouseEvent, MouseEventKind};
+use bmux_tui::geometry::{Point, Rect};
 use bmux_tui_runtime::Update;
 
 use crate::msg::Msg;
@@ -28,82 +29,67 @@ const fn contains(r: Rect, x: u16, y: u16) -> bool {
 }
 
 impl App {
-    /// Pane chrome: window controls, title rows (double-click maximizes),
-    /// minimized strips, and divider drags. Returns the update when the event
-    /// was consumed, and a redraw to merge when only the hover changed.
+    /// Pane chrome, through the panes component: window controls, title
+    /// rows (a double click maximizes, a drag moves the pane), minimized
+    /// strips (a click restores) and dividers. Returns the update when the
+    /// event was consumed, and a redraw to merge when only the hover changed.
     pub fn on_pane_mouse(&mut self, mouse: &MouseEvent) -> (Option<Update<Msg>>, Update<Msg>) {
-        let (x, y) = (mouse.position.x, mouse.position.y);
         if self.modal.is_some() {
             return (None, Update::none());
         }
-        match mouse.kind {
-            MouseEventKind::Drag(MouseButton::Left) if self.panes.drag.is_some() => {
-                return (Some(self.drag_divider(x)), Update::none());
+        let body = self.panes.body;
+        let (x, y) = (mouse.position.x, mouse.position.y);
+        let inside = contains(body, x, y);
+        let pressed = mouse.kind == MouseEventKind::Down(MouseButton::Left);
+        // Presses on chrome start a gesture; its drags and release follow.
+        let chrome = match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                inside
+                    && (self.panes.title_at(x, y).is_some()
+                        || self.panes.dividers().iter().any(|d| contains(*d, x, y)))
             }
-            MouseEventKind::Up(_) if self.panes.drag.is_some() => {
-                return (Some(self.end_divider_drag()), Update::none());
-            }
-            MouseEventKind::Down(MouseButton::Left) => {}
-            MouseEventKind::Move => {
-                let regions = self.regions.borrow().clone();
-                let control = regions
-                    .window_controls
-                    .iter()
-                    .find(|(_, _, r)| contains(*r, x, y))
-                    .map(|(pane, control, _)| (*pane, *control));
-                let hover = control.map_or_else(
-                    || self.panes.pane_at(x, y).map(|f| (f.id, None)),
-                    |(pane, control)| Some((pane, Some(control))),
-                );
-                if hover == self.panes.hover {
-                    return (None, Update::none());
-                }
-                self.panes.hover = hover;
-                return (None, Update::redraw());
-            }
-            _ => return (None, Update::none()),
+            MouseEventKind::Drag(_) | MouseEventKind::Up(_) => self.panes.gesture,
+            _ => false,
+        };
+        // A press in a body still focuses its pane; moves update the hover.
+        let hover = mouse.kind == MouseEventKind::Move;
+        if !(chrome || hover || (pressed && inside)) {
+            return (None, Update::none());
         }
-        let regions = self.regions.borrow().clone();
-        if let Some(divider) = self.panes.dividers.iter().find(|d| contains(d.rect, x, y)) {
-            let index = divider.index;
-            self.start_divider_drag(index, x);
-            return (Some(Update::redraw()), Update::none());
-        }
-        if let Some((pane, control, _)) = regions
-            .window_controls
-            .iter()
-            .find(|(_, _, r)| contains(*r, x, y))
-        {
-            return (
-                Some(self.window_command(*pane, control.command())),
-                Update::none(),
+        let local = if inside || chrome {
+            Point::new(
+                x.saturating_sub(body.x).min(body.width.saturating_sub(1)),
+                y.saturating_sub(body.y).min(body.height.saturating_sub(1)),
+            )
+        } else {
+            // Outside the panes: nothing is hovered.
+            Point::new(body.width, body.height)
+        };
+        let event = Event::Mouse(MouseEvent {
+            position: local,
+            ..*mouse
+        });
+        let outcome = {
+            let component = crate::view::panes::component(self);
+            let node = component.layout(
+                Constraints::tight(Rect::new(0, 0, body.width, body.height).size()),
+                &mut LayoutCx::new(),
             );
+            component.event(&event, &node, &mut EventCx::new(&node))
+        };
+        if pressed {
+            self.panes.gesture = chrome;
+        } else if matches!(mouse.kind, MouseEventKind::Up(_)) {
+            self.panes.gesture = false;
         }
-        if let Some((pane, _)) = regions.strips.iter().find(|(_, r)| contains(*r, x, y)) {
-            let pane = *pane;
-            return (
-                Some(self.window_command(
-                    pane,
-                    bmux_tui_components::panel_window::WindowCommand::Minimize,
-                )),
-                Update::none(),
-            );
+        let update = self.settle_layout(true);
+        if chrome {
+            (Some(update), Update::none())
+        } else if hover && outcome != EventOutcome::Ignored {
+            (None, Update::redraw())
+        } else {
+            (None, Update::none())
         }
-        if let Some((pane, _)) = regions.titles.iter().find(|(_, r)| contains(*r, x, y)) {
-            let pane = *pane;
-            self.focus = pane.focus();
-            if self.panes.title_clicks.press(pane) {
-                return (
-                    Some(self.window_command(
-                        pane,
-                        bmux_tui_components::panel_window::WindowCommand::Maximize,
-                    )),
-                    Update::none(),
-                );
-            }
-            return (Some(Update::redraw()), Update::none());
-        }
-        (None, Update::none())
     }
 
     /// Handle a mouse event outside the graph canvas.

@@ -56,8 +56,9 @@ building.
   (`view::list_region`, `view::pane_region`, `pointer::action`); key hints
   and buttons record the action they run.
 - Panels are panes (`bdag_app::panes`): a screen's panes come from
-  `screen_panes`, are laid out by BMUX `panel_group`/`panel_window`, and are
-  painted by `view::panes`; a view paints only inside the rectangle it gets.
+  `screen_panes`, are laid out by one BMUX `PanelLayout`, and are painted by
+  `view::panes` (bodies by the views, chrome by `PanelLayoutComponent`); a
+  view paints only inside the rectangle it gets.
 - Every write (UI key or assistant tool) goes through `bdag_app::actions`:
   preview → confirm modal → execute. Protected envs need the env name typed.
 - Views are pure functions of `App`; layout facts written back (visible row

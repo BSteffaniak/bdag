@@ -41,8 +41,6 @@ pub enum Status {
 pub struct Panel {
     /// Shown.
     pub open: bool,
-    /// Width in columns.
-    pub width: u16,
     /// Connection.
     pub status: Status,
     /// The current conversation.
@@ -85,7 +83,6 @@ impl Panel {
         };
         Self {
             open: false,
-            width: 64,
             status,
             transcript: None,
             composer: TextField::new("ask about what you see…"),

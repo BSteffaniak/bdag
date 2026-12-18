@@ -25,12 +25,11 @@ impl Action {
         let asset = app.selected_asset().is_some();
         let run = app.selected_run().is_some() || run_page;
         let page = app.runs.page.as_ref();
-        let panes = app.panes.frames.iter().filter(|f| f.rect.width > 0).count() > 1
-            || app
-                .panes
-                .frames
+        let frames = app.panes.frames();
+        let panes = frames.len() > 1
+            || frames
                 .iter()
-                .any(|f| f.shape != bmux_tui_components::panel_window::PanelShape::Normal);
+                .any(|f| f.shape != bmux_tui_components::panel_chrome::PanelShape::Normal);
         match self {
             Self::Help
             | Self::Appearance

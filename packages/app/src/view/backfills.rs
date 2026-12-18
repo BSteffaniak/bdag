@@ -37,7 +37,11 @@ pub(super) fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         Span::styled("▤ Backfills", theme.title().bg(bg)),
         Span::styled(format!("  {count}"), theme.muted().bg(bg)),
     ]);
-    let inner = ui::panel(cx, area, &theme, Some(&title), focused, bg);
+    let Some(inner) =
+        super::panes::body(app, cx, crate::panes::PaneId::Backfills, area, Some(&title))
+    else {
+        return;
+    };
     app.viewport_rows = usize::from(inner.height.max(1));
     let Some(all) = app.backfills.list.data.clone() else {
         placeholder(
@@ -104,7 +108,11 @@ pub(super) fn detail(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     let theme = app.theme;
     let bg = panel_bg(&theme);
     let Some(b) = app.selected_backfill() else {
-        let inner = ui::panel(cx, area, &theme, None, false, bg);
+        let Some(inner) =
+            super::panes::body(app, cx, crate::panes::PaneId::BackfillDetail, area, None)
+        else {
+            return;
+        };
         placeholder(
             cx,
             inner,
@@ -120,7 +128,15 @@ pub(super) fn detail(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         format!("Backfill {}", b.id),
         theme.title().bg(bg),
     )]);
-    let inner = ui::panel(cx, area, &theme, Some(&title), false, bg);
+    let Some(inner) = super::panes::body(
+        app,
+        cx,
+        crate::panes::PaneId::BackfillDetail,
+        area,
+        Some(&title),
+    ) else {
+        return;
+    };
     let now = now();
     let mut y = inner.y;
     let w = inner.width;

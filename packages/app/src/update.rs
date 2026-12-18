@@ -891,7 +891,7 @@ impl App {
         }
         if !(self.tab == Screen::Runs
             && self.runs.page.is_some()
-            && self.panes.closed.contains(&crate::panes::PaneId::RunSteps))
+            && self.panes.is_closed(crate::panes::PaneId::RunSteps))
         {
             order.push(Focus::List);
         }

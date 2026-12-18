@@ -639,10 +639,7 @@ fn the_camera_survives_the_list_and_a_relaunch() {
     let path = dir.path().join("state.toml");
     let with_state = || {
         let mut launch = crate::tests::launch("staging");
-        launch.panes = Some(crate::panes::Panes::new(
-            crate::panes::SavedPanes::default(),
-            Some(path.clone()),
-        ));
+        launch.panes = Some(crate::panes::Panes::new(Some(path.clone())));
         let mut app = App::new(launch);
         app.client = None;
         let _ = app.on_message(crate::msg::Msg::Graph(Ok(crate::tests::big_graph_nodes())));

@@ -1,7 +1,7 @@
  ◆ bdag   STAGING                                                                   ⠋ ● 1 active  dagster.staging.example.com  ☰ commands
  1 ◇ Assets 4   2 ▶ Runs 1   3 ⟳ Automation 0   4 ▤ Backfills   5 ⌂ Locations
 ─━━━━━━━━━━━━━──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ Locations ─────────────────╮╭ ◇ Assets  4/4 ───────────────────────────────┤ ▾ ⤢ ├╮╭ bronze/eu/orders/orders_raw ────────────────────────╮
+┌ Locations ─────────────────┐┌ ◇ Assets  4/4 ──────────────────────────────┤ ▾ ⤢ ├─┐┌ bronze/eu/orders/orders_raw ────────────────────────┐
 │ ▸ All assets            4  ││ ▌· bronze/eu/orders/orders_raw         ▦            ││  Info   Lineage   Parts   Runs   Events   Auto      │
 │   analytics             1  ││  · gold/sales/revenue                               ││                                                     │
 │     sales               1  ││  · silver/eu/billing/invoices                       ││ status      · Unknown                               │
@@ -31,6 +31,6 @@
 │                            ││                                                     ││                                                     │
 │                            ││                                                     ││                                                     │
 │                            ││                                                     ││ ⠋ loading…                                          │
-╰────────────────────────────╯╰─────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────────╯
+└────────────────────────────┘└─────────────────────────────────────────────────────┘└─────────────────────────────────────────────────────┘
  asset bronze/eu/orders/orders_raw                                                                                              theme vault
   /  filter   enter  detail   V  graph   m  materialize   L  lineage   P  partitions   :  commands   ^K  ask   ?  help

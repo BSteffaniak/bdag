@@ -50,7 +50,7 @@ use bmux_tui_components::plane::{
 use super::{asset_dot, health_mark, panel_bg, placeholder};
 use crate::graph_view::{Lineage, item, node};
 use crate::keymap::Action;
-use crate::state::{App, Focus, Scope};
+use crate::state::{App, Scope};
 use crate::ui;
 
 /// Blend `a` toward `b` by `t` (0 = a, 1 = b).
@@ -333,7 +333,6 @@ fn plane_styles(t: &Theme) -> PlaneStyles {
 pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     let theme = app.theme;
     let bg = panel_bg(&theme);
-    let focused = matches!(app.focus, Focus::List);
     let scope = match &app.assets.scope {
         Scope::All => String::new(),
         Scope::Location(l) => format!(" · {l}"),
@@ -367,7 +366,10 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             theme.accent().bg(bg),
         ),
     ]);
-    let inner = ui::panel(cx, area, &theme, Some(&title), focused, bg);
+    let Some(inner) = super::panes::body(app, cx, crate::panes::PaneId::Assets, area, Some(&title))
+    else {
+        return;
+    };
     let canvas = ui::inset(area, 1, 1);
     app.viewport_rows = usize::from(inner.height.max(1));
     if canvas.width < 10 || canvas.height < 4 {

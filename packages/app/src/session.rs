@@ -1,6 +1,6 @@
 //! What bdag remembers between runs.
 //!
-//! `$XDG_STATE_HOME/bdag/state.toml` holds the pane layout (`[panes]`), and
+//! `$XDG_STATE_HOME/bdag/state.toml` holds the pane layout (`[layout]`), and
 //! per environment the screen, the asset view, filters, folded graph
 //! clusters and the selected asset (`[sessions.<env>]`), plus whether the
 //! first-run tip was shown.
@@ -16,7 +16,7 @@ use bdag_theme::Tone;
 use serde::{Deserialize, Serialize};
 
 use crate::keymap::Action;
-use crate::panes::SavedPanes;
+use crate::panes::{LegacyPanes, PaneId};
 use crate::state::{App, AssetView};
 
 /// The whole state file.
@@ -24,7 +24,12 @@ use crate::state::{App, AssetView};
 #[serde(default)]
 pub struct StateFile {
     /// Window layout.
-    pub panes: SavedPanes,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout: Option<bmux_tui_components::panel_layout::PanelSnapshot<PaneId>>,
+    /// Window state saved by earlier versions (read once, then replaced by
+    /// `layout`).
+    #[serde(skip_serializing_if = "LegacyPanes::is_empty")]
+    pub panes: LegacyPanes,
     /// Where each environment was left.
     pub sessions: BTreeMap<String, Session>,
     /// The first-run tip has been shown.
@@ -254,15 +259,15 @@ mod tests {
                 },
             );
         });
-        update(&path, |f| {
-            f.panes.closed.insert(crate::panes::PaneId::Sidebar);
-        });
+        let panes = crate::panes::Panes::new(Some(path.clone()));
+        let _ = panes.layout.borrow_mut().close(&PaneId::Sidebar);
+        panes.save();
         let file = read(&path);
         assert_eq!(file.sessions["staging"].tab, Some(Screen::Runs));
         assert_eq!(
             file.sessions["staging"].folded[0].group.as_deref(),
             Some("sales")
         );
-        assert!(file.panes.closed.contains(&crate::panes::PaneId::Sidebar));
+        assert!(crate::panes::Panes::restored(&file, None).is_closed(PaneId::Sidebar));
     }
 }

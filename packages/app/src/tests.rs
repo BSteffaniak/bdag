@@ -1280,8 +1280,18 @@ fn assets_screen_has_three_panes_with_controls_on_the_focused_one() {
         text.contains("┤ ▾ ⤢ ├"),
         "the list has no close control\n{text}"
     );
-    let controls = app.regions.borrow().window_controls.clone();
-    assert!(controls.iter().all(|(pane, _, _)| *pane == PaneId::Assets));
+    assert_eq!(
+        text.matches('┤').count(),
+        1,
+        "only the focused pane shows controls\n{text}"
+    );
+    let title_row = text.lines().nth(usize::from(app.panes.body.y)).unwrap();
+    let assets = app.panes.frame(PaneId::Assets).unwrap().rect;
+    let controls = title_row.chars().position(|c| c == '┤').unwrap();
+    assert!(
+        (usize::from(assets.x)..usize::from(assets.right())).contains(&controls),
+        "{text}"
+    );
 }
 
 #[test]
@@ -1295,14 +1305,8 @@ fn maximize_by_chord_and_by_double_clicking_a_title() {
     chord(&mut app, 'o');
     assert!(pane_width(&app, PaneId::AssetDetail) > 0);
 
-    let title = app
-        .regions
-        .borrow()
-        .titles
-        .iter()
-        .find(|(p, _)| *p == PaneId::AssetDetail)
-        .map(|(_, r)| *r)
-        .unwrap();
+    let detail = app.panes.frame(PaneId::AssetDetail).unwrap().rect;
+    let title = bmux_tui::geometry::Rect::new(detail.x + 1, detail.y, detail.width - 2, 1);
     click(&mut app, title);
     assert_eq!(
         app.focus,
@@ -1363,7 +1367,7 @@ fn close_and_reopen_through_the_layout_menu() {
     );
     chord(&mut app, 'c');
     assert_eq!(pane_width(&app, PaneId::AssetDetail), 0);
-    assert!(app.panes.closed.contains(&PaneId::AssetDetail));
+    assert!(app.panes.is_closed(PaneId::AssetDetail));
 
     chord(&mut app, 'r');
     let text = screen(&mut app, 160, 44);
@@ -1382,7 +1386,7 @@ fn close_and_reopen_through_the_layout_menu() {
 fn enter_opens_a_closed_detail() {
     use crate::panes::PaneId;
     let mut app = app_with_data("staging");
-    app.panes.closed.insert(PaneId::AssetDetail);
+    let _ = app.panes.layout.get_mut().close(&PaneId::AssetDetail);
     let _ = screen(&mut app, 160, 44);
     assert_eq!(pane_width(&app, PaneId::AssetDetail), 0);
     let _ = app.on_event(&key(KeyCode::Enter));
@@ -1397,16 +1401,11 @@ fn dragging_a_divider_resizes_and_is_saved() {
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("state.toml");
     let mut app = app_with_data("staging");
-    app.panes = crate::panes::Panes::new(crate::panes::SavedPanes::default(), Some(state.clone()));
+    app.panes = crate::panes::Panes::new(Some(state.clone()));
     let _ = screen(&mut app, 160, 44);
     let before = pane_width(&app, PaneId::Assets);
-    let divider = app
-        .panes
-        .dividers
-        .iter()
-        .find(|d| d.index == 1)
-        .unwrap()
-        .rect;
+    // Between the list and the detail.
+    let divider = app.panes.dividers()[1];
     let at = |kind, x| {
         Event::Mouse(bmux_tui::event::MouseEvent::new(
             kind,
@@ -1421,17 +1420,10 @@ fn dragging_a_divider_resizes_and_is_saved() {
 
     // Saved, and restored by a new session.
     let text = std::fs::read_to_string(&state).unwrap();
-    assert!(text.contains("sidebar|assets|asset_detail"), "{text}");
     let saved: toml::Table = toml::from_str(&text).unwrap();
-    assert!(saved.contains_key("panes"));
+    assert!(saved.contains_key("layout"), "{text}");
     let mut again = app_with_data("staging");
-    again.panes = crate::panes::Panes::new(
-        toml::from_str::<toml::Table>(&text).unwrap()["panes"]
-            .clone()
-            .try_into()
-            .unwrap(),
-        None,
-    );
+    again.panes = crate::panes::Panes::restored(&crate::session::read(&state), None);
     let _ = screen(&mut again, 160, 44);
     assert_eq!(pane_width(&again, PaneId::Assets), before - 10);
 }
@@ -2336,10 +2328,7 @@ fn sessions_come_back_where_they_were_left_and_the_tip_shows_once() {
     let path = dir.path().join("state.toml");
     let with_state = || {
         let mut launch = launch("staging");
-        launch.panes = Some(crate::panes::Panes::new(
-            crate::panes::SavedPanes::default(),
-            Some(path.clone()),
-        ));
+        launch.panes = Some(crate::panes::Panes::new(Some(path.clone())));
         let mut app = App::new(launch);
         app.client = None;
         app
@@ -5330,7 +5319,7 @@ fn the_selection_drawn_over_a_widened_name_takes_the_pointer_there() {
 
 #[test]
 fn asking_for_details_shows_a_minimized_or_hidden_detail_pane() {
-    use crate::panes::{PaneId, Panes, SavedPanes};
+    use crate::panes::{PaneId, Panes};
     use bmux_tui::event::{MouseButton, MouseEventKind};
     let click = |app: &mut App, (x, y): (u16, u16)| {
         let _ = app.on_event(&mouse_with(
@@ -5354,17 +5343,16 @@ fn asking_for_details_shows_a_minimized_or_hidden_detail_pane() {
     let _ = app.go(Target::Asset {
         key: "gold/revenue".to_owned(),
     });
-    app.panes = Panes::new(
-        SavedPanes {
-            minimized: [PaneId::AssetDetail].into(),
-            ..SavedPanes::default()
-        },
-        None,
-    );
+    app.panes = Panes::new(None);
+    let _ = app
+        .panes
+        .layout
+        .get_mut()
+        .set_minimized(&PaneId::AssetDetail, true);
     app.assets.graph.detail_open = false;
     app.focus = Focus::List;
     let _ = screen(&mut app, 160, 44);
-    assert!(app.panes.saved().minimized.contains(&PaneId::AssetDetail));
+    assert!(app.panes.layout.borrow().is_minimized(&PaneId::AssetDetail));
     let node = node_cell(&mut app, "gold/revenue");
     click(&mut app, node);
     std::thread::sleep(std::time::Duration::from_millis(600));
@@ -5372,7 +5360,7 @@ fn asking_for_details_shows_a_minimized_or_hidden_detail_pane() {
     let frame = screen(&mut app, 160, 44);
     assert_eq!(app.focus, Focus::Detail);
     assert!(
-        !app.panes.shape(PaneId::AssetDetail).minimized(),
+        !app.panes.layout.borrow().is_minimized(&PaneId::AssetDetail),
         "restored"
     );
     assert!(frame.contains("Overview"), "{frame}");
@@ -5381,19 +5369,18 @@ fn asking_for_details_shows_a_minimized_or_hidden_detail_pane() {
     let _ = app.go(Target::Asset {
         key: "gold/revenue".to_owned(),
     });
-    app.panes = Panes::new(
-        SavedPanes {
-            minimized: [PaneId::AssetDetail].into(),
-            ..SavedPanes::default()
-        },
-        None,
-    );
+    app.panes = Panes::new(None);
+    let _ = app
+        .panes
+        .layout
+        .get_mut()
+        .set_minimized(&PaneId::AssetDetail, true);
     app.assets.graph.detail_open = false;
     app.focus = Focus::List;
     let _ = screen(&mut app, 160, 44);
     let _ = app.on_event(&key(KeyCode::Enter));
     let frame = screen(&mut app, 160, 44);
-    assert!(!app.panes.saved().minimized.contains(&PaneId::AssetDetail));
+    assert!(!app.panes.layout.borrow().is_minimized(&PaneId::AssetDetail));
     assert!(frame.contains("Overview"), "{frame}");
     assert_eq!(app.tab, Screen::Assets);
 }

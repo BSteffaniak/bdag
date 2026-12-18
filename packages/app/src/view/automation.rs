@@ -40,7 +40,15 @@ pub(super) fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             theme.muted().bg(bg),
         ),
     ]);
-    let inner = ui::panel(cx, area, &theme, Some(&title), focused, bg);
+    let Some(inner) = super::panes::body(
+        app,
+        cx,
+        crate::panes::PaneId::Automation,
+        area,
+        Some(&title),
+    ) else {
+        return;
+    };
     app.viewport_rows = usize::from(inner.height.max(1));
     let Some(all) = app.automation.list.data.clone() else {
         placeholder(
@@ -134,7 +142,11 @@ pub(super) fn detail(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     let bg = panel_bg(&theme);
     let focused = app.focus == Focus::Detail;
     let Some(it) = app.selected_instigator() else {
-        let inner = ui::panel(cx, area, &theme, None, focused, bg);
+        let Some(inner) =
+            super::panes::body(app, cx, crate::panes::PaneId::AutomationDetail, area, None)
+        else {
+            return;
+        };
         placeholder(
             cx,
             inner,
@@ -147,7 +159,15 @@ pub(super) fn detail(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         return;
     };
     let title = Line::from_spans(vec![Span::styled(it.name.clone(), theme.title().bg(bg))]);
-    let inner = ui::panel(cx, area, &theme, Some(&title), focused, bg);
+    let Some(inner) = super::panes::body(
+        app,
+        cx,
+        crate::panes::PaneId::AutomationDetail,
+        area,
+        Some(&title),
+    ) else {
+        return;
+    };
     let now = now();
     let mut y = inner.y;
     let w = inner.width;

@@ -1,48 +1,120 @@
-//! Painting panes: each pane's content in its rectangle, minimized panes as
-//! strips, and the window controls on title rows.
+//! Painting panes: the layout's chrome (borders, titles, window controls,
+//! minimized strips) drawn by BMUX `PanelLayoutComponent`, then each pane's
+//! body inside its border.
+//!
+//! A pane's title is worked out by its view, so views run twice: first only
+//! up to their title ([`body`] records it and stops them), then for real.
 
-use bdag_theme::color;
+use bdag_theme::{Theme, Tone, color};
+use bmux_tui::composition::Column;
 use bmux_tui::geometry::Rect;
 use bmux_tui::paint::PaintCx;
 use bmux_tui::style::{Modifier, Style};
-use bmux_tui_components::panel_window::{PanelShape, WindowControl};
+use bmux_tui::text::{Line, Span};
+use bmux_tui_components::pane::PaneStyles;
+use bmux_tui_components::panel_layout::{
+    PanelChrome, PanelContent, PanelKeymap, PanelLayoutComponent,
+};
 
 use super::{assets, assistant, automation, backfills, graph, locations, panel_bg, runs};
 use crate::panes::{PaneFrame, PaneId};
 use crate::state::{App, AssetView};
 use crate::ui;
-use crate::view::pointer;
+
+/// The id of the panes component (its hit regions start with it).
+pub const ID: &str = "bdag.panes";
 
 /// Lay out and paint every pane of the current screen in `body`.
 pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
     let frames = app.layout_panes(body);
-    if !frames
-        .iter()
-        .any(|f| f.id == PaneId::Sidebar && f.rect.width > 0)
-    {
+    if !frames.iter().any(|f| f.id == PaneId::Sidebar) {
         app.sidebar_rows = 0;
     }
-    for frame in &frames {
-        if frame.rect.width == 0 || frame.rect.height == 0 {
-            continue;
-        }
-        if frame.shape.minimized() {
-            strip(app, cx, *frame);
-            continue;
-        }
+    let bodies: Vec<PaneFrame> = frames
+        .into_iter()
+        .filter(|f| f.rect.width > 0 && f.rect.height > 0 && !f.shape.minimized())
+        .collect();
+    app.panes.titling.set(true);
+    for frame in &bodies {
         paint(app, cx, *frame);
     }
-    for frame in &frames {
-        controls(app, cx, *frame);
+    app.panes.titling.set(false);
+    cx.paint_component(&component(app), body);
+    for frame in &bodies {
+        paint(app, cx, *frame);
     }
-    // Divider handles take the resize pointer.
-    let dividers = app.panes.dividers.clone();
-    for divider in dividers {
-        cx.push_hit(
-            bmux_tui::hit::HitRegion::new(format!("bdag.divider.{}", divider.index), divider.rect)
-                .role(bmux_tui::hit::HitRole::ResizeHandle),
-        );
+}
+
+/// The panes component: the layout with each pane's title (as its body
+/// painted it), the app's styles, and no keys of its own (the app's keymap
+/// runs layout commands).
+#[must_use]
+pub fn component(app: &App) -> PanelLayoutComponent<'_, PaneId> {
+    let titles = app.regions.borrow().pane_titles.clone();
+    PanelLayoutComponent::new(ID, &app.panes.layout)
+        .contents(|pane| {
+            let title = titles
+                .iter()
+                .find(|(p, _)| p == pane)
+                .map_or_else(|| Line::from(pane.name()), |(_, title)| title.clone());
+            // A cell of room on each side, as the other frames have.
+            let mut spans = vec![Span::raw(" ")];
+            spans.extend(title.spans);
+            spans.push(Span::raw(" "));
+            PanelContent::new(Line::from_spans(spans), Column::new()).tab(pane.name())
+        })
+        .chrome(chrome(&app.theme))
+        .keymap(PanelKeymap::empty())
+}
+
+/// Pane chrome in the theme's colors.
+fn chrome(theme: &Theme) -> PanelChrome {
+    let bg = panel_bg(theme);
+    PanelChrome {
+        pane: PaneStyles {
+            background: Some(Style::new().bg(bg).fg(color(theme.text))),
+            border: Style::new().fg(color(theme.border)).bg(bg),
+            focused_border: theme.accent().bg(bg),
+            title: Style::new().bg(bg),
+            focused_title: Style::new().bg(bg),
+        },
+        control: theme.muted().bg(bg),
+        control_hover: theme.accent().bg(bg).add_modifier(Modifier::BOLD),
+        close_hover: theme.tone_text(Tone::Error).bg(bg),
+        tab: theme.muted().bg(bg),
+        active_tab: theme.title().bg(bg),
+        divider: Style::new().fg(color(theme.border)),
+        divider_hover: theme.accent(),
+        divider_active: theme.accent().add_modifier(Modifier::BOLD),
+        drop: Style::new().bg(color(theme.selection)),
+        minimized_name: theme.muted().bg(bg).add_modifier(Modifier::BOLD),
+        ..PanelChrome::default()
     }
+}
+
+/// Where a pane's view paints its body in `area` (its whole rectangle):
+/// inside the border. While titles are gathered, records `title` instead
+/// and returns `None`, so the view stops there.
+pub fn body(
+    app: &App,
+    _cx: &mut PaintCx<'_, '_>,
+    pane: PaneId,
+    area: Rect,
+    title: Option<&Line>,
+) -> Option<Rect> {
+    if app.panes.titling.get() {
+        if let Some(title) = title {
+            app.regions
+                .borrow_mut()
+                .pane_titles
+                .push((pane, title.clone()));
+        }
+        return None;
+    }
+    if area.width < 2 || area.height < 2 {
+        return Some(Rect::new(area.x, area.y, 0, 0));
+    }
+    Some(ui::inset(area, 2, 1))
 }
 
 fn paint(app: &mut App, cx: &mut PaintCx<'_, '_>, frame: PaneFrame) {
@@ -63,81 +135,5 @@ fn paint(app: &mut App, cx: &mut PaintCx<'_, '_>, frame: PaneFrame) {
         PaneId::Locations => locations::list(app, cx, rect),
         PaneId::LocationDetail => locations::detail(app, cx, rect),
         PaneId::Assistant => assistant::render(app, cx, rect),
-    }
-}
-
-/// A minimized pane: a strip with its restore control and its name down it.
-fn strip(app: &App, cx: &mut PaintCx<'_, '_>, frame: PaneFrame) {
-    let theme = app.theme;
-    let bg = panel_bg(&theme);
-    let rect = frame.rect;
-    let inner = ui::panel(cx, rect, &theme, None, false, bg);
-    let _ = inner;
-    let glyph = app.panes.controls(frame.id).glyph(WindowControl::Minimize);
-    let x = rect.x + rect.width / 2;
-    ui::put_str(cx, x, rect.y, 1, glyph, theme.accent().bg(bg));
-    let style = theme.muted().bg(bg).add_modifier(Modifier::BOLD);
-    for (i, c) in frame.id.name().chars().enumerate() {
-        let y = rect.y + 2 + u16::try_from(i).unwrap_or(u16::MAX);
-        if y + 1 >= rect.bottom() {
-            break;
-        }
-        ui::put_str(cx, x, y, 1, c.encode_utf8(&mut [0; 4]), style);
-    }
-    app.regions.borrow_mut().strips.push((frame.id, rect));
-    pointer::action(cx, rect);
-}
-
-/// The window controls on a pane's title row (the focused pane, the pane
-/// under the pointer), plus the title row itself for double clicks.
-fn controls(app: &App, cx: &mut PaintCx<'_, '_>, frame: PaneFrame) {
-    let rect = frame.rect;
-    if rect.width < 24 || rect.height < 3 || frame.shape.minimized() {
-        return;
-    }
-    let title_row = Rect::new(rect.x + 1, rect.y, rect.width.saturating_sub(2), 1);
-    app.regions.borrow_mut().titles.push((frame.id, title_row));
-    let alone = app.panes.frames.iter().filter(|f| f.rect.width > 0).count() <= 1
-        && frame.shape != PanelShape::Maximized;
-    let focused = app.focused_pane() == Some(frame.id);
-    let hovered = app.panes.hover.filter(|(pane, _)| *pane == frame.id);
-    if alone || !(focused || hovered.is_some()) {
-        return;
-    }
-    let theme = app.theme;
-    let bg = panel_bg(&theme);
-    let controls = app.panes.controls(frame.id);
-    let list = controls.painted();
-    if list.is_empty() {
-        return;
-    }
-    let widths: Vec<u16> = list
-        .iter()
-        .map(|c| ui::width_of(controls.glyph(*c)))
-        .collect();
-    let cluster: u16 = widths.iter().sum::<u16>() + u16::try_from(list.len() - 1).unwrap_or(0);
-    // `┤ ▾ ⤢ × ├` one cell in from the corner.
-    let total = cluster + 4;
-    let start = rect.right().saturating_sub(total + 1);
-    let border = Style::new().fg(color(theme.border)).bg(bg);
-    ui::fill(cx, Rect::new(start, rect.y, total, 1), Style::new().bg(bg));
-    ui::put_str(cx, start, rect.y, 2, "┤ ", border);
-    ui::put_str(cx, start + 2 + cluster, rect.y, 2, " ├", border);
-    let mut x = start + 2;
-    for (control, w) in list.iter().zip(widths) {
-        let hover = hovered.and_then(|(_, c)| c) == Some(*control);
-        let style = match (control, hover) {
-            (WindowControl::Close, true) => theme.tone_text(bdag_theme::Tone::Error).bg(bg),
-            (_, true) => theme.accent().bg(bg).add_modifier(Modifier::BOLD),
-            _ => theme.muted().bg(bg),
-        };
-        ui::put_str(cx, x, rect.y, w, controls.glyph(*control), style);
-        let r = Rect::new(x, rect.y, w, 1);
-        app.regions
-            .borrow_mut()
-            .window_controls
-            .push((frame.id, *control, r));
-        pointer::action(cx, r);
-        x += w + 1;
     }
 }

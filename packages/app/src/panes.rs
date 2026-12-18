@@ -1,28 +1,29 @@
 //! Panes: every panel of a screen with window behavior.
 //!
-//! Each screen lays its panes out side by side in one BMUX panel group
-//! (`panel_group`, `panel_window`): the assets sidebar, the list or graph,
-//! the detail, the docked assistant. [`PanelWindows`] keeps which panes are
-//! minimized (to a strip) and which is maximized; closed panes leave the
-//! layout until reopened. Sizes are the user's (drag a divider, or
-//! `ctrl+w <` / `>`), saved per arrangement of panes, as is the rest of the
-//! window state.
+//! Every screen shares one BMUX [`PanelLayout`] keyed by [`PaneId`]: a row
+//! of all the panes, of which each screen makes its own present (the assets
+//! sidebar, the list or graph, the detail, the docked assistant). The layout
+//! keeps sizes, which panes are minimized, maximized or closed, and moves;
+//! width rules hide the sidebar and the assistant when narrow, and narrow
+//! terminals show only the focused pane. The whole layout is saved as a
+//! [`PanelSnapshot`].
 //!
-//! Views paint each pane into the rectangle [`App::layout_panes`] gives it;
-//! the window controls (`┤ ▾ ⤢ × ├`) are painted on the focused and hovered
-//! panes' title rows afterwards.
+//! Views paint each pane's body into the rectangle [`App::layout_panes`]
+//! gives it; `PanelLayoutComponent` then paints the borders, titles, window
+//! controls (`┤ ▾ ⤢ × ├`) and minimized strips over them, and handles the
+//! pointer on that chrome (see `view::panes`).
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use bdag_assistant_models::Screen;
 use bmux_tui::geometry::Rect;
-use bmux_tui_components::panel_group::{
-    PanelDividerMode, PanelGroup, PanelGroupAxis, PanelGroupConstraints,
-};
-use bmux_tui_components::panel_window::{
-    PanelMember, PanelShape, PanelTree, PanelTreeGroup, PanelWindows, TitleClicks, WindowCommand,
-    WindowCommandOutcome, WindowControl,
+use bmux_tui_components::panel_chrome::PanelShape;
+use bmux_tui_components::panel_group::{PanelDividerMode, PanelGroupAxis};
+use bmux_tui_components::panel_layout::{
+    CloseBehavior, Member, PanelCommand, PanelEvent, PanelLayout, PanelLayoutOptions, PanelRefusal,
+    PanelSnapshot, PanelSpec, Size, panel, row,
 };
 use bmux_tui_runtime::Update;
 use serde::{Deserialize, Serialize};
@@ -34,16 +35,24 @@ use crate::state::{App, AssetView, Focus};
 pub const NARROW: u16 = 96;
 /// Below this width the assets sidebar is left out.
 pub const SIDEBAR_WIDTH: u16 = 130;
+/// Below this width the assistant is left out.
+const ASSISTANT_HIDE_BELOW: u16 = 70;
+/// Default assistant width.
+const ASSISTANT_WIDTH: u16 = 64;
 /// Cells a resize key moves a divider.
-const RESIZE_STEP: i32 = 4;
+pub const RESIZE_STEP: u16 = 4;
 
-/// A pane.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+/// A pane. (`Default` only because deserializing a `PanelSnapshot` asks
+/// for it.)
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum PaneId {
     /// Locations and groups.
     Sidebar,
     /// The asset list or graph.
+    #[default]
     Assets,
     /// The asset detail.
     AssetDetail,
@@ -72,6 +81,24 @@ pub enum PaneId {
 }
 
 impl PaneId {
+    /// Every pane, left to right in the default layout.
+    pub const ALL: [Self; 14] = [
+        Self::Sidebar,
+        Self::Assets,
+        Self::AssetDetail,
+        Self::Runs,
+        Self::RunPreview,
+        Self::RunSteps,
+        Self::RunPage,
+        Self::Automation,
+        Self::AutomationDetail,
+        Self::Backfills,
+        Self::BackfillDetail,
+        Self::Locations,
+        Self::LocationDetail,
+        Self::Assistant,
+    ];
+
     /// Name (strips, the layout menu).
     #[must_use]
     pub const fn name(self) -> &'static str {
@@ -117,7 +144,12 @@ impl PaneId {
     /// Whether the pane can be closed (the main panes cannot).
     #[must_use]
     pub const fn closable(self) -> bool {
-        !matches!(
+        !self.main()
+    }
+
+    /// Whether this is a screen's main pane (it takes the room left over).
+    const fn main(self) -> bool {
+        matches!(
             self,
             Self::Assets
                 | Self::Runs
@@ -137,54 +169,74 @@ impl PaneId {
         }
     }
 
-    /// Every closable pane.
-    pub const CLOSABLE: [Self; 8] = [
-        Self::Sidebar,
-        Self::AssetDetail,
-        Self::RunPreview,
-        Self::RunSteps,
-        Self::AutomationDetail,
-        Self::BackfillDetail,
-        Self::LocationDetail,
-        Self::Assistant,
-    ];
+    /// Its default size: cells for the sidebar and the assistant, a weight
+    /// (a share of what they leave) for the rest.
+    const fn default_size(self) -> Size {
+        match self {
+            Self::Sidebar => Size::cells(30),
+            Self::Assistant => Size::cells(ASSISTANT_WIDTH),
+            Self::Runs | Self::RunPage => Size::weight(58),
+            Self::RunPreview | Self::RunSteps => Size::weight(42),
+            Self::Automation | Self::Backfills => Size::weight(55),
+            Self::AutomationDetail | Self::BackfillDetail => Size::weight(45),
+            _ => Size::weight(1),
+        }
+    }
+
+    /// What the layout allows of the pane.
+    fn spec(self) -> PanelSpec {
+        let spec = PanelSpec::new()
+            .closable(self.closable())
+            .min_width(self.min_cells());
+        match self {
+            Self::Sidebar => spec.hide_below(SIDEBAR_WIDTH),
+            // Closing the assistant turns it off (see `App::close_pane`).
+            Self::Assistant => spec
+                .hide_below(ASSISTANT_HIDE_BELOW)
+                .on_close(CloseBehavior::Request),
+            _ => spec,
+        }
+    }
 }
 
-/// A pane as laid out this frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PaneFrame {
-    /// Which pane.
-    pub id: PaneId,
-    /// Where.
-    pub rect: Rect,
-    /// How it is shown.
-    pub shape: PanelShape,
+/// The default layout: every pane side by side, with `sizes` replacing the
+/// default sizes.
+fn default_root(sizes: &BTreeMap<PaneId, Size>) -> Member<PaneId> {
+    row(PaneId::ALL.map(|pane| {
+        let member = panel(pane).size(
+            sizes
+                .get(&pane)
+                .copied()
+                .unwrap_or_else(|| pane.default_size()),
+        );
+        if pane.main() { member.fill() } else { member }
+    }))
+    .keep_one_expanded()
 }
 
-/// A divider between two panes, as laid out this frame.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DividerFrame {
-    /// The divider (between member `index` and `index + 1`).
-    pub index: usize,
-    /// Its handle (the two borders it sits on).
-    pub rect: Rect,
+/// A new layout of every pane at its default size.
+fn new_layout() -> PanelLayout<PaneId> {
+    let mut layout =
+        PanelLayout::new(default_root(&BTreeMap::new())).with_options(PanelLayoutOptions {
+            divider_mode: PanelDividerMode::Overlay {
+                before: 1,
+                after: 1,
+            },
+            focus_only_below: Some(NARROW),
+            ..PanelLayoutOptions::default()
+        });
+    for pane in PaneId::ALL {
+        layout.set_spec(&pane, pane.spec());
+    }
+    let _ = layout.drain_events();
+    layout
 }
 
-/// A divider being dragged.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DividerDrag {
-    /// The divider.
-    pub index: usize,
-    /// Where the press was (column).
-    pub start: u16,
-    /// Member lengths then.
-    pub lengths: Vec<u16>,
-}
-
-/// Window state saved between sessions.
+/// Window state as saved by earlier versions (`[panes]`): read, converted
+/// to a layout, and not written again.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct SavedPanes {
+pub struct LegacyPanes {
     /// Closed panes.
     pub closed: BTreeSet<PaneId>,
     /// Minimized panes.
@@ -193,135 +245,207 @@ pub struct SavedPanes {
     pub lengths: BTreeMap<String, Vec<u16>>,
 }
 
+impl LegacyPanes {
+    /// Whether nothing was saved.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self == &Self::default()
+    }
+
+    /// The layout this window state describes: its closed and minimized
+    /// panes, and its lengths as each pane's size (cells for the sidebar and
+    /// the assistant, weights for the rest).
+    #[must_use]
+    pub fn to_snapshot(&self) -> PanelSnapshot<PaneId> {
+        let mut sizes = BTreeMap::new();
+        for (key, lengths) in &self.lengths {
+            let panes: Vec<PaneId> = key
+                .split('|')
+                .filter_map(|name| serde_json::from_value(serde_json::json!(name)).ok())
+                .collect();
+            if panes.len() != lengths.len() {
+                continue;
+            }
+            for (pane, length) in panes.into_iter().zip(lengths) {
+                let size = match pane.default_size() {
+                    Size::Cells(_) => Size::cells(*length),
+                    Size::Share(_) | Size::Weight(_) => Size::weight(u32::from(*length).max(1)),
+                };
+                sizes.insert(pane, size);
+            }
+        }
+        PanelSnapshot {
+            root: default_root(&sizes).node().clone(),
+            minimized: self.minimized.iter().copied().collect(),
+            closed: self.closed.iter().copied().collect(),
+            maximized: None,
+            focus: None,
+        }
+    }
+}
+
+/// A pane as laid out this frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PaneFrame {
+    /// Which pane.
+    pub id: PaneId,
+    /// Where (terminal cells).
+    pub rect: Rect,
+    /// How it is shown.
+    pub shape: PanelShape,
+}
+
 /// The panes of every screen.
 #[derive(Debug, Clone)]
 pub struct Panes {
-    windows: PanelWindows<PaneId>,
-    /// Closed panes.
-    pub closed: BTreeSet<PaneId>,
-    /// Member lengths per arrangement.
-    lengths: BTreeMap<String, Vec<u16>>,
-    /// This frame's arrangement key and members.
-    members: Vec<PaneId>,
-    /// This frame's panes (layout write-back).
-    pub frames: Vec<PaneFrame>,
-    /// This frame's dividers (layout write-back).
-    pub dividers: Vec<DividerFrame>,
+    /// The layout (borrowed by the component that draws and drives it).
+    pub layout: RefCell<PanelLayout<PaneId>>,
     /// The body the panes fill (layout write-back).
     pub body: Rect,
-    /// The control under the pointer.
-    pub hover: Option<(PaneId, Option<WindowControl>)>,
-    /// Title-row double clicks.
-    pub title_clicks: TitleClicks<PaneId>,
-    /// A divider drag in progress.
-    pub drag: Option<DividerDrag>,
+    /// A press on pane chrome (a title, a divider, a strip) is followed
+    /// until the button is released.
+    pub gesture: bool,
+    /// Views are only gathering pane titles (see `view::panes`).
+    pub titling: std::cell::Cell<bool>,
     /// Where window state is saved (`None`: not saved, as in tests).
     pub state_file: Option<PathBuf>,
 }
 
 impl Default for Panes {
     fn default() -> Self {
-        Self::new(SavedPanes::default(), None)
+        Self::new(None)
     }
 }
 
 impl Panes {
-    /// Panes restored from `saved`, saving to `state_file`.
+    /// Panes at their defaults, saving to `state_file`.
     #[must_use]
-    pub fn new(saved: SavedPanes, state_file: Option<PathBuf>) -> Self {
-        let mut windows = PanelWindows::new().with_minimized(saved.minimized.iter().copied());
-        for pane in [
-            PaneId::Assets,
-            PaneId::Runs,
-            PaneId::RunPage,
-            PaneId::Automation,
-            PaneId::Backfills,
-            PaneId::Locations,
-        ] {
-            windows = windows.with_closable(pane, false);
-        }
+    pub fn new(state_file: Option<PathBuf>) -> Self {
         Self {
-            windows,
-            closed: saved.closed,
-            lengths: saved.lengths,
-            members: Vec::new(),
-            frames: Vec::new(),
-            dividers: Vec::new(),
+            layout: RefCell::new(new_layout()),
             body: Rect::new(0, 0, 0, 0),
-            hover: None,
-            title_clicks: TitleClicks::default(),
-            drag: None,
+            gesture: false,
+            titling: std::cell::Cell::new(false),
             state_file,
         }
+    }
+
+    /// Panes restored from a state file's layout (or from the window state
+    /// an earlier version saved), saving to `state_file`.
+    #[must_use]
+    pub fn restored(file: &crate::session::StateFile, state_file: Option<PathBuf>) -> Self {
+        let panes = Self::new(state_file);
+        let snapshot = file
+            .layout
+            .clone()
+            .or_else(|| (!file.panes.is_empty()).then(|| file.panes.to_snapshot()));
+        if let Some(snapshot) = snapshot {
+            let mut layout = panes.layout.borrow_mut();
+            layout.restore(snapshot);
+            let _ = layout.drain_events();
+        }
+        panes
     }
 
     /// Load saved window state from `$XDG_STATE_HOME/bdag/state.toml`.
     #[must_use]
     pub fn load() -> Self {
         let path = bdag_config::state_dir().map(|dir| dir.join("state.toml"));
-        let saved = path
+        let file = path
             .as_ref()
-            .map_or_default(|path| crate::session::read(path).panes);
-        Self::new(saved, path)
+            .map_or_default(|path| crate::session::read(path));
+        Self::restored(&file, path)
     }
 
-    /// The window state to save.
-    #[must_use]
-    pub fn saved(&self) -> SavedPanes {
-        SavedPanes {
-            closed: self.closed.clone(),
-            minimized: self.windows.minimized_panels().collect(),
-            lengths: self.lengths.clone(),
-        }
-    }
-
-    /// Write the window state (best effort).
+    /// Write the layout (best effort), replacing what an earlier version
+    /// saved.
     pub fn save(&self) {
         let Some(path) = &self.state_file else {
             return;
         };
-        let saved = self.saved();
-        crate::session::update(path, |file| file.panes = saved);
+        let snapshot = self.layout.borrow().snapshot();
+        crate::session::update(path, |file| {
+            file.layout = Some(snapshot);
+            file.panes = LegacyPanes::default();
+        });
     }
 
-    /// How `pane` is shown.
+    /// The panes laid out this frame, in terminal cells.
     #[must_use]
-    pub fn shape(&self, pane: PaneId) -> PanelShape {
-        self.windows.shape(pane)
-    }
-
-    /// The window controls of `pane` as shown.
-    #[must_use]
-    pub fn controls(&self, pane: PaneId) -> bmux_tui_components::panel_window::WindowControls {
-        self.windows.controls(pane)
-    }
-
-    /// The pane laid out at a cell.
-    #[must_use]
-    pub fn pane_at(&self, x: u16, y: u16) -> Option<PaneFrame> {
-        self.frames
-            .iter()
-            .copied()
-            .find(|f| f.rect.width > 0 && contains(f.rect, x, y))
+    pub fn frames(&self) -> Vec<PaneFrame> {
+        let (x, y) = (self.body.x, self.body.y);
+        self.layout
+            .borrow()
+            .arrangement()
+            .map_or_default(|arrangement| {
+                arrangement
+                    .panels
+                    .iter()
+                    .map(|placed| PaneFrame {
+                        id: placed.key,
+                        rect: Rect::new(
+                            placed.rect.x + x,
+                            placed.rect.y + y,
+                            placed.rect.width,
+                            placed.rect.height,
+                        ),
+                        shape: placed.shape,
+                    })
+                    .collect()
+            })
     }
 
     /// The pane's frame this frame.
     #[must_use]
     pub fn frame(&self, pane: PaneId) -> Option<PaneFrame> {
-        self.frames.iter().copied().find(|f| f.id == pane)
+        self.frames().into_iter().find(|f| f.id == pane)
     }
 
-    fn key(&self) -> String {
-        self.members
-            .iter()
-            .map(|m| {
-                serde_json::to_value(m)
-                    .ok()
-                    .and_then(|v| v.as_str().map(str::to_owned))
-                    .unwrap_or_default()
+    /// Whether the pane is shown this frame.
+    #[must_use]
+    pub fn shows(&self, pane: PaneId) -> bool {
+        self.frame(pane).is_some()
+    }
+
+    /// Whether the pane is closed.
+    #[must_use]
+    pub fn is_closed(&self, pane: PaneId) -> bool {
+        self.layout.borrow().is_closed(&pane)
+    }
+
+    /// The resizable dividers laid out this frame (their handles), in
+    /// terminal cells.
+    #[must_use]
+    pub fn dividers(&self) -> Vec<Rect> {
+        let (x, y) = (self.body.x, self.body.y);
+        self.layout
+            .borrow()
+            .arrangement()
+            .map_or_default(|arrangement| {
+                arrangement
+                    .dividers
+                    .iter()
+                    .filter(|d| d.resizable)
+                    .map(|d| Rect::new(d.rect.x + x, d.rect.y + y, d.rect.width, d.rect.height))
+                    .collect()
             })
-            .collect::<Vec<_>>()
-            .join("|")
+    }
+
+    /// The pane whose title row (or minimized strip) is at a cell.
+    #[must_use]
+    pub fn title_at(&self, x: u16, y: u16) -> Option<PaneId> {
+        self.frames()
+            .into_iter()
+            .find(|f| {
+                let r = f.rect;
+                let bottom = if f.shape.minimized() {
+                    r.bottom()
+                } else {
+                    r.y + 1
+                };
+                x >= r.x && x < r.right() && y >= r.y && y < bottom
+            })
+            .map(|f| f.id)
     }
 }
 
@@ -334,141 +458,99 @@ pub enum LayoutRow {
     Reset,
 }
 
-const fn contains(r: Rect, x: u16, y: u16) -> bool {
-    x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
-}
-
 impl App {
-    /// The panes the current screen shows, left to right, and its main one.
-    fn screen_panes(&self, body: Rect) -> (Vec<PaneId>, PaneId) {
-        let closed = &self.panes.closed;
-        let open = |pane: PaneId| !closed.contains(&pane);
+    /// The panes the current screen has, left to right, and its main one.
+    fn screen_panes(&self) -> (Vec<PaneId>, PaneId) {
         let mut panes = Vec::new();
         let main = match self.tab {
             Screen::Assets => {
                 let graph = self.assets.view == AssetView::Graph;
-                if !graph && open(PaneId::Sidebar) && body.width >= SIDEBAR_WIDTH {
+                if !graph {
                     panes.push(PaneId::Sidebar);
                 }
                 panes.push(PaneId::Assets);
-                let detail = if graph {
-                    self.assets.graph.detail_open
-                } else {
-                    open(PaneId::AssetDetail)
-                };
-                if detail {
+                if !graph || self.assets.graph.detail_open {
                     panes.push(PaneId::AssetDetail);
                 }
                 PaneId::Assets
             }
             Screen::Runs if self.runs.page.is_some() => {
-                if open(PaneId::RunSteps) {
-                    panes.push(PaneId::RunSteps);
-                }
-                panes.push(PaneId::RunPage);
+                panes.extend([PaneId::RunSteps, PaneId::RunPage]);
                 PaneId::RunPage
             }
             Screen::Runs => {
-                panes.push(PaneId::Runs);
-                if open(PaneId::RunPreview) {
-                    panes.push(PaneId::RunPreview);
-                }
+                panes.extend([PaneId::Runs, PaneId::RunPreview]);
                 PaneId::Runs
             }
             Screen::Automation => {
-                panes.push(PaneId::Automation);
-                if open(PaneId::AutomationDetail) {
-                    panes.push(PaneId::AutomationDetail);
-                }
+                panes.extend([PaneId::Automation, PaneId::AutomationDetail]);
                 PaneId::Automation
             }
             Screen::Backfills => {
-                panes.push(PaneId::Backfills);
-                if open(PaneId::BackfillDetail) {
-                    panes.push(PaneId::BackfillDetail);
-                }
+                panes.extend([PaneId::Backfills, PaneId::BackfillDetail]);
                 PaneId::Backfills
             }
             Screen::Locations => {
-                panes.push(PaneId::Locations);
-                if open(PaneId::LocationDetail) {
-                    panes.push(PaneId::LocationDetail);
-                }
+                panes.extend([PaneId::Locations, PaneId::LocationDetail]);
                 PaneId::Locations
             }
         };
-        if self.assistant.open && body.width >= 70 {
+        if self.assistant.open {
             panes.push(PaneId::Assistant);
         }
         (panes, main)
+    }
+
+    /// Make the current screen's panes present, and have closing the
+    /// graph's detail hide it the graph's way.
+    fn sync_panes(&mut self) {
+        let (panes, _) = self.screen_panes();
+        let graph = self.assets.view == AssetView::Graph;
+        let layout = self.panes.layout.get_mut();
+        layout.retain_present(&panes);
+        let close = if graph {
+            CloseBehavior::Request
+        } else {
+            CloseBehavior::Hide
+        };
+        if layout.spec(&PaneId::AssetDetail).close != close {
+            let spec = PaneId::AssetDetail.spec().on_close(close);
+            layout.set_spec(&PaneId::AssetDetail, spec);
+        }
     }
 
     /// The focused pane on this screen.
     #[must_use]
     pub fn focused_pane(&self) -> Option<PaneId> {
         self.panes
-            .frames
-            .iter()
+            .frames()
+            .into_iter()
             .map(|f| f.id)
             .find(|id| id.focus() == self.focus)
     }
 
-    /// Default lengths for `panes` filling `width`.
-    fn default_lengths(&self, panes: &[PaneId], main: PaneId, width: u16) -> Vec<u16> {
-        let assistant = panes.contains(&PaneId::Assistant).then(|| {
-            let max = width.saturating_mul(55) / 100;
-            self.assistant.width.clamp(36, max.max(36))
-        });
-        let rest = width.saturating_sub(assistant.unwrap_or(0));
-        let sidebar = if panes.contains(&PaneId::Sidebar) {
-            30
-        } else {
-            0
-        };
-        let share = match self.tab {
-            Screen::Runs => 42,
-            Screen::Automation | Screen::Backfills => 45,
-            _ => 50,
-        };
-        let detail_w = (rest - sidebar) * share / 100;
-        panes
-            .iter()
-            .map(|pane| match pane {
-                PaneId::Assistant => assistant.unwrap_or(0),
-                PaneId::Sidebar => sidebar,
-                p if *p == main => 0,
-                _ => detail_w,
-            })
-            .collect::<Vec<_>>()
+    /// The pane the keyboard focus means, if the screen can show it in
+    /// `area`.
+    fn focus_pane_in(&self, area: Rect) -> Option<PaneId> {
+        let layout = self.panes.layout.borrow();
+        let pushed = layout.arrange(area).pushed_out;
+        self.screen_panes()
+            .0
             .into_iter()
-            .zip(panes)
-            .map(|(len, pane)| {
-                if *pane == main {
-                    let others: u16 = panes
-                        .iter()
-                        .filter(|p| **p != main)
-                        .map(|p| match p {
-                            PaneId::Assistant => assistant.unwrap_or(0),
-                            PaneId::Sidebar => sidebar,
-                            _ => detail_w,
-                        })
-                        .sum();
-                    width.saturating_sub(others)
-                } else {
-                    len
-                }
-            })
-            .collect()
+            .find(|p| p.focus() == self.focus && layout.is_open(p) && !pushed.contains(p))
     }
 
     /// Lay out the current screen's panes in `body` (layout write-back:
-    /// frames and dividers for painting and the mouse).
+    /// the arrangement painting and the mouse use).
     pub fn layout_panes(&mut self, body: Rect) -> Vec<PaneFrame> {
-        let (panes, main) = self.screen_panes(body);
+        self.panes.body = body;
+        let area = Rect::new(0, 0, body.width, body.height);
+        self.sync_panes();
+        let (_, main) = self.screen_panes();
         // Focus follows what is shown: a closed or missing pane gives it to
         // the main one; asking for a closed detail opens it.
         if self.focus == Focus::Detail
-            && !panes.iter().any(|p| p.focus() == Focus::Detail)
+            && self.focus_pane_in(area).is_none()
             && self.tab != Screen::Runs
         {
             let detail = match self.tab {
@@ -476,156 +558,88 @@ impl App {
                 Screen::Automation => Some(PaneId::AutomationDetail),
                 _ => None,
             };
-            if detail.is_some_and(|d| self.panes.closed.remove(&d)) {
-                self.panes.save();
-                return self.layout_panes(body);
+            if let Some(detail) = detail {
+                let _ = self.panes.layout.get_mut().reopen(&detail);
             }
         }
-        if !panes.iter().any(|p| p.focus() == self.focus) {
+        let pane = self.focus_pane_in(area).unwrap_or_else(|| {
             self.focus = main.focus();
-        }
-        let main_index = panes.iter().position(|p| *p == main).unwrap_or(0);
-        let tree = PanelTree::new(vec![
-            PanelTreeGroup::new(
-                PanelGroupAxis::Horizontal,
-                panes.iter().map(|p| PanelMember::Panel(*p)).collect(),
-            )
-            .fill(main_index)
-            .keep_one_expanded(true),
-        ]);
-        let _ = self.panes.windows.set_tree(tree);
-        self.panes.members.clone_from(&panes);
-        let key = self.panes.key();
-        let lengths = match self.panes.lengths.get(&key) {
-            Some(saved) if saved.len() == panes.len() => fit(saved, body.width),
-            _ => self.default_lengths(&panes, main, body.width),
-        };
-        let constraints: Vec<PanelGroupConstraints> = panes
-            .iter()
-            .map(|p| PanelGroupConstraints::new(p.min_cells().min(body.width / 3).max(4), None))
-            .collect();
-        let mut state = self.panes.windows.group_state(0, lengths, constraints);
-        // Narrow terminals show only the focused pane (unless one is maximized).
-        if body.width < NARROW && self.panes.windows.maximized().is_none() && panes.len() > 1 {
-            let focused = panes
-                .iter()
-                .position(|p| p.focus() == self.focus)
-                .unwrap_or(main_index);
-            let _ = state.set_maximized(Some(focused));
-        }
-        let group =
-            PanelGroup::new(PanelGroupAxis::Horizontal).divider_mode(PanelDividerMode::Overlay {
-                before: 1,
-                after: 1,
-            });
-        let layout = group.layout(body, &state);
-        let frames: Vec<PaneFrame> = panes
-            .iter()
-            .zip(layout.panels.iter())
-            .map(|(id, rect)| PaneFrame {
-                id: *id,
-                rect: *rect,
-                shape: if body.width < NARROW && rect.width == body.width {
-                    PanelShape::Normal
-                } else {
-                    self.panes.windows.shape(*id)
-                },
-            })
-            .collect();
-        let mut dividers = Vec::new();
-        for (index, pair) in frames.windows(2).enumerate() {
-            let (a, b) = (pair[0], pair[1]);
-            if a.rect.width == 0 || b.rect.width == 0 || a.shape.minimized() || b.shape.minimized()
-            {
-                continue;
-            }
-            dividers.push(DividerFrame {
-                index,
-                rect: Rect::new(a.rect.right().saturating_sub(1), body.y, 2, body.height),
-            });
-        }
-        self.panes.body = body;
-        self.panes.frames.clone_from(&frames);
-        self.panes.dividers = dividers;
-        frames
+            main
+        });
+        let layout = self.panes.layout.get_mut();
+        let _ = layout.focus(&pane);
+        let _ = layout.arrange_in(area);
+        let _ = self.settle_layout(false);
+        self.panes.frames()
     }
 
-    /// The member lengths laid out this frame.
-    fn current_lengths(&self) -> Vec<u16> {
-        self.panes
-            .members
-            .iter()
-            .map(|id| self.panes.frame(*id).map_or(0, |f| f.rect.width))
-            .collect()
-    }
-
-    /// Store member lengths for this arrangement.
-    fn set_lengths(&mut self, lengths: Vec<u16>) {
-        let key = self.panes.key();
-        self.panes.lengths.insert(key, lengths);
-    }
-
-    /// Move divider `index` by `delta` cells from `lengths`, within minimums.
-    fn move_divider(&mut self, index: usize, delta: i32, mut lengths: Vec<u16>) -> Update<Msg> {
-        let (Some(a), Some(b)) = (
-            self.panes.members.get(index).copied(),
-            self.panes.members.get(index + 1).copied(),
-        ) else {
-            return Update::none();
-        };
-        let (la, lb) = (i32::from(lengths[index]), i32::from(lengths[index + 1]));
-        let delta = delta.clamp(i32::from(a.min_cells()) - la, lb - i32::from(b.min_cells()));
-        if delta == 0 {
-            return Update::none();
-        }
-        lengths[index] = u16::try_from(la + delta).unwrap_or(lengths[index]);
-        lengths[index + 1] = u16::try_from(lb - delta).unwrap_or(lengths[index + 1]);
-        self.set_lengths(lengths);
-        Update::redraw()
-    }
-
-    /// Run a window command on a pane.
-    pub fn window_command(&mut self, pane: PaneId, command: WindowCommand) -> Update<Msg> {
-        let outcome = self
-            .panes
-            .windows
-            .command(pane, command, command.delta(None, RESIZE_STEP));
-        let update = match outcome {
-            WindowCommandOutcome::Maximized(_) | WindowCommandOutcome::Minimized(_) => {
-                if command == WindowCommand::Minimize && self.focused_pane() == Some(pane) {
+    /// React to what changed in the layout: keyboard focus follows the
+    /// layout's (unless `follow_focus` is off, while the screen decides it),
+    /// closing the assistant or the graph's detail turns it off, refusals
+    /// are shown, and changes are saved.
+    pub(crate) fn settle_layout(&mut self, follow_focus: bool) -> Update<Msg> {
+        let layout = self.panes.layout.get_mut();
+        let changed = layout.has_layout_changes();
+        let events = layout.drain_events();
+        let refusal = layout.take_refusal();
+        let mut update = Update::redraw();
+        for event in events {
+            match event {
+                PanelEvent::Focused(Some(pane)) if follow_focus => self.focus = pane.focus(),
+                PanelEvent::Minimized(pane, true) if self.focus == pane.focus() => {
                     // Focus moves to the main pane while this one is a strip.
-                    if let Some(main) = self.panes.members.iter().find(|p| !p.closable()) {
-                        self.focus = main.focus();
-                    }
+                    let (_, main) = self.screen_panes();
+                    self.focus = main.focus();
+                    let _ = self.panes.layout.get_mut().focus(&main);
                 }
-                Update::redraw()
+                PanelEvent::CloseRequested(pane) => update = update.merge(self.close_pane(pane)),
+                _ => {}
             }
-            WindowCommandOutcome::CloseRequested => self.close_pane(pane),
-            WindowCommandOutcome::Resize(resize) => {
-                let lengths = self.current_lengths();
-                self.move_divider(resize.divider, resize.delta, lengths)
-            }
-            WindowCommandOutcome::ResetSizeRequested => {
-                let key = self.panes.key();
-                self.panes.lengths.remove(&key);
-                Update::redraw()
-            }
-            WindowCommandOutcome::Refused(reason) => {
-                use bmux_tui_components::panel_window::WindowRefusal;
-                let text = match reason {
-                    WindowRefusal::NotClosable => format!("{} can't be closed", pane.name()),
-                    WindowRefusal::KeepExpanded => {
-                        format!("{} stays open while nothing takes its room", pane.name())
-                    }
-                    WindowRefusal::NotResizable => "Nothing to resize against".to_owned(),
-                    WindowRefusal::NotShown => return Update::none(),
-                };
-                self.toast(bdag_theme::Tone::Info, text);
-                Update::redraw()
-            }
-        };
-        self.panes.save();
+        }
+        let _ = self.panes.layout.get_mut().drain_events();
+        if let Some(refusal) = refusal {
+            self.refused(refusal);
+        }
+        if changed {
+            self.panes.save();
+        }
         update
+    }
+
+    /// Say why a layout operation did nothing.
+    fn refused(&mut self, refusal: PanelRefusal) {
+        let name = self.focused_pane().map_or("This pane", PaneId::name);
+        let text = match refusal {
+            PanelRefusal::Hidden | PanelRefusal::Unchanged | PanelRefusal::NoNeighbor => return,
+            PanelRefusal::NotClosable => format!("{name} can't be closed"),
+            PanelRefusal::KeepOneExpanded => {
+                format!("{name} stays open while nothing takes its room")
+            }
+            PanelRefusal::NotResizable => "Nothing to resize against".to_owned(),
+            other => other.message().to_owned(),
+        };
+        self.toast(bdag_theme::Tone::Info, text);
+    }
+
+    /// Run a layout command on the focused pane.
+    pub fn pane_command(&mut self, command: PanelCommand) -> Update<Msg> {
+        let focused = self.focused_pane();
+        let layout = self.panes.layout.get_mut();
+        if let Some(pane) = focused {
+            let _ = layout.focus(&pane);
+        }
+        let _ = layout.drain_events();
+        if let Err(refusal) = layout.command(command) {
+            self.refused(refusal);
+        }
+        self.settle_layout(true)
+    }
+
+    /// Widen (positive `delta`) or narrow the assistant.
+    pub fn resize_assistant(&mut self, delta: i32) -> Update<Msg> {
+        let layout = self.panes.layout.get_mut();
+        let _ = layout.resize(&PaneId::Assistant, Some(PanelGroupAxis::Horizontal), delta);
+        self.settle_layout(false)
     }
 
     /// Hide a pane.
@@ -636,7 +650,10 @@ impl App {
                 self.assets.graph.detail_open = false;
             }
             _ => {
-                self.panes.closed.insert(pane);
+                let layout = self.panes.layout.get_mut();
+                let _ = layout.close(&pane);
+                let _ = layout.drain_events();
+                self.panes.save();
             }
         }
         if self.focus == pane.focus() {
@@ -649,24 +666,12 @@ impl App {
     /// hidden behind another pane that is maximized.
     pub fn focus_asset_detail(&mut self) {
         self.focus = Focus::Detail;
-        let pane = PaneId::AssetDetail;
         if self.assets.view == AssetView::Graph {
             self.assets.graph.detail_open = true;
         }
-        let reopened = self.panes.closed.remove(&pane);
-        let other = self.panes.windows.maximized().filter(|m| *m != pane);
-        if let Some(other) = other {
-            self.panes.windows.forget(other);
-        }
-        // Minimized even while it isn't laid out (the graph's closed detail).
-        let minimized = self.panes.windows.minimized_panels().any(|p| p == pane);
-        if minimized {
-            self.panes.windows.forget(pane);
-        }
-        let changed = reopened || other.is_some() || minimized;
-        if changed {
-            self.panes.save();
-        }
+        self.sync_panes();
+        let _ = self.panes.layout.get_mut().reveal(&PaneId::AssetDetail);
+        let _ = self.settle_layout(false);
     }
 
     /// Show a closed pane again.
@@ -677,46 +682,31 @@ impl App {
                 self.assets.graph.detail_open = true;
             }
             _ => {
-                self.panes.closed.remove(&pane);
-                self.panes.windows.forget(pane);
+                let layout = self.panes.layout.get_mut();
+                let _ = layout.reopen(&pane);
+                let _ = layout.set_minimized(&pane, false);
             }
         }
-        self.panes.save();
-        Update::redraw()
+        self.settle_layout(false)
     }
 
     /// Reset the layout: every pane open at its default size.
     pub fn reset_panes(&mut self) -> Update<Msg> {
-        let file = self.panes.state_file.take();
-        self.panes = Panes::new(SavedPanes::default(), file);
-        self.panes.save();
-        self.toast(bdag_theme::Tone::Info, "Layout reset");
-        Update::redraw()
-    }
-
-    /// Focus the pane left (`-1`) or right (`1`) of the focused one.
-    pub fn focus_pane(&mut self, step: isize) -> Update<Msg> {
-        let shown: Vec<PaneId> = self
-            .panes
-            .frames
-            .iter()
-            .filter(|f| f.rect.width > 0 && !f.shape.minimized())
-            .map(|f| f.id)
-            .collect();
-        let Some(i) = shown.iter().position(|p| p.focus() == self.focus) else {
-            return Update::none();
-        };
-        let next = isize::try_from(i).unwrap_or(0) + step;
-        if let Some(pane) = usize::try_from(next).ok().and_then(|n| shown.get(n)) {
-            self.focus = pane.focus();
+        let layout = self.panes.layout.get_mut();
+        layout.reset();
+        for pane in PaneId::ALL {
+            let _ = layout.reopen(&pane);
         }
-        Update::redraw()
+        let update = self.settle_layout(false);
+        self.toast(bdag_theme::Tone::Info, "Layout reset");
+        update
     }
 
     /// The layout menu's rows for this screen.
     #[must_use]
     pub fn layout_rows(&self) -> Vec<LayoutRow> {
         let mut panes = match self.tab {
+            Screen::Assets if self.assets.view == AssetView::Graph => vec![PaneId::AssetDetail],
             Screen::Assets => vec![PaneId::Sidebar, PaneId::AssetDetail],
             Screen::Runs => vec![PaneId::RunPreview],
             Screen::Automation => vec![PaneId::AutomationDetail],
@@ -739,7 +729,7 @@ impl App {
             PaneId::AssetDetail if self.assets.view == AssetView::Graph => {
                 self.assets.graph.detail_open
             }
-            _ => !self.panes.closed.contains(&pane),
+            _ => !self.panes.is_closed(pane),
         }
     }
 
@@ -747,54 +737,10 @@ impl App {
     pub fn layout_row(&mut self, row: LayoutRow) -> Update<Msg> {
         match row {
             LayoutRow::Reset => self.reset_panes(),
-            LayoutRow::Pane(pane) if self.pane_open(pane) => {
-                let update = self.close_pane(pane);
-                self.panes.save();
-                update
-            }
+            LayoutRow::Pane(pane) if self.pane_open(pane) => self.close_pane(pane),
             LayoutRow::Pane(pane) => self.reopen_pane(pane),
         }
     }
-
-    /// Start dragging divider `index` from column `x`.
-    pub fn start_divider_drag(&mut self, index: usize, x: u16) {
-        self.panes.drag = Some(DividerDrag {
-            index,
-            start: x,
-            lengths: self.current_lengths(),
-        });
-    }
-
-    /// Continue a divider drag at column `x`.
-    pub fn drag_divider(&mut self, x: u16) -> Update<Msg> {
-        let Some(drag) = self.panes.drag.clone() else {
-            return Update::none();
-        };
-        let delta = i32::from(x) - i32::from(drag.start);
-        self.move_divider(drag.index, delta, drag.lengths)
-    }
-
-    /// End a divider drag.
-    pub fn end_divider_drag(&mut self) -> Update<Msg> {
-        if self.panes.drag.take().is_some() {
-            self.panes.save();
-        }
-        Update::redraw()
-    }
-}
-
-/// `saved` lengths scaled to fill `width`.
-fn fit(saved: &[u16], width: u16) -> Vec<u16> {
-    let total: u32 = saved.iter().map(|l| u32::from(*l)).sum::<u32>().max(1);
-    let mut out: Vec<u16> = saved
-        .iter()
-        .map(|l| u16::try_from(u32::from(*l) * u32::from(width) / total).unwrap_or(*l))
-        .collect();
-    let used: u16 = out.iter().sum();
-    if let Some(last) = out.iter_mut().max() {
-        *last = last.saturating_add(width.saturating_sub(used));
-    }
-    out
 }
 
 #[cfg(test)]
@@ -802,24 +748,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn saved_lengths_scale_to_the_width() {
-        assert_eq!(fit(&[30, 70], 200), vec![60, 140]);
-        assert_eq!(fit(&[1, 1, 1], 10).iter().sum::<u16>(), 10);
+    fn layouts_save_with_pane_names() {
+        let mut layout = new_layout();
+        let _ = layout.close(&PaneId::Sidebar);
+        let file = crate::session::StateFile {
+            layout: Some(layout.snapshot()),
+            ..crate::session::StateFile::default()
+        };
+        let text = toml::to_string(&file).unwrap();
+        assert!(text.contains("\"sidebar\""), "{text}");
+        assert!(!text.contains("[panes]"), "{text}");
+        let back: crate::session::StateFile = toml::from_str(&text).unwrap();
+        assert_eq!(back.layout, file.layout);
+        assert!(Panes::restored(&back, None).is_closed(PaneId::Sidebar));
     }
 
     #[test]
-    fn pane_ids_serialize_as_names() {
-        let saved = SavedPanes {
-            closed: BTreeSet::from([PaneId::Sidebar]),
-            ..SavedPanes::default()
-        };
-        let text = toml::to_string(&crate::session::StateFile {
-            panes: saved.clone(),
-            ..crate::session::StateFile::default()
-        })
-        .unwrap();
-        assert!(text.contains("sidebar"), "{text}");
-        let back: crate::session::StateFile = toml::from_str(&text).unwrap();
-        assert_eq!(back.panes, saved);
+    fn window_state_from_earlier_versions_still_loads() {
+        let text = r#"
+            [panes]
+            closed = ["sidebar"]
+            minimized = ["run_preview"]
+            lengths = { "sidebar|assets|asset_detail" = [30, 50, 80] }
+        "#;
+        let file: crate::session::StateFile = toml::from_str(text).unwrap();
+        let panes = Panes::restored(&file, None);
+        let mut layout = panes.layout.borrow_mut();
+        assert!(layout.is_closed(&PaneId::Sidebar));
+        assert!(layout.is_minimized(&PaneId::RunPreview));
+        layout.retain_present(&[PaneId::Assets, PaneId::AssetDetail]);
+        let arrangement = layout.arrange(Rect::new(0, 0, 130, 40));
+        let width = |pane| arrangement.panel(&pane).map_or(0, |p| p.rect.width);
+        assert_eq!(width(PaneId::Assets), 50);
+        assert_eq!(width(PaneId::AssetDetail), 80);
     }
 }

@@ -18,7 +18,6 @@ pub fn render(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     super::pane_region(app, crate::state::Focus::Assistant, area);
     let theme = app.theme;
     let bg = panel_bg(&theme);
-    let focused = app.focus == Focus::Assistant;
     let panel = &app.assistant;
     let mut title = vec![Span::styled("✦ Assistant", theme.title().bg(bg))];
     if let Some(model) = panel
@@ -31,14 +30,15 @@ pub fn render(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     if let Some(cost) = panel.transcript.as_ref().and_then(|t| t.cost.clone()) {
         title.push(Span::styled(format!("  {cost}"), theme.muted().bg(bg)));
     }
-    let inner = ui::panel(
+    let Some(inner) = super::panes::body(
+        app,
         cx,
+        crate::panes::PaneId::Assistant,
         area,
-        &theme,
         Some(&Line::from_spans(title)),
-        focused,
-        bg,
-    );
+    ) else {
+        return;
+    };
     if inner.height < 4 {
         return;
     }

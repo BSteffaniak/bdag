@@ -12,7 +12,8 @@ use bdag_client::models::InstigationStatus;
 use bdag_client::models::partition_pick::Preset;
 use bdag_theme::Tone;
 use bmux_keyboard::{KeyCode, KeyStroke};
-use bmux_tui_components::panel_window::WindowCommand;
+use bmux_tui_components::panel_group::PanelGroupAxis;
+use bmux_tui_components::panel_layout::{Direction, PanelCommand};
 use bmux_tui_components::uniform_list::UniformListState;
 use bmux_tui_runtime::Update;
 
@@ -292,11 +293,17 @@ impl App {
             Action::NextPane => self.cycle_focus(true),
             Action::PreviousPane => self.cycle_focus(false),
             Action::Filter => self.start_filter(),
-            Action::PaneMaximize => self.on_focused_pane(WindowCommand::Maximize),
-            Action::PaneMinimize => self.on_focused_pane(WindowCommand::Minimize),
-            Action::PaneClose => self.on_focused_pane(WindowCommand::Close),
-            Action::PaneWider => self.on_focused_pane(WindowCommand::Grow),
-            Action::PaneNarrower => self.on_focused_pane(WindowCommand::Shrink),
+            Action::PaneMaximize => self.pane_command(PanelCommand::ToggleMaximize),
+            Action::PaneMinimize => self.pane_command(PanelCommand::ToggleMinimize),
+            Action::PaneClose => self.pane_command(PanelCommand::Close),
+            Action::PaneWider => self.pane_command(PanelCommand::Grow(
+                Some(PanelGroupAxis::Horizontal),
+                crate::panes::RESIZE_STEP,
+            )),
+            Action::PaneNarrower => self.pane_command(PanelCommand::Shrink(
+                Some(PanelGroupAxis::Horizontal),
+                crate::panes::RESIZE_STEP,
+            )),
             Action::ContextMenu => self.open_context_menu_here(),
             Action::PaneLayout => {
                 self.modal = Some(Modal::Layout {
@@ -305,12 +312,16 @@ impl App {
                 Update::redraw()
             }
             Action::PaneReset => self.reset_panes(),
-            Action::PaneTaller | Action::PaneShorter => {
-                self.toast(Tone::Info, "No stacked panes here");
-                Update::redraw()
-            }
-            Action::PaneLeft => self.focus_pane(-1),
-            Action::PaneRight => self.focus_pane(1),
+            Action::PaneTaller => self.pane_command(PanelCommand::Grow(
+                Some(PanelGroupAxis::Vertical),
+                crate::panes::RESIZE_STEP / 2,
+            )),
+            Action::PaneShorter => self.pane_command(PanelCommand::Shrink(
+                Some(PanelGroupAxis::Vertical),
+                crate::panes::RESIZE_STEP / 2,
+            )),
+            Action::PaneLeft => self.pane_command(PanelCommand::Focus(Direction::Left)),
+            Action::PaneRight => self.pane_command(PanelCommand::Focus(Direction::Right)),
 
             Action::Left => self.navigate_side(false),
             Action::Right => self.navigate_side(true),
@@ -574,11 +585,6 @@ impl App {
         }
     }
 
-    fn on_focused_pane(&mut self, command: WindowCommand) -> Update<Msg> {
-        self.focused_pane()
-            .map_or_else(Update::none, |pane| self.window_command(pane, command))
-    }
-
     /// Start typing into the current screen's filter (or the run's search).
     fn start_filter(&mut self) -> Update<Msg> {
         let update = self.start_filter_box();
@@ -668,8 +674,7 @@ impl App {
                 Update::redraw()
             }
             (Screen::Runs, _) if self.runs.page.is_some() => {
-                self.focus = if right || self.panes.closed.contains(&crate::panes::PaneId::RunSteps)
-                {
+                self.focus = if right || self.panes.is_closed(crate::panes::PaneId::RunSteps) {
                     Focus::Detail
                 } else {
                     Focus::List
@@ -1235,13 +1240,9 @@ impl App {
                 let id = self.assistant.composer.take();
                 self.assistant_open(id.trim().to_owned())
             }
-            Action::AssistantWider => {
-                self.assistant.width = self.assistant.width.saturating_add(4).min(140);
-                Update::redraw()
-            }
+            Action::AssistantWider => self.resize_assistant(i32::from(crate::panes::RESIZE_STEP)),
             Action::AssistantNarrower => {
-                self.assistant.width = self.assistant.width.saturating_sub(4).max(36);
-                Update::redraw()
+                self.resize_assistant(-i32::from(crate::panes::RESIZE_STEP))
             }
             Action::AssistantScrollUp => {
                 self.assistant.scroll += 10;

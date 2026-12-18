@@ -12,7 +12,7 @@ mod graph;
 mod launch;
 mod locations;
 pub mod modals;
-mod panes;
+pub mod panes;
 pub mod pointer;
 mod runs;
 

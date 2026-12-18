@@ -56,7 +56,10 @@ pub(super) fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     ];
     title.extend(queue_spans(app, bg));
     let title = Line::from_spans(title);
-    let inner = ui::panel(cx, area, &theme, Some(&title), focused, bg);
+    let Some(inner) = super::panes::body(app, cx, crate::panes::PaneId::Runs, area, Some(&title))
+    else {
+        return;
+    };
     app.viewport_rows = usize::from(inner.height.max(1));
     let Some(runs) = app.runs.list.data.clone() else {
         placeholder(
@@ -189,7 +192,10 @@ fn summary_lines(theme: &Theme, detail: &RunDetail, width: u16) -> Vec<Line> {
 pub(super) fn preview(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     let theme = app.theme;
     let bg = panel_bg(&theme);
-    let inner = ui::panel(cx, area, &theme, None, false, bg);
+    let Some(inner) = super::panes::body(app, cx, crate::panes::PaneId::RunPreview, area, None)
+    else {
+        return;
+    };
     let Some((_, detail)) = &app.runs.preview else {
         placeholder(cx, inner, &theme, app.tick, false, None, "Select a run");
         return;
@@ -425,7 +431,11 @@ pub(super) fn steps(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             theme.muted().bg(bg),
         ),
     ]);
-    let inner = ui::panel(cx, area, &theme, Some(&title), focused, bg);
+    let Some(inner) =
+        super::panes::body(app, cx, crate::panes::PaneId::RunSteps, area, Some(&title))
+    else {
+        return;
+    };
     let Some(detail) = page.detail.data.clone() else {
         placeholder(
             cx,
@@ -486,11 +496,7 @@ pub(super) fn log(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     let bg = panel_bg(&theme);
     let tick = app.tick;
     let focused = app.focus == Focus::Detail;
-    let steps_shown = app
-        .panes
-        .frames
-        .iter()
-        .any(|f| f.id == crate::panes::PaneId::RunSteps && f.rect.width > 0);
+    let steps_shown = app.panes.shows(crate::panes::PaneId::RunSteps);
     let compute_help = {
         use crate::keymap::Action;
         let key = |a| app.keymap.key(a);
@@ -503,7 +509,7 @@ pub(super) fn log(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         .collect::<Vec<_>>()
         .join(" · ")
     };
-    let Some(page) = app.runs.page.as_mut() else {
+    let Some(page) = app.runs.page.as_ref() else {
         return;
     };
     // Without the steps pane beside it, the log names the run.
@@ -520,17 +526,18 @@ pub(super) fn log(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             ));
         }
     }
-    let log_area = ui::panel(
-        cx,
-        area,
-        &theme,
-        Some(&Line::from_spans(title)),
-        focused,
-        bg,
-    );
+    let title = Line::from_spans(title);
+    let Some(log_area) =
+        super::panes::body(app, cx, crate::panes::PaneId::RunPage, area, Some(&title))
+    else {
+        return;
+    };
     if log_area.height < 2 {
         return;
     }
+    let Some(page) = app.runs.page.as_mut() else {
+        return;
+    };
     let filtered = page.filtered();
     let mut header = vec![Span::styled(
         format!("{}/{}  ", filtered.len(), page.events.len()),

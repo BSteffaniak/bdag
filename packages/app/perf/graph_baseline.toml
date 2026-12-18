@@ -10,25 +10,25 @@
 
 [output]
 edges                      = 5371
-"frame_0.01_painted_cells" = 1263
-"frame_0.1_painted_cells"  = 3719
-"frame_0.3_painted_cells"  = 6122
-"frame_1.0_painted_cells"  = 7162
+"frame_0.01_painted_cells" = 1260
+"frame_0.1_painted_cells"  = 3716
+"frame_0.3_painted_cells"  = 6119
+"frame_1.0_painted_cells"  = 7159
 nodes                      = 3000
 regions                    = 24
 route_points               = 22824
 
 [work.debug]
-"frame_0.01_allocations" = 2316
-"frame_0.01_bytes"       = 770487
-"frame_0.1_allocations"  = 3003
-"frame_0.1_bytes"        = 486217
-"frame_0.3_allocations"  = 3920
-"frame_0.3_bytes"        = 467515
-"frame_1.0_allocations"  = 2998
-"frame_1.0_bytes"        = 365535
-layout_allocations       = 1004846
-layout_bytes             = 65266022
+"frame_0.01_allocations" = 1477
+"frame_0.01_bytes"       = 781121
+"frame_0.1_allocations"  = 2164
+"frame_0.1_bytes"        = 478411
+"frame_0.3_allocations"  = 3081
+"frame_0.3_bytes"        = 456197
+"frame_1.0_allocations"  = 2159
+"frame_1.0_bytes"        = 352473
+layout_allocations       = 1004850
+layout_bytes             = 65530134
 
 [work.release]
 "frame_0.01_allocations" = 2316
@@ -43,11 +43,11 @@ layout_allocations       = 1004846
 layout_bytes             = 65266022
 
 [timing.debug]
-"frame_0.01" = 22.98
-"frame_0.1"  = 51.19
-"frame_0.3"  = 31.86
-"frame_1.0"  = 18.02
-layout       = 572.99
+"frame_0.01" = 24.01
+"frame_0.1"  = 43.4
+"frame_0.3"  = 49.66
+"frame_1.0"  = 25.69
+layout       = 373.24
 
 [timing.release]
 "frame_0.01" = 1.86

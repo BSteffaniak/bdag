@@ -18,7 +18,11 @@ pub(super) fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     let bg = panel_bg(&theme);
     let focused = app.focus != Focus::Assistant;
     let title = Line::from_spans(vec![Span::styled("⌂ Code locations", theme.title().bg(bg))]);
-    let inner = ui::panel(cx, area, &theme, Some(&title), focused, bg);
+    let Some(inner) =
+        super::panes::body(app, cx, crate::panes::PaneId::Locations, area, Some(&title))
+    else {
+        return;
+    };
     app.viewport_rows = usize::from(inner.height.max(1));
     let Some(all) = app.locations.data.clone() else {
         placeholder(
@@ -84,7 +88,10 @@ pub(super) fn list(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect) {
 pub(super) fn detail(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     let theme = app.theme;
     let bg = panel_bg(&theme);
-    let inner = ui::panel(cx, area, &theme, None, false, bg);
+    let Some(inner) = super::panes::body(app, cx, crate::panes::PaneId::LocationDetail, area, None)
+    else {
+        return;
+    };
     let Some(l) = app.selected_location() else {
         placeholder(
             cx,
