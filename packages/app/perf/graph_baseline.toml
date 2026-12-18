@@ -19,14 +19,14 @@ regions                    = 24
 route_points               = 22824
 
 [work.debug]
-"frame_0.01_allocations" = 1477
-"frame_0.01_bytes"       = 781121
-"frame_0.1_allocations"  = 2164
-"frame_0.1_bytes"        = 478411
-"frame_0.3_allocations"  = 3081
-"frame_0.3_bytes"        = 456197
-"frame_1.0_allocations"  = 2159
-"frame_1.0_bytes"        = 352473
+"frame_0.01_allocations" = 1479
+"frame_0.01_bytes"       = 782801
+"frame_0.1_allocations"  = 2166
+"frame_0.1_bytes"        = 480091
+"frame_0.3_allocations"  = 3083
+"frame_0.3_bytes"        = 457877
+"frame_1.0_allocations"  = 2161
+"frame_1.0_bytes"        = 354153
 layout_allocations       = 1004850
 layout_bytes             = 65530134
 
@@ -43,11 +43,11 @@ layout_allocations       = 1004846
 layout_bytes             = 65266022
 
 [timing.debug]
-"frame_0.01" = 24.01
-"frame_0.1"  = 43.4
-"frame_0.3"  = 49.66
-"frame_1.0"  = 25.69
-layout       = 373.24
+"frame_0.01" = 25.8
+"frame_0.1"  = 42.74
+"frame_0.3"  = 45.51
+"frame_1.0"  = 25.93
+layout       = 361.99
 
 [timing.release]
 "frame_0.01" = 1.86

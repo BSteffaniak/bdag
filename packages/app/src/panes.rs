@@ -42,17 +42,13 @@ const ASSISTANT_WIDTH: u16 = 64;
 /// Cells a resize key moves a divider.
 pub const RESIZE_STEP: u16 = 4;
 
-/// A pane. (`Default` only because deserializing a `PanelSnapshot` asks
-/// for it.)
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
-)]
+/// A pane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PaneId {
     /// Locations and groups.
     Sidebar,
     /// The asset list or graph.
-    #[default]
     Assets,
     /// The asset detail.
     AssetDetail,

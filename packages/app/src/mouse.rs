@@ -56,15 +56,12 @@ impl App {
         if !(chrome || hover || (pressed && inside)) {
             return (None, Update::none());
         }
-        let local = if inside || chrome {
-            Point::new(
-                x.saturating_sub(body.x).min(body.width.saturating_sub(1)),
-                y.saturating_sub(body.y).min(body.height.saturating_sub(1)),
-            )
-        } else {
-            // Outside the panes: nothing is hovered.
-            Point::new(body.width, body.height)
-        };
+        // Pane coordinates; a pointer above or left of the panes stays
+        // outside them.
+        let local = Point::new(
+            x.checked_sub(body.x).unwrap_or(u16::MAX),
+            y.checked_sub(body.y).unwrap_or(u16::MAX),
+        );
         let event = Event::Mouse(MouseEvent {
             position: local,
             ..*mouse
