@@ -13,6 +13,10 @@
 //!   members (`PythonError`, `RunNotFoundError`, …) into [`ClientError`]s.
 //! * [`feeds`] tells a consumer when things change, however it finds out.
 
+// For its `tokio` feature: bmux_feeds keeps time with switchy_async, which then
+// uses the Tokio runtime the requests run on.
+use switchy_async as _;
+
 pub mod feeds;
 pub mod graphql;
 pub mod live;
@@ -479,6 +483,20 @@ impl<T> LiveStream<T> {
     pub async fn next(&mut self) -> Option<Result<T, ClientError>> {
         let item = self.receiver.recv().await?;
         Some(item.and_then(|data| (self.decode)(&data)))
+    }
+}
+
+impl<T> futures_util::Stream for LiveStream<T> {
+    type Item = Result<T, ClientError>;
+
+    fn poll_next(
+        self: Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        let this = self.get_mut();
+        this.receiver
+            .poll_recv(cx)
+            .map(|item| item.map(|item| item.and_then(|data| (this.decode)(&data))))
     }
 }
 

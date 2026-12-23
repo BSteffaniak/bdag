@@ -42,6 +42,7 @@ bmux_arrange            = { version = "0.0.1-alpha.4", default-features = false,
 bmux_clipboard          = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_color              = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_config_composition = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_feeds              = { version = "0.0.1-alpha.5", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_keyboard           = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_markdown           = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_syntax_render      = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
@@ -50,7 +51,8 @@ bmux_tui_components     = { version = "0.0.1-alpha.4", default-features = false,
 bmux_tui_runtime        = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 
 # Upstream switchy (git master; Cargo.lock pins revisions)
-switchy_http = { version = "0.6.0", default-features = false, git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+switchy_async = { version = "0.6.0", default-features = false, git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+switchy_http  = { version = "0.6.0", default-features = false, git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
 
 # Upstream bcode (git master; Cargo.lock pins revisions)
 bcode_bundled_plugins         = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
