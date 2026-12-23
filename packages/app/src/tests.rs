@@ -1428,6 +1428,76 @@ fn dragging_a_divider_resizes_and_is_saved() {
     assert_eq!(pane_width(&again, PaneId::Assets), before - 10);
 }
 
+/// Dock the assets sidebar under the list, so that one pane is above another.
+fn dock_sidebar_below(app: &mut App) {
+    use crate::panes::PaneId;
+    use bmux_tui_components::panel_layout::{Direction, Target};
+    let _ = screen(app, 160, 44);
+    let target = Target::Edge {
+        of: PaneId::Assets,
+        side: Direction::Down,
+    };
+    let layout = app.panes.layout.get_mut();
+    layout.move_panel(&PaneId::Sidebar, &target).unwrap();
+    let _ = layout.drain_events();
+    let _ = screen(app, 160, 44);
+}
+
+#[test]
+fn the_title_of_a_lower_pane_is_its_own() {
+    use crate::panes::PaneId;
+    let mut app = app_with_data("staging");
+    dock_sidebar_below(&mut app);
+    let rect = |app: &App| app.panes.frame(PaneId::Sidebar).unwrap().rect;
+    let lower = rect(&app);
+    assert!(lower.y > app.panes.frame(PaneId::Assets).unwrap().rect.y);
+    // Pressing it takes hold of the pane, not of the divider above it.
+    let title = bmux_tui::geometry::Rect::new(lower.x + 1, lower.y, 6, 1);
+    click(&mut app, title);
+    assert_eq!(app.focus, Focus::Sidebar);
+    click(&mut app, title);
+    assert_eq!(rect(&app).height, app.panes.body.height, "it maximizes");
+}
+
+#[test]
+fn a_dragged_pane_shows_where_it_would_go_over_what_is_there() {
+    use crate::panes::PaneId;
+    use bmux_tui::event::{MouseButton, MouseEventKind};
+    use bmux_tui::geometry::{Point, Rect};
+    let mut app = app_with_data("staging");
+    let _ = screen(&mut app, 160, 44);
+    let from = app.panes.frame(PaneId::AssetDetail).unwrap().rect;
+    let to = app.panes.frame(PaneId::Assets).unwrap().rect;
+    let drag = |app: &mut App, kind, x, y| {
+        let event = bmux_tui::event::MouseEvent::new(kind, Point::new(x, y));
+        let _ = app.on_event(&Event::Mouse(event));
+        let _ = screen(app, 160, 44);
+    };
+    let left = MouseButton::Left;
+    // Over a row of the list, which paints its own background.
+    let rows = |app: &App| {
+        let regions = app.regions.borrow();
+        let kind = crate::state::ListKind::Assets;
+        regions.lists.iter().find(|l| l.kind == kind).unwrap().rect
+    };
+    let middle = (to.x + to.width / 2, rows(&app).y + 1);
+    drag(&mut app, MouseEventKind::Down(left), from.x + 2, from.y);
+    drag(&mut app, MouseEventKind::Drag(left), from.x - 4, from.y + 4);
+    drag(&mut app, MouseEventKind::Drag(left), middle.0, middle.1);
+
+    let mut buffer = bmux_tui::buffer::Buffer::empty(Rect::new(0, 0, 160, 44));
+    let mut frame = bmux_tui::frame::Frame::new(&mut buffer);
+    crate::view::render(&mut app, &mut bmux_tui::paint::PaintCx::new(&mut frame));
+    let marked = Some(bdag_theme::color(app.theme.selection));
+    let marked_cells = (to.x + 2..to.right() - 2)
+        .filter(|x| {
+            let cell = buffer.get(Point::new(*x, middle.1)).unwrap();
+            cell.style.bg == marked
+        })
+        .count();
+    assert!(marked_cells > usize::from(to.width) / 2, "{marked_cells}");
+}
+
 #[test]
 fn narrow_terminals_show_the_focused_pane() {
     use crate::panes::PaneId;

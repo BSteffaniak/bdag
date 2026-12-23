@@ -717,12 +717,13 @@ impl App {
                     return Some(update);
                 }
                 let blur = self.blur_filter(mouse);
-                let (consumed, hover) = self.on_pane_mouse(mouse);
-                let update = consumed.unwrap_or_else(|| {
-                    self.on_graph_mouse(mouse)
-                        .unwrap_or_else(|| self.on_mouse(mouse))
-                        .merge(hover)
-                });
+                let (mut update, consumed) = self.on_pane_mouse(mouse);
+                if !consumed {
+                    let inside = self
+                        .on_graph_mouse(mouse)
+                        .unwrap_or_else(|| self.on_mouse(mouse));
+                    update = update.merge(inside);
+                }
                 Some(update.merge(blur))
             }
             Event::Resize(_) => Some(Update::redraw()),

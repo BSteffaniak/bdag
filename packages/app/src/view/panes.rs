@@ -7,7 +7,6 @@
 
 use bdag_theme::{Theme, Tone, color};
 use bmux_tui::chrome::BorderSet;
-use bmux_tui::composition::Column;
 use bmux_tui::geometry::Rect;
 use bmux_tui::paint::PaintCx;
 use bmux_tui::style::{Modifier, Style};
@@ -41,10 +40,12 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
         paint(app, cx, *frame);
     }
     app.panes.titling.set(false);
-    cx.paint_component(&component(app), body);
+    component(app).paint_at(cx, body);
     for frame in &bodies {
         paint(app, cx, *frame);
     }
+    // Over the bodies: the divider being dragged, where a pane would go.
+    component(app).paint_overlays_at(cx, body);
 }
 
 /// The panes component: the layout with each pane's title (as its body
@@ -63,7 +64,7 @@ pub fn component(app: &App) -> PanelLayoutComponent<'_, PaneId> {
             let mut spans = vec![Span::raw(" ")];
             spans.extend(title.spans);
             spans.push(Span::raw(" "));
-            PanelContent::new(Line::from_spans(spans), Column::new()).tab(pane.name())
+            PanelContent::painted_by_app(Line::from_spans(spans)).tab(pane.name())
         })
         .chrome(chrome(&app.theme))
         .keymap(PanelKeymap::empty())

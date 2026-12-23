@@ -214,10 +214,13 @@ fn default_root(sizes: &BTreeMap<PaneId, Size>) -> Member<PaneId> {
 fn new_layout() -> PanelLayout<PaneId> {
     let mut layout =
         PanelLayout::new(default_root(&BTreeMap::new())).with_options(PanelLayoutOptions {
+            // Over the border above a pane, never its title row: that is for
+            // dragging it, its tabs and its controls. Side by side, over both.
             divider_mode: PanelDividerMode::Overlay {
                 before: 1,
-                after: 1,
+                after: 0,
             },
+            side_by_side_overlay: Some((1, 1)),
             focus_only_below: Some(NARROW),
             ..PanelLayoutOptions::default()
         });
@@ -298,9 +301,6 @@ pub struct Panes {
     pub layout: RefCell<PanelLayout<PaneId>>,
     /// The body the panes fill (layout write-back).
     pub body: Rect,
-    /// A press on pane chrome (a title, a divider, a strip) is followed
-    /// until the button is released.
-    pub gesture: bool,
     /// Views are only gathering pane titles (see `view::panes`).
     pub titling: std::cell::Cell<bool>,
     /// Where window state is saved (`None`: not saved, as in tests).
@@ -320,7 +320,6 @@ impl Panes {
         Self {
             layout: RefCell::new(new_layout()),
             body: Rect::new(0, 0, 0, 0),
-            gesture: false,
             titling: std::cell::Cell::new(false),
             state_file,
         }
@@ -411,7 +410,7 @@ impl Panes {
 
     /// The resizable dividers laid out this frame (their handles), in
     /// terminal cells.
-    #[must_use]
+    #[cfg(test)]
     pub fn dividers(&self) -> Vec<Rect> {
         let (x, y) = (self.body.x, self.body.y);
         self.layout
