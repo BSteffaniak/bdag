@@ -22,11 +22,15 @@ serde                    = { workspace = true }
 serde_json               = { workspace = true }
 switchy_http             = { workspace = true, features = ["json", "native", "net-tokio"] }
 thiserror                = { workspace = true }
-tokio                    = { workspace = true, features = ["rt", "sync", "time"] }
+tokio                    = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tokio-tungstenite        = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = [
+    "macros",
+    "rt-multi-thread",
+    "test-util",
+] }
 
 [features]
 default = []

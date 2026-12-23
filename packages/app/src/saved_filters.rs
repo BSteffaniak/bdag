@@ -169,6 +169,12 @@ impl App {
         parsed
     }
 
+    /// The runs filter with its saved filters written out.
+    pub fn runs_filter_text(&self) -> String {
+        self.expand_filter(FilterScreen::Runs, self.runs.filter.value())
+            .0
+    }
+
     /// Save the current screen's filter: the editor, for the saved filter
     /// it already is or a new one.
     pub(crate) fn prompt_save_filter(&mut self) -> Update<Msg> {

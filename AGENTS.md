@@ -59,6 +59,11 @@ building.
   `screen_panes`, are laid out by one BMUX `PanelLayout`, and are painted by
   `view::panes` (bodies by the views, chrome by `PanelLayoutComponent`); a
   view paints only inside the rectangle it gets.
+- What changes on the server reaches the app as a feed
+  (`bdag_client::feeds`): subscribe, hold its `Attention`, react to what it
+  says. Whether a feed is pushed or asks again now and then is decided there
+  and nowhere else; the app has no refresh timers. When Dagster starts
+  pushing something, change the feed's one method.
 - Every write (UI key or assistant tool) goes through `bdag_app::actions`:
   preview → confirm modal → execute. Protected envs need the env name typed.
 - Views are pure functions of `App`; layout facts written back (visible row

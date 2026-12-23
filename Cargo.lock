@@ -3782,6 +3782,7 @@ dependencies = [
  "bdag_config",
  "bdag_graph",
  "clap",
+ "futures-util",
  "log",
  "pretty_env_logger",
  "serde_json",

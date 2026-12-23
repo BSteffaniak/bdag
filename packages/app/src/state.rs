@@ -5,6 +5,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 pub use bdag_assistant_models::{AppAction, Screen, Target};
+use bdag_client::feeds::Attention;
 use bdag_client::models::{
     AssetKey, AssetLatestInfo, AssetStatus, Backfill, CapturedLogs, Instigator, LocationStatus,
     LogLevel, PartitionStatus, RunDetail, RunEvent, RunStatus, RunSummary, Tick,
@@ -334,16 +335,10 @@ pub struct RunPage {
     pub detail: Loadable<RunDetail>,
     /// Events so far.
     pub events: Vec<RunEvent>,
-    /// Cursor for the next log page.
-    pub cursor: Option<String>,
     /// A log page is in flight.
     pub logs_loading: bool,
-    /// More events are available now.
-    pub has_more: bool,
     /// Log error.
     pub logs_error: Option<String>,
-    /// Events stream in live (no log polling).
-    pub live: bool,
     /// Keep the view at the bottom as events arrive.
     pub follow: bool,
     /// Minimum level shown.
@@ -415,11 +410,8 @@ impl RunPage {
             run_id,
             detail: Loadable::default(),
             events: Vec::new(),
-            cursor: None,
             logs_loading: false,
-            has_more: false,
             logs_error: None,
-            live: false,
             follow: true,
             level: LogLevel::Debug,
             errors_only: false,
@@ -901,9 +893,33 @@ pub struct Launch {
     pub config_source: Option<bdag_config::LoadOptions>,
 }
 
+/// The feeds of an environment, subscribed to as they are first needed and
+/// dropped with it.
+#[derive(Debug, Default)]
+pub struct Feeds {
+    /// Code locations.
+    pub locations: Option<Attention>,
+    /// The runs list, and the filter it is of.
+    pub runs: Option<(String, Attention)>,
+    /// The instance.
+    pub instance: Option<Attention>,
+    /// Sensors and schedules.
+    pub instigators: Option<Attention>,
+    /// Backfills.
+    pub backfills: Option<Attention>,
+    /// Assets.
+    pub assets: Option<Attention>,
+    /// The open run.
+    pub run: Option<Attention>,
+    /// The captured output shown.
+    pub output: Option<Attention>,
+}
+
 /// The whole application.
 #[derive(Debug)]
 pub struct App {
+    /// What is being listened to.
+    pub feeds: Feeds,
     /// Config.
     pub config: Config,
     /// Env name.
@@ -933,10 +949,6 @@ pub struct App {
     pub focus: Focus,
     /// Animation ticks.
     pub tick: u64,
-    /// Ticks since the last periodic refresh.
-    pub since_refresh: u64,
-    /// Ticks since the last log poll.
-    pub since_log_poll: u64,
     /// The terminal window has focus (polling pauses while it does not).
     pub terminal_focused: bool,
     /// The server was unreachable at the last check, and the tick of the
@@ -1055,14 +1067,13 @@ impl App {
             tab: Screen::Assets,
             focus: Focus::List,
             tick: 0,
-            since_refresh: 0,
-            since_log_poll: 0,
             terminal_focused: true,
             offline: None,
             version: Loadable::default(),
             locations: Loadable::default(),
             graph: Loadable::default(),
             latest: BTreeMap::new(),
+            feeds: Feeds::default(),
             latest_requested: BTreeMap::new(),
             latest_loading: false,
             schemas: None,

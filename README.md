@@ -229,6 +229,10 @@ while it runs, is announced when it finishes, with a desktop notification
 when the terminal is in the background (`[ui] notify = false` turns that
 off). `?` opens help at the section for what is on screen.
 
+What is on screen keeps itself up to date. An open run, its captured output
+and code locations are pushed by Dagster; the rest is checked every
+`[ui] refresh_secs` while you are looking at it.
+
 Writes (materialize, backfill, re-execute, terminate, start/stop, reload)
 always show what will happen and ask first. `--read-only` or
 `env.<name>.read_only = true` refuses them.

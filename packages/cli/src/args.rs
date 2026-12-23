@@ -85,7 +85,7 @@ pub enum Command {
         /// Only errors and failures.
         #[arg(long)]
         errors: bool,
-        /// Keep polling until the run finishes.
+        /// Keep printing events until the run finishes.
         #[arg(short, long)]
         follow: bool,
     },

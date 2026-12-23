@@ -305,9 +305,9 @@ impl AssistantTools {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UiConfig {
-    /// Seconds between refreshes of the visible screen.
+    /// How soon, in seconds, changes on the visible screen should show.
     pub refresh_secs: u64,
-    /// Seconds between log polls while following a run.
+    /// The same for an open run, when the server does not push its events.
     pub log_poll_secs: u64,
     /// Colors the terminal shows: detected from `NO_COLOR`, `COLORTERM`
     /// and `TERM` by default.

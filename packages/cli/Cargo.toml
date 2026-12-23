@@ -17,6 +17,7 @@ bdag_client = { workspace = true }
 bdag_config = { workspace = true }
 bdag_graph = { workspace = true }
 clap = { workspace = true }
+futures-util = { workspace = true }
 log = { workspace = true }
 pretty_env_logger = { workspace = true }
 serde_json = { workspace = true }

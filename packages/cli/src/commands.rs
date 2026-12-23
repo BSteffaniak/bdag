@@ -5,11 +5,13 @@ use std::io::Read as _;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
+use bdag_client::feeds::{Attention, RunChange};
 use bdag_client::models::format::{ago, duration, now};
-use bdag_client::models::{AssetLive, RunStatus, RunSummary};
+use bdag_client::models::{AssetLive, RunEvent, RunStatus, RunSummary};
 use bdag_client::{Client, ClientError, RunsFilter, SCHEMA_VERSION};
 use bdag_config::{EnvProfile, Loaded};
 use bdag_graph::{AssetGraph, Selection};
+use futures_util::StreamExt as _;
 use serde_json::Value;
 
 use crate::args::{Command, ConfigCommand};
@@ -492,59 +494,59 @@ async fn logs(ctx: &Ctx, reference: &str, errors: bool, follow: bool) -> Result<
         run.status.label(),
         run.target()
     );
+    if follow {
+        // Events as they happen, however they are found out about.
+        let within = Duration::from_secs(ctx.loaded.config.ui.log_poll_secs.max(1));
+        let attention = Attention::new(within);
+        let mut changes = client.run_feed(run.run_id.clone(), &attention);
+        let mut status = run.status;
+        while let Some(change) = changes.next().await {
+            match change {
+                RunChange::Events(page) => print_events(ctx, &page?.events, errors)?,
+                RunChange::Detail(detail) => status = (*detail)?.summary.status,
+            }
+        }
+        eprintln!("{}{}{RESET}", status_color(status), status.label());
+        return Ok(());
+    }
     let mut cursor: Option<String> = None;
     loop {
         let page = client
             .run_logs(&run.run_id, cursor.as_deref(), 1000)
             .await?;
-        for event in &page.events {
-            if errors && !event.is_failure() {
-                continue;
-            }
-            if ctx.json {
-                println!("{}", serde_json::to_string(event)?);
-                continue;
-            }
-            let when = event
-                .epoch_secs()
-                .map_or_default(bdag_client::models::format::clock);
-            let color = if event.is_failure() { RED } else { "" };
-            println!(
-                "{DIM}{when}{RESET} {color}{:<5}{RESET} {DIM}{:<28}{RESET} {}",
-                event.level.label(),
-                event.step_key.as_deref().unwrap_or("-"),
-                event.message
-            );
-            if let Some(error) = &event.error {
-                println!("{RED}{}{RESET}", error.full_message());
-                for frame in &error.stack {
-                    print!("{DIM}{frame}{RESET}");
-                }
-            }
-        }
+        print_events(ctx, &page.events, errors)?;
         cursor = Some(page.cursor);
-        if page.has_more {
+        if !page.has_more {
+            return Ok(());
+        }
+    }
+}
+
+fn print_events(ctx: &Ctx, events: &[RunEvent], errors: bool) -> Result<()> {
+    for event in events {
+        if errors && !event.is_failure() {
             continue;
         }
-        if !follow {
-            break;
+        if ctx.json {
+            println!("{}", serde_json::to_string(event)?);
+            continue;
         }
-        let status = client.run_detail(&run.run_id).await?.summary.status;
-        if status.is_finished() {
-            // One last page for events written while finishing.
-            let last = client
-                .run_logs(&run.run_id, cursor.as_deref(), 1000)
-                .await?;
-            for event in last.events {
-                println!("{} {}", event.level.label(), event.message);
+        let when = event
+            .epoch_secs()
+            .map_or_default(bdag_client::models::format::clock);
+        let color = if event.is_failure() { RED } else { "" };
+        println!(
+            "{DIM}{when}{RESET} {color}{:<5}{RESET} {DIM}{:<28}{RESET} {}",
+            event.level.label(),
+            event.step_key.as_deref().unwrap_or("-"),
+            event.message
+        );
+        if let Some(error) = &event.error {
+            println!("{RED}{}{RESET}", error.full_message());
+            for frame in &error.stack {
+                print!("{DIM}{frame}{RESET}");
             }
-            eprintln!("{}{}{RESET}", status_color(status), status.label());
-            break;
         }
-        tokio::time::sleep(Duration::from_secs(
-            ctx.loaded.config.ui.log_poll_secs.max(1),
-        ))
-        .await;
     }
     Ok(())
 }

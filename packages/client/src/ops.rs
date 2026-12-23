@@ -568,6 +568,16 @@ subscription LocationsLive {
 }
 ";
 
+/// Captured stdout/stderr growing (WebSocket subscription). Only says that it
+/// did: [`CAPTURED_LOGS`] has the text.
+pub const SUBSCRIBE_CAPTURED_LOGS: &str = r"
+subscription CapturedLogsLive($logKey: [String!]!) {
+  capturedLogs(logKey: $logKey) {
+    cursor
+  }
+}
+";
+
 /// Captured stdout/stderr for one compute-log file of a run.
 pub const CAPTURED_LOGS: &str = r"
 query CapturedLogs($runId: ID!, $fileKey: String!) {
@@ -958,7 +968,7 @@ mutation ReloadLocation($name: String!) {
 ";
 
 /// Every operation, for validation.
-pub const ALL: [&str; 37] = [
+pub const ALL: [&str; 38] = [
     ASSET_SCHEMAS,
     JOBS,
     CONDITION_EVALUATIONS,
@@ -967,6 +977,7 @@ pub const ALL: [&str; 37] = [
     ASSET_CHECK_LATEST,
     SUBSCRIBE_RUN_LOGS,
     SUBSCRIBE_LOCATIONS,
+    SUBSCRIBE_CAPTURED_LOGS,
     VERSION,
     LOCATIONS,
     ASSET_GRAPH,

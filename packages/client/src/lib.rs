@@ -11,7 +11,9 @@
 //! * [`Client`] wraps a transport with one method per operation in [`ops`],
 //!   decoding into `bdag_client_models` types and turning GraphQL error union
 //!   members (`PythonError`, `RunNotFoundError`, …) into [`ClientError`]s.
+//! * [`feeds`] tells a consumer when things change, however it finds out.
 
+pub mod feeds;
 pub mod graphql;
 pub mod live;
 pub mod ops;
@@ -585,6 +587,36 @@ impl Client {
                     message: event["message"].as_str().unwrap_or_default().to_owned(),
                 })
             },
+        })
+    }
+
+    /// A step's captured output growing. Each item only says that it did;
+    /// [`Self::captured_logs`] has the text.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClientError::Setup`] if this client has no live transport
+    /// * [`ClientError::Network`] if the connection fails
+    pub async fn captured_logs_live(
+        &self,
+        run_id: &str,
+        file_key: &str,
+    ) -> Result<LiveStream<()>, ClientError> {
+        let live = self
+            .live
+            .as_ref()
+            .ok_or_else(|| ClientError::Setup("no live transport".to_owned()))?;
+        // How Dagster names the captured output of a run.
+        let log_key = [run_id, "compute_logs", file_key];
+        let receiver = live
+            .subscribe(
+                ops::document(ops::SUBSCRIBE_CAPTURED_LOGS),
+                json!({ "logKey": log_key }),
+            )
+            .await?;
+        Ok(LiveStream {
+            receiver,
+            decode: |_| Ok(()),
         })
     }
 

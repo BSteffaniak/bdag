@@ -145,7 +145,9 @@ impl App {
                     Ok(client) => {
                         self.client = Some(client);
                         self.env = profile;
-                        update = update.merge(self.reload_current());
+                        // Everything is heard through the new client.
+                        self.feeds = crate::state::Feeds::default();
+                        update = update.merge(self.listen());
                     }
                     Err(e) => notes.push(format!("{}: {e}", self.env_name)),
                 }
@@ -244,45 +246,24 @@ impl App {
             }
             Msg::Locations(result) => {
                 let deployed = self.deployed_locations(&result);
+                for (name, error) in self.failed_locations(&result) {
+                    self.toast(Tone::Error, format!("{name}: {error}"));
+                }
                 self.locations.finish(result);
+                // Jobs change with the code locations.
+                let jobs = self.with_client(crate::tasks::jobs);
                 if deployed.is_empty() || self.graph.loading {
-                    return Update::redraw();
+                    return jobs;
                 }
                 self.toast(
                     Tone::Info,
                     format!("{} changed: reloading the assets", deployed.join(", ")),
                 );
-                self.reload_graph().merge(Update::redraw())
+                self.reload_graph().merge(jobs)
             }
             Msg::GraphLayout(visible, layout) => self.graph_layout_done(visible, layout),
-            Msg::RunLiveEnded(run_id) => {
-                if let Some(page) = self.runs.page.as_mut()
-                    && page.run_id == run_id
-                {
-                    page.live = false;
-                    page.logs_loading = false;
-                }
-                Update::redraw()
-            }
-            Msg::LocationChanged(event) => {
-                let tone = if event.kind.contains("ERROR") {
-                    Tone::Error
-                } else {
-                    Tone::Info
-                };
-                let what = if event.message.is_empty() {
-                    event.kind.to_lowercase().replace('_', " ")
-                } else {
-                    event.message.clone()
-                };
-                self.toast(tone, format!("{}: {what}", event.location));
-                let mut update = self.reload_locations();
-                if event.kind == "LOCATION_UPDATED" {
-                    update = update.merge(self.reload_graph());
-                }
-                update
-            }
-            Msg::LocationsLiveEnded => Update::none(),
+            Msg::AssetsChanged if self.tab == Screen::Assets => self.reload_current(),
+            Msg::AssetsChanged => Update::none(),
             Msg::Graph(result) => {
                 match result {
                     Ok(nodes) => self.replace_graph(AssetGraph::new(nodes)),
@@ -435,16 +416,7 @@ impl App {
             }
             Msg::PreviousRun(run_id, result) => self.show_comparison(&run_id, result),
             Msg::PartitionSpaces(request, result) => self.partition_spaces_loaded(request, result),
-            Msg::RunLogs(run_id, _)
-                if self.runs.page.as_ref().is_none_or(|p| p.run_id != run_id) =>
-            {
-                // A page that is no longer open: stop its live stream.
-                Update::none().cancel_subscription(bmux_tui_runtime::SubscriptionKey::new(
-                    crate::tasks::RUN_LOGS_LIVE,
-                ))
-            }
             Msg::RunLogs(run_id, result) => {
-                let mut more = false;
                 if let Some(page) = self.runs.page.as_mut()
                     && page.run_id == run_id
                 {
@@ -452,10 +424,8 @@ impl App {
                     match result {
                         Ok(logs) => {
                             page.events.extend(logs.events);
-                            page.cursor = Some(logs.cursor);
-                            page.has_more = logs.has_more;
+                            page.logs_loading = logs.has_more;
                             page.logs_error = None;
-                            more = logs.has_more;
                             if page.follow {
                                 page.log_cursor = page.filtered().len().saturating_sub(1);
                             } else if page.status().is_some_and(RunStatus::is_finished)
@@ -471,23 +441,6 @@ impl App {
                         }
                         Err(e) => page.logs_error = Some(e),
                     }
-                }
-                // Caught up on an active run: stream the rest live.
-                if !more
-                    && let Some(client) = self.client.clone().filter(bdag_client::Client::has_live)
-                    && let Some(page) = self.runs.page.as_mut()
-                    && page.run_id == run_id
-                    && !page.live
-                    && page.logs_error.is_none()
-                    && page.status().is_none_or(RunStatus::is_active)
-                {
-                    page.live = true;
-                    let cursor = page.cursor.clone();
-                    return Update::redraw()
-                        .with_subscription(crate::tasks::run_logs_live(&client, run_id, cursor));
-                }
-                if more {
-                    return self.poll_run_logs();
                 }
                 Update::redraw()
             }
@@ -584,7 +537,26 @@ impl App {
         self.graph.finish(Ok(std::sync::Arc::new(graph)));
     }
 
-    /// Code locations whose code changed since the last poll (a new version
+    /// Code locations that cannot be loaded and could before, with why.
+    fn failed_locations(
+        &self,
+        result: &Result<Vec<bdag_client::models::LocationStatus>, String>,
+    ) -> Vec<(String, String)> {
+        let (Some(old), Ok(new)) = (&self.locations.data, result) else {
+            return Vec::new();
+        };
+        let failed_before = |name: &str| old.iter().any(|l| l.name == name && l.error.is_some());
+        new.iter()
+            .filter(|l| !failed_before(&l.name))
+            .filter_map(|l| {
+                let error = l.error.as_ref()?;
+                let line = error.message.trim().lines().next().unwrap_or_default();
+                Some((l.name.clone(), line.to_owned()))
+            })
+            .collect()
+    }
+
+    /// Code locations whose code changed since they were last heard of (a new version
     /// key or load time, or a location added or removed), when the asset
     /// graph was already loaded from the old ones.
     fn deployed_locations(
@@ -622,8 +594,6 @@ impl App {
 
     pub fn on_tick(&mut self) -> Update<Msg> {
         self.tick += 1;
-        self.since_refresh += 1;
-        self.since_log_poll += 1;
         let before = self.toasts.len();
         let tick = self.tick;
         self.toasts.retain(|t| t.expires_at > tick);
@@ -638,7 +608,7 @@ impl App {
             } else {
                 Update::none()
             };
-        // Unreachable: one banner, retries with backoff, no other polling.
+        // Unreachable: one banner, retries with backoff, nothing else.
         let health = self
             .client
             .as_ref()
@@ -656,34 +626,13 @@ impl App {
         }
         if self.offline.take().is_some() {
             self.toast(Tone::Success, format!("Reconnected to {}", self.env_name));
-            self.since_refresh = 0;
             return update
                 .merge(self.reload_current())
                 .merge(self.reload_runs())
                 .merge(self.reload_locations());
         }
-        // In the background: keep animations, skip polling.
-        if !self.terminal_focused {
-            return update;
-        }
-        update = update.merge(self.graph_tick());
-        if self.since_log_poll >= self.config.ui.log_poll_secs.max(1) * TICKS_PER_SEC {
-            self.since_log_poll = 0;
-            update = update.merge(self.poll_run_logs());
-        }
-        if self.since_refresh >= self.config.ui.refresh_secs.max(5) * TICKS_PER_SEC {
-            self.since_refresh = 0;
-            if self.modal.is_none() {
-                // Code locations too: a changed version (a deploy) reloads
-                // the asset graph (see `Msg::Locations`).
-                update = update
-                    .merge(self.reload_current())
-                    .merge(self.reload_locations());
-                if self.tab != Screen::Runs {
-                    // The header's active-run count stays fresh everywhere.
-                    update = update.merge(self.reload_runs());
-                }
-            }
+        if self.terminal_focused {
+            update = update.merge(self.graph_tick());
         }
         update
     }
@@ -733,9 +682,8 @@ impl App {
             }
             Event::Focus(bmux_tui::event::FocusEvent::Gained) => {
                 self.terminal_focused = true;
-                // Catch up on what changed while away.
-                self.since_refresh = 0;
-                Some(self.reload_current().merge(Update::redraw()))
+                // The feeds catch up on what changed while away.
+                Some(Update::redraw())
             }
             _ => Some(Update::none()),
         }

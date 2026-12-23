@@ -61,12 +61,8 @@ pub enum Msg {
     ),
     /// A page of a run's log.
     RunLogs(String, Result<LogsPage, String>),
-    /// The live log stream of a run ended (polling takes over).
-    RunLiveEnded(String),
-    /// A code location changed state.
-    LocationChanged(bdag_client::LocationEvent),
-    /// The code location stream ended.
-    LocationsLiveEnded,
+    /// Assets may have changed: ask about the ones on screen.
+    AssetsChanged,
     /// The config files changed and were loaded again.
     ConfigReloaded(Result<bdag_config::Loaded, String>),
     /// Captured output for (run, step).

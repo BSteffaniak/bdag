@@ -4,16 +4,22 @@ use std::time::{Duration, Instant};
 
 use bdag_assistant_models::{Screen, Target};
 use bdag_client::Client;
+use bdag_client::feeds::Attention;
 use bdag_client::models::{AssetKey, AssetLatestInfo, AssetLive, RunStatus};
 use bdag_theme::Tone;
-use bmux_tui_runtime::Update;
+use bmux_tui_runtime::{Subscription, Update};
 
 use crate::msg::Msg;
-use crate::state::{App, AssetTab, Focus, Loadable, RunPage, Scope};
+use crate::state::{App, AssetTab, Feeds, Focus, Loadable, RunPage, Scope};
 use crate::tasks;
 
 /// Latest status older than this is fetched again when visible.
 const LATEST_TTL: Duration = Duration::from_secs(30);
+
+/// How soon changes on a screen should be known, from `ui.refresh_secs`.
+fn within(refresh_secs: u64) -> Duration {
+    Duration::from_secs(refresh_secs.max(5))
+}
 
 impl App {
     pub(crate) fn with_client(
@@ -34,25 +40,107 @@ impl App {
             return Update::redraw();
         }
         self.version.start();
+        // Those of another environment end here.
+        self.feeds = Feeds::default();
         let mut update = self.with_client(tasks::version);
-        if let Some(client) = self.client.as_ref().filter(|c| c.has_live()) {
-            update = update.with_subscription(tasks::locations_live(client));
-        }
-        update = update
-            .merge(self.reload_locations())
-            .merge(self.reload_graph())
+        update = update.merge(self.reload_graph()).merge(self.listen());
+        update.merge(self.start_assistant())
+    }
+
+    /// Subscribe to everything the environment tells (or have it all check
+    /// for changes now).
+    pub fn listen(&mut self) -> Update<Msg> {
+        self.reload_locations()
             .merge(self.reload_runs())
             .merge(self.reload_instigators())
-            .merge(self.reload_backfills());
-        update.merge(self.start_assistant())
+            .merge(self.reload_backfills())
+            .merge(self.listen_to_assets())
+    }
+
+    /// Have one of the feeds check for changes now, subscribing to it first if
+    /// need be.
+    fn check(
+        &mut self,
+        feed: impl FnOnce(&mut Feeds) -> &mut Option<Attention>,
+        subscribe: impl FnOnce(&Client, &Attention) -> Subscription<Msg>,
+    ) -> Update<Msg> {
+        let Some(client) = &self.client else {
+            return Update::redraw();
+        };
+        let feed = feed(&mut self.feeds);
+        if let Some(attention) = feed {
+            attention.check();
+            return Update::redraw();
+        }
+        let attention = Attention::new(within(self.config.ui.refresh_secs));
+        let subscription = subscribe(client, &attention);
+        *feed = Some(attention);
+        Update::redraw().with_subscription(subscription)
+    }
+
+    /// Tell the feeds what anyone is looking at, and how fresh it should be.
+    /// Cheap when nothing changed; called after every event.
+    pub fn pay_attention(&mut self) {
+        // A closed page needs nothing more.
+        if self.runs.page.is_none() {
+            self.feeds.run = None;
+        }
+        let page = self.runs.page.as_ref();
+        if page.is_none_or(|p| p.compute.is_none()) {
+            self.feeds.output = None;
+        }
+        let running = page.is_some_and(|p| p.status().is_none_or(RunStatus::is_active));
+        // Unreachable, only the reconnection attempts ask anything. Lists do
+        // not change under an open dialog.
+        let here = self.terminal_focused && self.offline.is_none();
+        let lists = here && self.modal.is_none();
+        let ui = &self.config.ui;
+        let (list, log) = (
+            within(ui.refresh_secs),
+            Duration::from_secs(ui.log_poll_secs.max(1)),
+        );
+        let feeds = &self.feeds;
+        let runs = feeds.runs.as_ref().map(|(_, attention)| attention);
+        for (feed, looking, within) in [
+            // The header shows runs and the queue everywhere; a changed
+            // location (a deploy) reloads the asset graph.
+            (feeds.locations.as_ref(), lists, list),
+            (runs, lists, list),
+            (feeds.instance.as_ref(), lists, list),
+            (
+                feeds.instigators.as_ref(),
+                lists && self.tab == Screen::Automation,
+                list,
+            ),
+            (
+                feeds.backfills.as_ref(),
+                lists && self.tab == Screen::Backfills,
+                list,
+            ),
+            (
+                feeds.assets.as_ref(),
+                lists && self.tab == Screen::Assets,
+                list,
+            ),
+            (feeds.run.as_ref(), here, log),
+            (feeds.output.as_ref(), here && running, log),
+        ] {
+            if let Some(attention) = feed {
+                attention.set_within(within);
+                attention.set_looking(looking);
+            }
+        }
     }
 
     /// Reload the code locations.
     pub fn reload_locations(&mut self) -> Update<Msg> {
         self.locations.start();
-        // Jobs change with the code locations.
-        self.with_client(tasks::locations)
-            .merge(self.with_client(tasks::jobs))
+        self.check(|f| &mut f.locations, tasks::locations)
+    }
+
+    /// Hear when assets may have changed.
+    fn listen_to_assets(&mut self) -> Update<Msg> {
+        self.check(|f| &mut f.assets, tasks::assets)
     }
 
     /// Reload the asset graph.
@@ -64,22 +152,38 @@ impl App {
     /// Reload runs with the filter's server-side parts.
     pub fn reload_runs(&mut self) -> Update<Msg> {
         self.runs.list.start();
-        let filter = self.runs_parsed().filter;
+        let filter = self.runs_filter_text();
+        // Another filter is another list.
+        if self.feeds.runs.as_ref().is_some_and(|(f, _)| *f != filter) {
+            self.feeds.runs = None;
+        }
+        let update = match (&self.feeds.runs, &self.client) {
+            (Some((_, attention)), _) => {
+                attention.check();
+                Update::redraw()
+            }
+            (None, Some(client)) => {
+                let attention = Attention::new(within(self.config.ui.refresh_secs));
+                let runs = tasks::runs(client, filter.clone(), &attention);
+                self.feeds.runs = Some((filter, attention));
+                Update::redraw().with_subscription(runs)
+            }
+            (None, None) => Update::redraw(),
+        };
         // The queue and daemons refresh with the runs (the header shows both).
-        self.with_client(|c| tasks::runs(c, filter))
-            .merge(self.with_client(tasks::instance))
+        update.merge(self.check(|f| &mut f.instance, tasks::instance))
     }
 
     /// Reload sensors and schedules.
     pub fn reload_instigators(&mut self) -> Update<Msg> {
         self.automation.list.start();
-        self.with_client(tasks::instigators)
+        self.check(|f| &mut f.instigators, tasks::instigators)
     }
 
     /// Reload backfills.
     pub fn reload_backfills(&mut self) -> Update<Msg> {
         self.backfills.list.start();
-        self.with_client(tasks::backfills)
+        self.check(|f| &mut f.backfills, tasks::backfills)
     }
 
     /// Refresh what the current tab shows.
@@ -95,16 +199,10 @@ impl App {
                 update
             }
             Screen::Runs => {
-                let mut update = self.reload_runs();
-                if let Some(page) = &self.runs.page {
-                    let id = page.run_id.clone();
-                    update = update.with_command_opt(
-                        self.client
-                            .as_ref()
-                            .map(|c| tasks::run_detail(c, id, "run-page")),
-                    );
+                if let Some(run) = &self.feeds.run {
+                    run.check();
                 }
-                update
+                self.reload_runs()
             }
             Screen::Automation => self.reload_instigators(),
             Screen::Backfills => self.reload_backfills(),
@@ -329,60 +427,17 @@ impl App {
         page.detail.start();
         page.logs_loading = true;
         self.runs.page = Some(page);
-        let Some(client) = self.client.clone() else {
-            return Update::redraw();
-        };
-        Update::redraw()
-            .with_command(tasks::run_detail(&client, run_id.clone(), "run-page"))
-            .with_command(tasks::run_logs(&client, run_id, None))
-            .cancel_subscription(bmux_tui_runtime::SubscriptionKey::new(tasks::RUN_LOGS_LIVE))
-    }
-
-    /// Poll the open run's log if it is still going (or has more pages).
-    pub fn poll_run_logs(&mut self) -> Update<Msg> {
-        let Some(client) = self.client.clone() else {
-            return Update::none();
-        };
-        let Some(page) = self.runs.page.as_mut() else {
-            return Update::none();
-        };
-        let active = page.status().is_none_or(RunStatus::is_active);
-        if page.live {
-            // Events stream in; only the run's status needs refreshing.
-            return if active {
-                Update::none().with_command(tasks::run_detail(
-                    &client,
-                    page.run_id.clone(),
-                    "run-page",
-                ))
-            } else {
-                Update::none()
-            };
-        }
-        if page.logs_loading {
-            return Update::none();
-        }
-        if !active && !page.has_more {
-            return Update::none();
-        }
-        page.logs_loading = true;
-        let mut update = Update::none().with_command(tasks::run_logs(
-            &client,
-            page.run_id.clone(),
-            page.cursor.clone(),
-        ));
-        if active {
-            update =
-                update.with_command(tasks::run_detail(&client, page.run_id.clone(), "run-page"));
-        }
-        update
+        // The page before it, if any, is not listened to any more.
+        self.feeds.run = None;
+        self.feeds.output = None;
+        self.check(
+            |f| &mut f.run,
+            |client, attention| tasks::run(client, run_id, attention),
+        )
     }
 
     /// Load captured output for the selected step.
     pub fn load_compute(&mut self) -> Update<Msg> {
-        let Some(client) = self.client.clone() else {
-            return Update::none();
-        };
         let Some(page) = self.runs.page.as_mut() else {
             return Update::none();
         };
@@ -402,7 +457,12 @@ impl App {
         loading.start();
         page.compute = Some((step.clone(), loading));
         page.compute_scroll = 0;
-        Update::redraw().with_command(tasks::compute(&client, page.run_id.clone(), step, file_key))
+        let run_id = page.run_id.clone();
+        self.feeds.output = None;
+        self.check(
+            |f| &mut f.output,
+            |client, attention| tasks::output(client, run_id, step, file_key, attention),
+        )
     }
 
     // -- Automation -------------------------------------------------------
@@ -638,23 +698,6 @@ pub fn filter_problems(app: &App) -> Vec<String> {
         Screen::Assets => app.asset_selection().1,
         Screen::Runs if app.runs.page.is_none() => app.runs_parsed().problems,
         _ => Vec::new(),
-    }
-}
-
-/// The selection without `status:` terms.
-/// `Update` helpers.
-pub trait UpdateExt {
-    /// Add a command when there is one.
-    #[must_use]
-    fn with_command_opt(self, command: Option<bmux_tui_runtime::Command<Msg>>) -> Self;
-}
-
-impl UpdateExt for Update<Msg> {
-    fn with_command_opt(self, command: Option<bmux_tui_runtime::Command<Msg>>) -> Self {
-        match command {
-            Some(c) => self.with_command(c),
-            None => self,
-        }
     }
 }
 

@@ -35,7 +35,7 @@ impl Program for BdagProgram {
     type Error = std::io::Error;
 
     fn update(&mut self, event: RuntimeEvent<Msg>) -> Result<Update<Msg>, std::io::Error> {
-        Ok(match event {
+        let update = match event {
             RuntimeEvent::Terminal(event) => self.app.on_event(&event).unwrap_or_else(Update::exit),
             RuntimeEvent::Message(Msg::InputError(error)) => return Err(error),
             RuntimeEvent::Message(msg) => self.app.on_message(msg),
@@ -43,7 +43,9 @@ impl Program for BdagProgram {
                 self.app.on_graph_frame()
             }
             RuntimeEvent::Timer(_) => Update::none(),
-        })
+        };
+        self.app.pay_attention();
+        Ok(update)
     }
 }
 

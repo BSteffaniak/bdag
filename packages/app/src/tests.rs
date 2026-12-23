@@ -1920,30 +1920,52 @@ async fn one_banner_while_unreachable_then_recovery() {
     assert!(text.contains("DISCONNECTED"), "{text}");
     assert!(text.contains("retrying in 2s"), "{text}");
     assert!(text.contains("connection refused"), "{text}");
-    // Polling stops while unreachable: no periodic refresh fires.
-    app.since_refresh = 10_000;
-    let _ = app.on_tick();
-    assert!(app.since_refresh > 0, "the refresh did not run");
+    // Nothing else is asked while unreachable.
+    let attention = bdag_client::feeds::Attention::new(std::time::Duration::from_secs(5));
+    app.feeds.locations = Some(attention);
+    app.pay_attention();
+    let looking = |app: &App| app.feeds.locations.as_ref().unwrap().is_looking();
+    assert!(!looking(&app));
 
     canned.set("Version", Ok(serde_json::json!({"version": "1.13.26"})));
     let _ = client.version().await;
     let _ = app.on_tick();
-    assert!(app.offline.is_none());
+    app.pay_attention();
+    assert!(app.offline.is_none() && looking(&app));
     assert!(app.toasts.iter().any(|t| t.text.contains("Reconnected")));
     let text = screen(&mut app, 160, 44);
     assert!(!text.contains("DISCONNECTED"), "{text}");
 }
 
 #[test]
-fn polling_pauses_in_the_background_and_statuses_age_out() {
+fn feeds_hear_who_is_looking_and_statuses_age_out() {
     let mut app = app_with_data("staging");
     let _ = screen(&mut app, 160, 44);
+    let attention = || {
+        let minute = std::time::Duration::from_mins(1);
+        Some(bdag_client::feeds::Attention::new(minute))
+    };
+    app.feeds.locations = attention();
+    app.feeds.backfills = attention();
+    let looking = |app: &mut App| {
+        app.pay_attention();
+        let feeds = [&app.feeds.locations, &app.feeds.backfills];
+        feeds.map(|f| f.as_ref().unwrap().is_looking())
+    };
+    assert_eq!(looking(&mut app), [true, false], "only what is on screen");
     let _ = app.on_event(&Event::Focus(bmux_tui::event::FocusEvent::Lost));
-    app.since_refresh = 10_000;
-    let _ = app.on_tick();
-    assert!(app.since_refresh > 10_000, "no refresh while unfocused");
+    assert_eq!(
+        looking(&mut app),
+        [false, false],
+        "nobody in the background"
+    );
     let _ = app.on_event(&Event::Focus(bmux_tui::event::FocusEvent::Gained));
-    assert_eq!(app.since_refresh, 0, "refocusing refreshes at once");
+    app.tab = Screen::Backfills;
+    assert_eq!(looking(&mut app), [true, true]);
+    app.modal = Some(Modal::Help { scroll: 0 });
+    assert_eq!(looking(&mut app), [false, false], "lists hold still");
+    app.modal = None;
+    app.tab = Screen::Assets;
 
     // A periodic refresh keeps fresh statuses; an explicit one refetches.
     let key = AssetKey::parse("bronze/eu/orders/orders_raw");
@@ -2018,6 +2040,21 @@ async fn live_subscriptions() {
         .await
         .expect("locations subscription");
     println!("locations subscription open");
+
+    // Output is pushed for a step that has any.
+    let captured = first.events.iter().find_map(|e| e.file_key.clone());
+    let Some(file) = captured.or_else(|| first.events.iter().find_map(|e| e.step_key.clone()))
+    else {
+        println!("no step yet: output not checked");
+        return;
+    };
+    let mut output = client
+        .captured_logs_live(&run.run_id, &file)
+        .await
+        .expect("output subscription");
+    let pushed = tokio::time::timeout(std::time::Duration::from_secs(20), output.next()).await;
+    println!("output push for {file}: {pushed:?}");
+    assert!(matches!(pushed, Ok(Some(Ok(())))));
 }
 
 #[test]
@@ -5535,4 +5572,33 @@ async fn live_asset_runs() {
             run.launched_by()
         );
     }
+}
+
+#[tokio::test]
+async fn an_open_run_is_listened_to_until_it_is_closed() {
+    let mut app = app_with_data("staging");
+    let canned = bdag_client::testing::Canned::new();
+    app.client = Some(bdag_client::Client::new(std::sync::Arc::new(canned)));
+    app.runs.page = None;
+    let update = app.open_run_page("r1".to_owned());
+    assert_eq!(update.subscriptions.len(), 1);
+    app.pay_attention();
+    assert!(app.feeds.run.is_some());
+    // The same run again, from the start; then closed.
+    assert_eq!(app.open_run_page("r1".to_owned()).subscriptions.len(), 1);
+    app.runs.page = None;
+    app.pay_attention();
+    assert!(app.feeds.run.is_none());
+}
+
+#[tokio::test]
+async fn another_runs_filter_is_another_list_and_the_same_one_is_checked() {
+    let mut app = app_with_data("staging");
+    let canned = bdag_client::testing::Canned::new();
+    app.client = Some(bdag_client::Client::new(std::sync::Arc::new(canned)));
+    // The runs and the instance.
+    assert_eq!(app.reload_runs().subscriptions.len(), 2);
+    assert_eq!(app.reload_runs().subscriptions.len(), 0);
+    app.runs.filter.set("failure created:<2h");
+    assert_eq!(app.reload_runs().subscriptions.len(), 1);
 }

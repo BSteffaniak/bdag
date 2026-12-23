@@ -8,10 +8,12 @@ use std::future::Future;
 use std::sync::{Arc, OnceLock};
 
 use bdag_assistant_models::AppAction;
+use bdag_client::feeds::{Attention, Feed, RunChange};
 use bdag_client::models::AssetKey;
 use bdag_client::{BackfillPartitions, BackfillRequest, Client, ReexecuteStrategy, RunsFilter};
 use bdag_graph::AssetGraph;
 use bmux_tui_runtime::{Command, CommandKey, Subscription, SubscriptionKey};
+use futures_util::StreamExt as _;
 
 use crate::msg::{Msg, Reply};
 
@@ -82,38 +84,79 @@ where
     })
 }
 
-/// Stream a run's events from `cursor`; ends with [`Msg::RunLiveEnded`].
-pub fn run_logs_live(client: &Client, run_id: String, cursor: Option<String>) -> Subscription<Msg> {
-    let client = client.clone();
-    live(RUN_LOGS_LIVE, move |tx| async move {
-        if let Ok(mut stream) = client.run_logs_live(&run_id, cursor.as_deref()).await {
-            while let Some(item) = stream.next().await {
-                let failed = item.is_err();
-                let msg = Msg::RunLogs(run_id.clone(), item.map_err(|e| e.to_string()));
-                if tx.send(msg).await.is_err() || failed {
-                    break;
-                }
+/// Pass a feed on, as messages, until it ends.
+fn feed<T: Send + 'static>(
+    key: &str,
+    mut feed: Feed<T>,
+    msg: impl Fn(T) -> Msg + Send + 'static,
+) -> Subscription<Msg> {
+    live(key, move |tx| async move {
+        while let Some(item) = feed.next().await {
+            if tx.send(msg(item)).await.is_err() {
+                return;
             }
         }
-        let _ = tx.send(Msg::RunLiveEnded(run_id)).await;
     })
 }
 
-/// The live run-log subscription's key (one at a time: the open run page).
-pub const RUN_LOGS_LIVE: &str = "run-logs-live";
+/// The code locations.
+pub fn locations(client: &Client, attention: &Attention) -> Subscription<Msg> {
+    let locations = client.locations_feed(attention);
+    feed("locations", locations, |r| Msg::Locations(tracked(r)))
+}
 
-/// Code location state changes; ends with [`Msg::LocationsLiveEnded`].
-pub fn locations_live(client: &Client) -> Subscription<Msg> {
-    let client = client.clone();
-    live("locations-live", move |tx| async move {
-        if let Ok(mut stream) = client.locations_live().await {
-            while let Some(Ok(event)) = stream.next().await {
-                if tx.send(Msg::LocationChanged(event)).await.is_err() {
-                    return;
-                }
-            }
-        }
-        let _ = tx.send(Msg::LocationsLiveEnded).await;
+/// The runs passing `filter`, a filter's text.
+pub fn runs(client: &Client, filter: String, attention: &Attention) -> Subscription<Msg> {
+    // Read again each time: `created:<2h` means two hours before now.
+    let filter = move || crate::runs_filter::parse(&filter, crate::nav::now()).filter;
+    let runs = client.runs_feed(filter, 200, attention);
+    feed("runs", runs, |r| Msg::Runs(tracked(r)))
+}
+
+/// The instance: daemons, the run queue, concurrency pools.
+pub fn instance(client: &Client, attention: &Attention) -> Subscription<Msg> {
+    let instance = client.instance_feed(attention);
+    feed("instance", instance, |r| Msg::Instance(tracked(r)))
+}
+
+/// Sensors and schedules.
+pub fn instigators(client: &Client, attention: &Attention) -> Subscription<Msg> {
+    let instigators = client.instigators_feed(5, attention);
+    feed("instigators", instigators, |r| Msg::Instigators(tracked(r)))
+}
+
+/// Backfills.
+pub fn backfills(client: &Client, attention: &Attention) -> Subscription<Msg> {
+    let backfills = client.backfills_feed(100, attention);
+    feed("backfills", backfills, |r| Msg::Backfills(tracked(r)))
+}
+
+/// Assets that may have changed.
+pub fn assets(client: &Client, attention: &Attention) -> Subscription<Msg> {
+    let assets = client.assets_feed(attention);
+    feed("assets", assets, |()| Msg::AssetsChanged)
+}
+
+/// Everything that happens to a run.
+pub fn run(client: &Client, run_id: String, attention: &Attention) -> Subscription<Msg> {
+    let changes = client.run_feed(run_id.clone(), attention);
+    feed("run", changes, move |change| match change {
+        RunChange::Detail(detail) => Msg::RunDetail(run_id.clone(), tracked(*detail)),
+        RunChange::Events(page) => Msg::RunLogs(run_id.clone(), tracked(page)),
+    })
+}
+
+/// Captured stdout/stderr of a step.
+pub fn output(
+    client: &Client,
+    run_id: String,
+    step: String,
+    file_key: String,
+    attention: &Attention,
+) -> Subscription<Msg> {
+    let output = client.output_feed(run_id.clone(), file_key, attention);
+    feed("output", output, move |r| {
+        Msg::Compute(run_id.clone(), step.clone(), tracked(r))
     })
 }
 
@@ -190,16 +233,6 @@ pub fn version(client: &Client) -> Command<Msg> {
     let client = client.clone();
     Command::replace(CommandKey::new("version"), async move {
         on_tokio(async move { Some(Msg::Version(tracked(client.version().await))) })
-            .await
-            .flatten()
-    })
-}
-
-/// Code locations.
-pub fn locations(client: &Client) -> Command<Msg> {
-    let client = client.clone();
-    Command::replace(CommandKey::new("locations"), async move {
-        on_tokio(async move { Some(Msg::Locations(tracked(client.locations().await))) })
             .await
             .flatten()
     })
@@ -316,16 +349,6 @@ pub fn asset_runs(client: &Client, key: AssetKey, known: Vec<String>) -> Command
     })
 }
 
-/// The runs list.
-pub fn runs(client: &Client, filter: RunsFilter) -> Command<Msg> {
-    let client = client.clone();
-    Command::replace(CommandKey::new("runs"), async move {
-        on_tokio(async move { Some(Msg::Runs(tracked(client.runs(&filter, None, 200).await))) })
-            .await
-            .flatten()
-    })
-}
-
 /// A run's detail.
 pub fn run_detail(client: &Client, run_id: String, key: &str) -> Command<Msg> {
     let client = client.clone();
@@ -370,45 +393,6 @@ pub fn previous_run(client: &Client, run: bdag_client::models::RunSummary) -> Co
     })
 }
 
-/// The next page of a run's log.
-pub fn run_logs(client: &Client, run_id: String, cursor: Option<String>) -> Command<Msg> {
-    let client = client.clone();
-    Command::start_if_idle(CommandKey::new("run-logs"), async move {
-        on_tokio(async move {
-            let result = client
-                .run_logs(&run_id, cursor.as_deref(), 2000)
-                .await
-                .map_err(failed);
-            Some(Msg::RunLogs(run_id, result))
-        })
-        .await
-        .flatten()
-    })
-}
-
-/// Captured stdout/stderr for a step.
-pub fn compute(client: &Client, run_id: String, step: String, file_key: String) -> Command<Msg> {
-    let client = client.clone();
-    Command::replace(CommandKey::new("compute"), async move {
-        on_tokio(async move {
-            let result = tracked(client.captured_logs(&run_id, &file_key).await);
-            Some(Msg::Compute(run_id, step, result))
-        })
-        .await
-        .flatten()
-    })
-}
-
-/// Sensors and schedules.
-pub fn instigators(client: &Client) -> Command<Msg> {
-    let client = client.clone();
-    Command::replace(CommandKey::new("instigators"), async move {
-        on_tokio(async move { Some(Msg::Instigators(tracked(client.instigators(5).await))) })
-            .await
-            .flatten()
-    })
-}
-
 /// More ticks for one instigator.
 pub fn ticks(
     client: &Client,
@@ -430,31 +414,11 @@ pub fn ticks(
     })
 }
 
-/// Backfills.
-pub fn backfills(client: &Client) -> Command<Msg> {
-    let client = client.clone();
-    Command::replace(CommandKey::new("backfills"), async move {
-        on_tokio(async move { Some(Msg::Backfills(tracked(client.backfills(None, 100).await))) })
-            .await
-            .flatten()
-    })
-}
-
 /// Every job.
 pub fn jobs(client: &Client) -> Command<Msg> {
     let client = client.clone();
     Command::replace(CommandKey::new("jobs"), async move {
         on_tokio(async move { Some(Msg::Jobs(tracked(client.jobs().await))) })
-            .await
-            .flatten()
-    })
-}
-
-/// The instance: daemons, the run queue, concurrency pools.
-pub fn instance(client: &Client) -> Command<Msg> {
-    let client = client.clone();
-    Command::replace(CommandKey::new("instance"), async move {
-        on_tokio(async move { Some(Msg::Instance(tracked(client.instance().await))) })
             .await
             .flatten()
     })
