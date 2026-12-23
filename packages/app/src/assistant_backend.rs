@@ -68,7 +68,7 @@ impl App {
 
 #[cfg(feature = "assistant")]
 mod backend {
-    use bdag_assistant::{Assistant, AssistantOptions, EnvContext};
+    use bdag_assistant::{Assistant, AssistantOptions, EnvContext, attach, blocks};
     use bdag_assistant_models::AssistantEvent;
     use bdag_theme::Tone;
     use bmux_tui_runtime::{Command, CommandKey, Update};
@@ -107,7 +107,7 @@ mod backend {
                 CommandKey::new("assistant-attach"),
                 async move {
                     on_tokio(async move {
-                        match Assistant::attach(options).await {
+                        match attach(options).await {
                             Ok((assistant, mut events)) => {
                                 // Forward assistant events into the runtime.
                                 tokio::spawn(async move {
@@ -146,7 +146,7 @@ mod backend {
         /// The env changed: point the tools at it.
         pub fn assistant_env_changed(&mut self) {
             if let (Some(backend), Some(env)) = (&self.assistant.backend, self.env_context()) {
-                backend.set_env(env);
+                backend.tools().set_env(env);
             }
             self.assistant_filters_changed();
         }
@@ -159,7 +159,7 @@ mod backend {
                     .into_iter()
                     .map(|f| (f.label, f.filter))
                     .collect();
-                backend.set_filters(filters);
+                backend.tools().set_filters(filters);
             }
         }
 
@@ -197,7 +197,7 @@ mod backend {
             let model = self.assistant.model_choice();
             let effort = self.assistant.effort.clone();
             self.assistant_call(move |a| async move {
-                a.submit(&text, &context, model.as_ref(), effort.as_deref())
+                a.submit(&text, blocks(&context), model.as_ref(), effort.as_deref())
                     .await
                     .map(|_| None)
             })

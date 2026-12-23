@@ -1037,7 +1037,7 @@ dependencies = [
 [[package]]
 name = "bcode_agent_permissions"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_agent_policy",
  "bcode_agent_profile",
@@ -1049,7 +1049,7 @@ dependencies = [
 [[package]]
 name = "bcode_agent_policy"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_agent_policy_models",
  "bcode_agent_profile",
@@ -1063,7 +1063,7 @@ dependencies = [
 [[package]]
 name = "bcode_agent_policy_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "hyperchad_docs_config",
  "hyperchad_docs_config_derive",
@@ -1074,7 +1074,7 @@ dependencies = [
 [[package]]
 name = "bcode_agent_profile"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bcode_session_models",
@@ -1092,7 +1092,7 @@ dependencies = [
 [[package]]
 name = "bcode_agent_runtime"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_model",
  "bcode_model_schema",
@@ -1111,7 +1111,7 @@ dependencies = [
 [[package]]
 name = "bcode_antigravity_harness_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_harness_models",
  "bcode_plugin_sdk",
@@ -1126,7 +1126,7 @@ dependencies = [
 [[package]]
 name = "bcode_atlas_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bcode_plugin_models",
@@ -1142,7 +1142,7 @@ dependencies = [
 [[package]]
 name = "bcode_auth_broker_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "axum",
  "bcode_bpdl_build",
@@ -1151,6 +1151,7 @@ dependencies = [
  "bcode_tool",
  "bmux_ipc",
  "bmux_plugin_sdk",
+ "futures-util",
  "jsonwebtoken",
  "rand 0.9.5",
  "reqwest 0.12.28",
@@ -1163,7 +1164,7 @@ dependencies = [
 [[package]]
 name = "bcode_auth_broker_provider_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bcode_command",
@@ -1185,7 +1186,7 @@ dependencies = [
 [[package]]
 name = "bcode_bedrock_provider_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -1215,7 +1216,7 @@ dependencies = [
 [[package]]
 name = "bcode_blims_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bcode_client",
@@ -1243,7 +1244,7 @@ dependencies = [
 [[package]]
 name = "bcode_bpdl_build"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bmux_plugin_schema",
  "serde_json",
@@ -1252,7 +1253,7 @@ dependencies = [
 [[package]]
 name = "bcode_bundled_plugins"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_antigravity_harness_plugin",
  "bcode_auth_broker_plugin",
@@ -1313,7 +1314,7 @@ dependencies = [
 [[package]]
 name = "bcode_claude_code"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "serde",
  "serde_json",
@@ -1324,7 +1325,7 @@ dependencies = [
 [[package]]
 name = "bcode_claude_code_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_claude_code",
  "bcode_harness_models",
@@ -1341,7 +1342,7 @@ dependencies = [
 [[package]]
 name = "bcode_client"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_agent_profile",
  "bcode_command",
@@ -1384,7 +1385,7 @@ dependencies = [
 [[package]]
 name = "bcode_code_review"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "async-trait",
  "bcode_code_review_models",
@@ -1411,7 +1412,7 @@ dependencies = [
 [[package]]
 name = "bcode_code_review_github"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_code_review_models",
  "bcode_code_review_provider",
@@ -1424,7 +1425,7 @@ dependencies = [
 [[package]]
 name = "bcode_code_review_graphite"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_code_review_models",
  "bcode_code_review_provider",
@@ -1436,7 +1437,7 @@ dependencies = [
 [[package]]
 name = "bcode_code_review_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bcode_page_models",
@@ -1449,7 +1450,7 @@ dependencies = [
 [[package]]
 name = "bcode_code_review_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_code_review",
  "bcode_code_review_models",
@@ -1469,7 +1470,7 @@ dependencies = [
 [[package]]
 name = "bcode_code_review_provider"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_code_review_models",
  "bmux_plugin_sdk",
@@ -1479,7 +1480,7 @@ dependencies = [
 [[package]]
 name = "bcode_code_review_ui"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_agent_profile",
  "bcode_client",
@@ -1525,7 +1526,7 @@ dependencies = [
 [[package]]
 name = "bcode_codex_harness_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_harness_models",
  "bcode_plugin_sdk",
@@ -1540,7 +1541,7 @@ dependencies = [
 [[package]]
 name = "bcode_command"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bcode_model",
@@ -1557,7 +1558,7 @@ dependencies = [
 [[package]]
 name = "bcode_compressed_session_search_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_confined_fs",
  "bcode_plugin_sdk",
@@ -1575,7 +1576,7 @@ dependencies = [
 [[package]]
 name = "bcode_config"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_agent_policy_models",
  "bcode_config_layers",
@@ -1606,7 +1607,7 @@ dependencies = [
 [[package]]
 name = "bcode_config_layers"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bmux_config_composition",
  "serde",
@@ -1618,7 +1619,7 @@ dependencies = [
 [[package]]
 name = "bcode_confined_fs"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "libc",
  "tempfile",
@@ -1628,7 +1629,7 @@ dependencies = [
 [[package]]
 name = "bcode_daemon_lifecycle"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_config",
  "bcode_ipc",
@@ -1650,7 +1651,7 @@ dependencies = [
 [[package]]
 name = "bcode_database_observability"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "async-trait",
  "bcode_metrics",
@@ -1661,7 +1662,7 @@ dependencies = [
 [[package]]
 name = "bcode_default_agents_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_agent_permissions",
  "bcode_agent_policy",
@@ -1682,7 +1683,7 @@ dependencies = [
 [[package]]
 name = "bcode_document_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_model_provider_runtime",
  "bcode_plugin_sdk",
@@ -1701,7 +1702,7 @@ dependencies = [
 [[package]]
 name = "bcode_eval"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bcode_client",
@@ -1732,7 +1733,7 @@ dependencies = [
 [[package]]
 name = "bcode_eval_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "serde",
  "serde_json",
@@ -1741,7 +1742,7 @@ dependencies = [
 [[package]]
 name = "bcode_eval_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_client",
  "bcode_command",
@@ -1763,7 +1764,7 @@ dependencies = [
 [[package]]
 name = "bcode_fake_provider_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "base64 0.22.1",
  "bcode_confined_fs",
@@ -1789,7 +1790,7 @@ dependencies = [
 [[package]]
 name = "bcode_feedback"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_feedback_models",
  "futures 0.3.34",
@@ -1804,7 +1805,7 @@ dependencies = [
 [[package]]
 name = "bcode_feedback_cli"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_client",
  "bcode_feedback_client",
@@ -1820,7 +1821,7 @@ dependencies = [
 [[package]]
 name = "bcode_feedback_client"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_client",
  "bcode_command",
@@ -1838,7 +1839,7 @@ dependencies = [
 [[package]]
 name = "bcode_feedback_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bmux_ipc",
@@ -1851,7 +1852,7 @@ dependencies = [
 [[package]]
 name = "bcode_feedback_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_client",
  "bcode_config",
@@ -1872,7 +1873,7 @@ dependencies = [
 [[package]]
 name = "bcode_file_references_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_filesystem_models",
  "bcode_plugin_sdk",
@@ -1884,7 +1885,7 @@ dependencies = [
 [[package]]
 name = "bcode_filesystem_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bmux_ipc",
@@ -1895,7 +1896,7 @@ dependencies = [
 [[package]]
 name = "bcode_filesystem_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_confined_fs",
  "bcode_filesystem_models",
@@ -1924,7 +1925,7 @@ dependencies = [
 [[package]]
 name = "bcode_forge"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_forge_models",
  "reqwest 0.12.28",
@@ -1935,7 +1936,7 @@ dependencies = [
 [[package]]
 name = "bcode_forge_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "serde",
 ]
@@ -1943,7 +1944,7 @@ dependencies = [
 [[package]]
 name = "bcode_git"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_git_models",
  "bmux_pty",
@@ -1953,7 +1954,7 @@ dependencies = [
 [[package]]
 name = "bcode_git_live"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_git",
  "ignore",
@@ -1965,7 +1966,7 @@ dependencies = [
 [[package]]
 name = "bcode_git_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "serde",
 ]
@@ -1973,7 +1974,7 @@ dependencies = [
 [[package]]
 name = "bcode_git_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_config",
  "bcode_forge_models",
@@ -1994,7 +1995,7 @@ dependencies = [
 [[package]]
 name = "bcode_github_review_publisher_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_code_review_github",
  "bcode_code_review_models",
@@ -2008,7 +2009,7 @@ dependencies = [
 [[package]]
 name = "bcode_graphite_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_code_review_graphite",
  "bcode_code_review_models",
@@ -2020,7 +2021,7 @@ dependencies = [
 [[package]]
 name = "bcode_harness_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bcode_provider_auth_models",
@@ -2035,7 +2036,7 @@ dependencies = [
 [[package]]
 name = "bcode_harness_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_command",
  "bcode_confined_fs",
@@ -2053,7 +2054,7 @@ dependencies = [
 [[package]]
 name = "bcode_inbox_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "async-trait",
  "bcode_client",
@@ -2076,7 +2077,7 @@ dependencies = [
 [[package]]
 name = "bcode_inbox_plugin_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bcode_session_models",
@@ -2090,7 +2091,7 @@ dependencies = [
 [[package]]
 name = "bcode_ipc"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_agent_profile",
  "bcode_command",
@@ -2124,7 +2125,7 @@ dependencies = [
 [[package]]
 name = "bcode_jev_provider_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_model",
  "bcode_model_provider_runtime",
@@ -2141,7 +2142,7 @@ dependencies = [
 [[package]]
 name = "bcode_keymap"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_keymap_models",
  "bmux_keyboard",
@@ -2150,7 +2151,7 @@ dependencies = [
 [[package]]
 name = "bcode_keymap_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "serde",
 ]
@@ -2158,7 +2159,7 @@ dependencies = [
 [[package]]
 name = "bcode_loop_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_client",
  "bcode_command",
@@ -2177,7 +2178,7 @@ dependencies = [
 [[package]]
 name = "bcode_markdown_render"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bmux_markdown",
 ]
@@ -2185,7 +2186,7 @@ dependencies = [
 [[package]]
 name = "bcode_metrics"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "libc",
  "serde",
@@ -2196,7 +2197,7 @@ dependencies = [
 [[package]]
 name = "bcode_metrics_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_client",
  "bcode_command",
@@ -2212,7 +2213,7 @@ dependencies = [
 [[package]]
 name = "bcode_model"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bcode_session_import",
@@ -2227,7 +2228,7 @@ dependencies = [
 [[package]]
 name = "bcode_model_catalog"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_confined_fs",
  "bcode_model",
@@ -2246,7 +2247,7 @@ dependencies = [
 [[package]]
 name = "bcode_model_catalog_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "serde",
  "serde_json",
@@ -2255,7 +2256,7 @@ dependencies = [
 [[package]]
 name = "bcode_model_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_command",
  "bcode_config",
@@ -2269,7 +2270,7 @@ dependencies = [
 [[package]]
 name = "bcode_model_provider_runtime"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_model",
  "bcode_model_schema",
@@ -2288,7 +2289,7 @@ dependencies = [
 [[package]]
 name = "bcode_model_schema"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "serde",
  "serde_json",
@@ -2297,7 +2298,7 @@ dependencies = [
 [[package]]
 name = "bcode_ocr_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_model_provider_runtime",
  "bcode_plugin_sdk",
@@ -2316,7 +2317,7 @@ dependencies = [
 [[package]]
 name = "bcode_open_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_config",
  "bcode_page",
@@ -2337,7 +2338,7 @@ dependencies = [
 [[package]]
 name = "bcode_openai_compatible_provider_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "base64 0.22.1",
  "bcode_config",
@@ -2354,6 +2355,7 @@ dependencies = [
  "bcode_session_models",
  "bcode_tool",
  "bcode_xray",
+ "bmux_plugin_sdk",
  "flate2",
  "rand 0.9.5",
  "reqwest 0.12.28",
@@ -2367,7 +2369,7 @@ dependencies = [
 [[package]]
 name = "bcode_openai_responses"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_model",
  "bcode_model_schema",
@@ -2379,7 +2381,7 @@ dependencies = [
 [[package]]
 name = "bcode_opencode_session_import_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_config",
  "bcode_plugin_sdk",
@@ -2394,7 +2396,7 @@ dependencies = [
 [[package]]
 name = "bcode_page"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "base64 0.22.1",
  "bcode_page_models",
@@ -2413,7 +2415,7 @@ dependencies = [
 [[package]]
 name = "bcode_page_engine"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_config",
  "bcode_page",
@@ -2433,7 +2435,7 @@ dependencies = [
 [[package]]
 name = "bcode_page_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bmux_ipc",
@@ -2446,7 +2448,7 @@ dependencies = [
 [[package]]
 name = "bcode_page_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "base64 0.22.1",
  "bcode_page",
@@ -2467,12 +2469,12 @@ dependencies = [
 [[package]]
 name = "bcode_path_display"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 
 [[package]]
 name = "bcode_pi_session_import_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_config",
  "bcode_plugin_sdk",
@@ -2484,7 +2486,7 @@ dependencies = [
 [[package]]
 name = "bcode_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_command",
  "bcode_harness_models",
@@ -2513,7 +2515,7 @@ dependencies = [
 [[package]]
 name = "bcode_plugin_config"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_config",
  "bcode_ipc",
@@ -2531,7 +2533,7 @@ dependencies = [
 [[package]]
 name = "bcode_plugin_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "base64 0.22.1",
  "bcode_bpdl_build",
@@ -2550,7 +2552,7 @@ dependencies = [
 [[package]]
 name = "bcode_plugin_sdk"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "base64 0.22.1",
  "bcode_agent_profile",
@@ -2590,7 +2592,7 @@ dependencies = [
 [[package]]
 name = "bcode_presentation_policy_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "serde",
 ]
@@ -2598,7 +2600,7 @@ dependencies = [
 [[package]]
 name = "bcode_project_instructions"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "serde",
  "sha2 0.11.3",
@@ -2608,7 +2610,7 @@ dependencies = [
 [[package]]
 name = "bcode_prompt_cache"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_model",
  "bcode_model_provider_runtime",
@@ -2622,7 +2624,7 @@ dependencies = [
 [[package]]
 name = "bcode_prompt_cache_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_model",
  "bcode_session_models",
@@ -2632,7 +2634,7 @@ dependencies = [
 [[package]]
 name = "bcode_prompt_profile"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bcode_model",
@@ -2646,7 +2648,7 @@ dependencies = [
 [[package]]
 name = "bcode_prompt_profile_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_config",
  "bcode_plugin_sdk",
@@ -2660,7 +2662,7 @@ dependencies = [
 [[package]]
 name = "bcode_provider_auth"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "base64 0.22.1",
  "bcode_config",
@@ -2684,7 +2686,7 @@ dependencies = [
 [[package]]
 name = "bcode_provider_auth_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bmux_ipc",
@@ -2698,7 +2700,7 @@ dependencies = [
 [[package]]
 name = "bcode_question_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_plugin_models",
  "bcode_plugin_sdk",
@@ -2716,7 +2718,7 @@ dependencies = [
 [[package]]
 name = "bcode_read_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_config",
  "bcode_markdown_render",
@@ -2732,7 +2734,7 @@ dependencies = [
 [[package]]
 name = "bcode_recap"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "base64 0.22.1",
  "bcode_confined_fs",
@@ -2750,7 +2752,7 @@ dependencies = [
 [[package]]
 name = "bcode_recap_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "base64 0.22.1",
  "bcode_command",
@@ -2768,7 +2770,7 @@ dependencies = [
 [[package]]
 name = "bcode_sdk_session_import_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_model",
  "bcode_plugin_sdk",
@@ -2781,7 +2783,7 @@ dependencies = [
 [[package]]
 name = "bcode_server"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2853,7 +2855,7 @@ dependencies = [
 [[package]]
 name = "bcode_session"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2884,7 +2886,7 @@ dependencies = [
 [[package]]
 name = "bcode_session_bridge"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_session_bridge_models",
  "serde_json",
@@ -2893,9 +2895,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "bcode_session_bridge_assistant"
+version = "0.0.1-alpha.1"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
+dependencies = [
+ "bcode_session_bridge",
+ "bcode_session_bridge_assistant_models",
+ "bcode_session_bridge_embedded",
+ "bcode_session_bridge_runtime",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "bcode_session_bridge_assistant_models"
+version = "0.0.1-alpha.1"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "bcode_session_bridge_embedded"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bundled_plugins",
  "bcode_client",
@@ -2911,7 +2940,7 @@ dependencies = [
 [[package]]
 name = "bcode_session_bridge_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_feedback_models",
  "serde",
@@ -2921,7 +2950,7 @@ dependencies = [
 [[package]]
 name = "bcode_session_bridge_runtime"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_session_bridge",
  "serde",
@@ -2933,7 +2962,7 @@ dependencies = [
 [[package]]
 name = "bcode_session_bridge_server"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_agent_profile",
  "bcode_client",
@@ -2952,7 +2981,7 @@ dependencies = [
 [[package]]
 name = "bcode_session_derivation_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_command",
  "bcode_model",
@@ -2968,7 +2997,7 @@ dependencies = [
 [[package]]
 name = "bcode_session_feed"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_session_models",
  "hex",
@@ -2982,7 +3011,7 @@ dependencies = [
 [[package]]
 name = "bcode_session_import"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bcode_session_models",
@@ -2994,7 +3023,7 @@ dependencies = [
 [[package]]
 name = "bcode_session_migration"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "async-trait",
  "bcode_session_migration_target",
@@ -3010,7 +3039,7 @@ dependencies = [
 [[package]]
 name = "bcode_session_migration_target"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "async-trait",
  "bcode_session_models",
@@ -3021,7 +3050,7 @@ dependencies = [
 [[package]]
 name = "bcode_session_milestones_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_command",
  "bcode_config",
@@ -3036,7 +3065,7 @@ dependencies = [
 [[package]]
 name = "bcode_session_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bcode_harness_models",
@@ -3058,7 +3087,7 @@ dependencies = [
 [[package]]
 name = "bcode_session_search"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bcode_harness_models",
@@ -3076,7 +3105,7 @@ dependencies = [
 [[package]]
 name = "bcode_session_view"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_client",
  "bcode_harness_models",
@@ -3097,7 +3126,7 @@ dependencies = [
 [[package]]
 name = "bcode_session_view_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_page_models",
  "bcode_session_models",
@@ -3109,7 +3138,7 @@ dependencies = [
 [[package]]
 name = "bcode_settings"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_config",
  "bcode_skill_models",
@@ -3123,7 +3152,7 @@ dependencies = [
 [[package]]
 name = "bcode_shell_command_analysis"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_shell_command_analysis_models",
  "brush-parser",
@@ -3132,7 +3161,7 @@ dependencies = [
 [[package]]
 name = "bcode_shell_command_analysis_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bmux_ipc",
@@ -3144,7 +3173,7 @@ dependencies = [
 [[package]]
 name = "bcode_shell_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_agent_profile",
  "bcode_config",
@@ -3183,7 +3212,7 @@ dependencies = [
 [[package]]
 name = "bcode_skill"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_config",
  "bcode_skill_models",
@@ -3196,7 +3225,7 @@ dependencies = [
 [[package]]
 name = "bcode_skill_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_tool",
  "serde",
@@ -3206,7 +3235,7 @@ dependencies = [
 [[package]]
 name = "bcode_skills_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_client",
  "bcode_command",
@@ -3229,7 +3258,7 @@ dependencies = [
 [[package]]
 name = "bcode_syntax_render"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bmux_syntax_render",
 ]
@@ -3237,7 +3266,7 @@ dependencies = [
 [[package]]
 name = "bcode_tantivy_session_search_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_plugin_sdk",
  "bcode_session_models",
@@ -3253,7 +3282,7 @@ dependencies = [
 [[package]]
 name = "bcode_tool"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "base64 0.22.1",
  "bcode_bpdl_build",
@@ -3268,7 +3297,7 @@ dependencies = [
 [[package]]
 name = "bcode_tool_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "serde",
  "serde_json",
@@ -3277,7 +3306,7 @@ dependencies = [
 [[package]]
 name = "bcode_tui_components"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_markdown_render",
  "bcode_plugin_models",
@@ -3296,7 +3325,7 @@ dependencies = [
 [[package]]
 name = "bcode_tui_theme"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_markdown_render",
  "bcode_presentation_policy_models",
@@ -3313,7 +3342,7 @@ dependencies = [
 [[package]]
 name = "bcode_tui_theme_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "serde",
 ]
@@ -3321,7 +3350,7 @@ dependencies = [
 [[package]]
 name = "bcode_usage"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_session_models",
  "bcode_usage_models",
@@ -3332,7 +3361,7 @@ dependencies = [
 [[package]]
 name = "bcode_usage_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_session_models",
  "serde",
@@ -3341,7 +3370,7 @@ dependencies = [
 [[package]]
 name = "bcode_usage_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_client",
  "bcode_command",
@@ -3359,7 +3388,7 @@ dependencies = [
 [[package]]
 name = "bcode_vim_edit"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_plugin_sdk",
  "bcode_tui_components",
@@ -3373,7 +3402,7 @@ dependencies = [
 [[package]]
 name = "bcode_vim_edit_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_plugin_sdk",
  "bcode_tool",
@@ -3387,7 +3416,7 @@ dependencies = [
 [[package]]
 name = "bcode_vox"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "audioadapter-buffers",
  "clap",
@@ -3410,7 +3439,7 @@ dependencies = [
 [[package]]
 name = "bcode_vox_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bcode_command",
@@ -3424,7 +3453,7 @@ dependencies = [
 [[package]]
 name = "bcode_web_search_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_model",
  "bcode_model_provider_runtime",
@@ -3444,7 +3473,7 @@ dependencies = [
 [[package]]
 name = "bcode_workflow"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "async-trait",
  "axum",
@@ -3473,7 +3502,7 @@ dependencies = [
 [[package]]
 name = "bcode_workflow_js_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_plugin_sdk",
  "bcode_workflow",
@@ -3489,7 +3518,7 @@ dependencies = [
 [[package]]
 name = "bcode_workflow_lua_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_plugin_sdk",
  "bcode_workflow",
@@ -3503,7 +3532,7 @@ dependencies = [
 [[package]]
 name = "bcode_workflow_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bmux_ipc",
@@ -3515,7 +3544,7 @@ dependencies = [
 [[package]]
 name = "bcode_workflow_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "async-trait",
  "bcode_agent_profile",
@@ -3551,7 +3580,7 @@ dependencies = [
 [[package]]
 name = "bcode_workflow_plugin_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bcode_inbox_plugin_models",
@@ -3567,7 +3596,7 @@ dependencies = [
 [[package]]
 name = "bcode_workflow_ui"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_keymap",
  "bcode_workflow_models",
@@ -3587,7 +3616,7 @@ dependencies = [
 [[package]]
 name = "bcode_workflow_ui_cli"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_workflow_ui",
  "clap",
@@ -3598,7 +3627,7 @@ dependencies = [
 [[package]]
 name = "bcode_workflow_ui_client"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "async-trait",
  "bcode_client",
@@ -3618,7 +3647,7 @@ dependencies = [
 [[package]]
 name = "bcode_workflow_ui_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_bpdl_build",
  "bcode_workflow_models",
@@ -3631,7 +3660,7 @@ dependencies = [
 [[package]]
 name = "bcode_worktree"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_config",
  "bcode_plugin_sdk",
@@ -3645,7 +3674,7 @@ dependencies = [
 [[package]]
 name = "bcode_worktree_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_session_models",
  "serde",
@@ -3654,7 +3683,7 @@ dependencies = [
 [[package]]
 name = "bcode_worktree_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_atlas_models",
  "bcode_client",
@@ -3681,7 +3710,7 @@ dependencies = [
 [[package]]
 name = "bcode_xray"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_confined_fs",
  "bcode_xray_models",
@@ -3697,7 +3726,7 @@ dependencies = [
 [[package]]
 name = "bcode_xray_models"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "serde",
  "serde_json",
@@ -3706,7 +3735,7 @@ dependencies = [
 [[package]]
 name = "bcode_xray_plugin"
 version = "0.0.1-alpha.1"
-source = "git+https://github.com/BSteffaniak/bcode?branch=master#97046586d26068bc0e5f4c7c764ac7c61b4a1a3e"
+source = "git+https://github.com/BSteffaniak/bcode?branch=master#85347e8d33e5f00f47159f76cdb2ca04d618ed68"
 dependencies = [
  "bcode_command",
  "bcode_plugin_sdk",
@@ -3768,8 +3797,7 @@ dependencies = [
  "bcode_bundled_plugins",
  "bcode_openai_responses",
  "bcode_session_bridge",
- "bcode_session_bridge_embedded",
- "bcode_session_bridge_runtime",
+ "bcode_session_bridge_assistant",
  "bdag_assistant_models",
  "bdag_client",
  "bdag_config",
@@ -3781,7 +3809,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 2.0.21",
  "tokio",
  "tracing",
 ]
@@ -3790,10 +3817,9 @@ dependencies = [
 name = "bdag_assistant_models"
 version = "0.1.0"
 dependencies = [
+ "bcode_session_bridge_assistant_models",
  "bdag_client_models",
  "serde",
- "serde_json",
- "tokio",
 ]
 
 [[package]]
@@ -4068,12 +4094,12 @@ dependencies = [
 [[package]]
 name = "bmux_arrange"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 
 [[package]]
 name = "bmux_attach_image_protocol"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_codec",
  "serde",
@@ -4083,7 +4109,7 @@ dependencies = [
 [[package]]
 name = "bmux_cell_geometry"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_unicode_segmentation",
 ]
@@ -4091,7 +4117,7 @@ dependencies = [
 [[package]]
 name = "bmux_clipboard"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_raster",
  "libc",
@@ -4106,7 +4132,7 @@ dependencies = [
 [[package]]
 name = "bmux_codec"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "lz4_flex 0.14.2",
  "serde",
@@ -4116,7 +4142,7 @@ dependencies = [
 [[package]]
 name = "bmux_color"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "libm",
  "serde",
@@ -4125,7 +4151,7 @@ dependencies = [
 [[package]]
 name = "bmux_config_composition"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_toml",
  "libc",
@@ -4135,7 +4161,7 @@ dependencies = [
 [[package]]
 name = "bmux_feeds"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "futures-util",
  "switchy_async",
@@ -4144,7 +4170,7 @@ dependencies = [
 [[package]]
 name = "bmux_gif"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "switchy_thread",
 ]
@@ -4152,7 +4178,7 @@ dependencies = [
 [[package]]
 name = "bmux_html"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_cell_geometry",
  "bmux_html_models",
@@ -4162,12 +4188,12 @@ dependencies = [
 [[package]]
 name = "bmux_html_models"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 
 [[package]]
 name = "bmux_html_view"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_cell_geometry",
  "bmux_html_models",
@@ -4177,7 +4203,7 @@ dependencies = [
 [[package]]
 name = "bmux_image"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_attach_image_protocol",
  "bmux_ipc",
@@ -4195,7 +4221,7 @@ dependencies = [
 [[package]]
 name = "bmux_ipc"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_attach_image_protocol",
  "bmux_codec",
@@ -4212,7 +4238,7 @@ dependencies = [
 [[package]]
 name = "bmux_keyboard"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "serde",
 ]
@@ -4220,7 +4246,7 @@ dependencies = [
 [[package]]
 name = "bmux_markdown"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_mermaid",
  "bmux_syntax_render",
@@ -4238,7 +4264,7 @@ dependencies = [
 [[package]]
 name = "bmux_mermaid"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_arrange",
  "bmux_tui",
@@ -4248,7 +4274,7 @@ dependencies = [
 [[package]]
 name = "bmux_named_pipe"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "windows-sys 0.61.2",
 ]
@@ -4256,7 +4282,7 @@ dependencies = [
 [[package]]
 name = "bmux_perf_telemetry"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "serde",
  "serde_json",
@@ -4265,7 +4291,7 @@ dependencies = [
 [[package]]
 name = "bmux_plugin"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_cell_geometry",
  "bmux_codec",
@@ -4293,12 +4319,12 @@ dependencies = [
 [[package]]
 name = "bmux_plugin_artifact"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 
 [[package]]
 name = "bmux_plugin_ident"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "serde",
 ]
@@ -4306,7 +4332,7 @@ dependencies = [
 [[package]]
 name = "bmux_plugin_runtime"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_named_pipe",
  "bmux_socket_path",
@@ -4323,7 +4349,7 @@ dependencies = [
 [[package]]
 name = "bmux_plugin_schema"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_codec",
  "bmux_toml",
@@ -4336,7 +4362,7 @@ dependencies = [
 [[package]]
 name = "bmux_plugin_sdk"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_codec",
  "bmux_ipc",
@@ -4358,7 +4384,7 @@ dependencies = [
 [[package]]
 name = "bmux_presentation_scene"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_cell_geometry",
  "serde",
@@ -4368,7 +4394,7 @@ dependencies = [
 [[package]]
 name = "bmux_presentation_state"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_codec",
  "serde",
@@ -4378,7 +4404,7 @@ dependencies = [
 [[package]]
 name = "bmux_pty"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "switchy_pty",
  "switchy_thread",
@@ -4388,7 +4414,7 @@ dependencies = [
 [[package]]
 name = "bmux_raster"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_gif",
  "libm",
@@ -4398,7 +4424,7 @@ dependencies = [
 [[package]]
 name = "bmux_socket_path"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "libc",
  "switchy_digest",
@@ -4407,7 +4433,7 @@ dependencies = [
 [[package]]
 name = "bmux_syntax_render"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_tui",
  "syntect",
@@ -4417,7 +4443,7 @@ dependencies = [
 [[package]]
 name = "bmux_terminal"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_keyboard",
  "libc",
@@ -4428,7 +4454,7 @@ dependencies = [
 [[package]]
 name = "bmux_terminal_grid"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_cell_geometry",
  "bmux_codec",
@@ -4442,7 +4468,7 @@ dependencies = [
 [[package]]
 name = "bmux_terminal_protocol"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "serde",
  "switchy_time",
@@ -4451,7 +4477,7 @@ dependencies = [
 [[package]]
 name = "bmux_text_edit"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_cell_geometry",
  "bmux_keyboard",
@@ -4464,7 +4490,7 @@ dependencies = [
 [[package]]
 name = "bmux_toml"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "serde",
 ]
@@ -4472,7 +4498,7 @@ dependencies = [
 [[package]]
 name = "bmux_tui"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_cell_geometry",
  "bmux_color",
@@ -4496,7 +4522,7 @@ dependencies = [
 [[package]]
 name = "bmux_tui_components"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_arrange",
  "bmux_cell_geometry",
@@ -4515,7 +4541,7 @@ dependencies = [
 [[package]]
 name = "bmux_tui_runtime"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_image",
  "bmux_keyboard",
@@ -4529,12 +4555,12 @@ dependencies = [
 [[package]]
 name = "bmux_unicode_segmentation"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 
 [[package]]
 name = "bmux_web_fetch"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 dependencies = [
  "bmux_html_models",
  "switchy_digest",
@@ -4547,7 +4573,7 @@ dependencies = [
 [[package]]
 name = "bmux_wipe"
 version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"
+source = "git+https://github.com/BSteffaniak/bmux?branch=master#416d2059cb5ed95c25a2b428808dd7f9b7ac66dd"
 
 [[package]]
 name = "bon"
@@ -14750,8 +14776,3 @@ checksum = "27bc9d5b815bc103f142aa054f561d9187d191692ec7c2d1e2b4737f8dbd7296"
 dependencies = [
  "zune-core",
 ]
-
-[[patch.unused]]
-name = "bmux_fonts"
-version = "0.0.1-alpha.5"
-source = "git+https://github.com/BSteffaniak/bmux?branch=master#515e7792862c53a20badc4e3859e277b5334d8e4"

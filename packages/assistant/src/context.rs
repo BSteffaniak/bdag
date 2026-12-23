@@ -3,7 +3,8 @@
 
 use std::fmt::Write as _;
 
-use bcode_session_bridge::models::{ContextBlock, bounded_text};
+use bcode_session_bridge::models::bounded_text;
+use bcode_session_bridge_assistant::ContextBlock;
 use bdag_assistant_models::{Screen, ScreenSummary, Target, TurnContext};
 
 /// Label of the context block describing the screen (stored with the

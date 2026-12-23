@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{ToolEnv, ToolError, ToolSpec, limit, run, schema, tool_error};
+use super::{ToolEnv, ToolError, ToolSpec, limit, run, schema};
 
 pub(super) const SPECS: [ToolSpec; 6] = [
     ToolSpec {
@@ -76,7 +76,7 @@ pub(super) async fn call(
 }
 
 fn ops_error(error: &OpsError) -> ToolError {
-    tool_error(error.code(), error.to_string())
+    ToolError::new(error.code(), error.to_string())
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -101,7 +101,7 @@ async fn connect(
     let names: Vec<&str> = databases.iter().map(|d| d.0.as_str()).collect();
     let wanted = name.unwrap_or("default");
     let Some((db_name, _, source)) = databases.iter().find(|d| d.0 == wanted) else {
-        return Err(tool_error(
+        return Err(ToolError::new(
             "CONFIG",
             if databases.is_empty() {
                 format!(
@@ -119,7 +119,7 @@ async fn connect(
         let checkout = checkout.clone();
         tokio::task::spawn_blocking(move || EnvLookup::load(checkout.as_deref()))
             .await
-            .map_err(|e| tool_error("INTERNAL", e.to_string()))?
+            .map_err(|e| ToolError::new("INTERNAL", e.to_string()))?
     };
     let credentials = resolve(source, &|n| lookup.get(n)).map_err(|e| {
         let looked = checkout.as_ref().map_or_else(
@@ -133,7 +133,7 @@ async fn connect(
                 )
             },
         );
-        tool_error(
+        ToolError::new(
             "CONFIG",
             format!(
                 "database `{db_name}`: {e}. Looked in {looked}. Start bdag from a shell that \
@@ -272,7 +272,7 @@ async fn list_pods(env: &ToolEnv, input: ListPodsInput) -> Result<Value, ToolErr
         )
         .await
         .map_err(|e| ops_error(&e))?;
-    serde_json::to_value(list).map_err(|e| tool_error("OUTPUT", e.to_string()))
+    serde_json::to_value(list).map_err(|e| ToolError::new("OUTPUT", e.to_string()))
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -297,7 +297,7 @@ async fn pod_logs(env: &ToolEnv, input: PodLogsInput) -> Result<Value, ToolError
         )
         .await
         .map_err(|e| ops_error(&e))?;
-    serde_json::to_value(text).map_err(|e| tool_error("OUTPUT", e.to_string()))
+    serde_json::to_value(text).map_err(|e| ToolError::new("OUTPUT", e.to_string()))
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -311,7 +311,7 @@ async fn describe_pod(env: &ToolEnv, input: PodInput) -> Result<Value, ToolError
         .describe_pod(&input.pod)
         .await
         .map_err(|e| ops_error(&e))?;
-    serde_json::to_value(text).map_err(|e| tool_error("OUTPUT", e.to_string()))
+    serde_json::to_value(text).map_err(|e| ToolError::new("OUTPUT", e.to_string()))
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -325,13 +325,12 @@ async fn k8s_events(env: &ToolEnv, input: EventsInput) -> Result<Value, ToolErro
         .events(input.pod.as_deref())
         .await
         .map_err(|e| ops_error(&e))?;
-    serde_json::to_value(text).map_err(|e| tool_error("OUTPUT", e.to_string()))
+    serde_json::to_value(text).map_err(|e| ToolError::new("OUTPUT", e.to_string()))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::invoke;
-    use super::super::tests::{env_with, failed, graph_canned};
+    use super::super::tests::{env_with, failed, graph_canned, invoke};
 
     #[tokio::test]
     async fn ops_tools_explain_missing_settings() {
@@ -369,7 +368,7 @@ mod tests {
                 client: bdag_client::Client::new(Arc::new(graph_canned())),
                 source: Some(checkout.path().to_path_buf()),
             },
-            events,
+            bcode_session_bridge_assistant::Host::new(events),
         );
         let (code, message) = failed(
             invoke(

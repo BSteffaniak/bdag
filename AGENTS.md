@@ -41,7 +41,7 @@ building.
 | `bdag_graph` | asset index, lineage, selection syntax, what the graph lays out (through `bmux_arrange`) | do I/O, draw anything |
 | `bdag_theme` | palettes and styles | depend on app state |
 | `bdag_assistant_models` | the app ↔ assistant contract | depend on Bcode |
-| `bdag_assistant` | Bcode bridge, tool specs and invocation | call Dagster mutations directly (writes go through the app) |
+| `bdag_assistant` | the assistant's Dagster tools and instructions, on `bcode_session_bridge_assistant` | call Dagster mutations directly (writes go through the app) |
 | `bdag_ops` | read-only Postgres and kubectl adapters | write anything |
 | `bdag_app` | TUI state, update, views, runtime loop | await network work in `update` (use runtime commands) |
 | `bdag_cli` | clap, dispatch, scriptable output | contain logic the TUI also needs |

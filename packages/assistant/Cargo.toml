@@ -11,32 +11,25 @@ repository.workspace = true
 version.workspace    = true
 
 [dependencies]
-bcode_bundled_plugins = { workspace = true }
-bcode_session_bridge = { workspace = true }
-bcode_session_bridge_embedded = { workspace = true, optional = true }
-bcode_session_bridge_runtime = { workspace = true }
-bdag_assistant_models = { workspace = true }
-bdag_client = { workspace = true }
-bdag_config_models = { workspace = true }
-bdag_graph = { workspace = true }
-bdag_ops = { workspace = true }
-log = { workspace = true }
-schemars = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
-thiserror = { workspace = true }
-tokio = { workspace = true, features = [
-    "io-util",
-    "process",
-    "rt",
-    "sync",
-    "time",
-] }
+bcode_bundled_plugins          = { workspace = true }
+bcode_session_bridge           = { workspace = true }
+bcode_session_bridge_assistant = { workspace = true }
+bdag_assistant_models          = { workspace = true }
+bdag_client                    = { workspace = true }
+bdag_config_models             = { workspace = true }
+bdag_graph                     = { workspace = true }
+bdag_ops                       = { workspace = true }
+log                            = { workspace = true }
+schemars                       = { workspace = true }
+serde                          = { workspace = true }
+serde_json                     = { workspace = true }
+tokio                          = { workspace = true, features = ["rt", "sync", "time"] }
 # Only its `log` feature is used: Bcode's bridge runtime and daemon report through
 # `tracing`, and without a subscriber those events become `log` records in bdag's log.
 tracing = { workspace = true, features = ["log"] }
 
 [dev-dependencies]
+bcode_session_bridge_assistant = { workspace = true, features = ["testing"] }
 # Its strict schema check: every tool input must pass it (providers reject
 # the whole turn otherwise).
 bcode_openai_responses = { workspace = true }
@@ -58,8 +51,7 @@ default = ["embedded-bcode", "openai"]
 # bundled plugins.
 embedded-bcode = [
     "bcode_bundled_plugins/static-bundled-plugins",
-    "dep:bcode_session_bridge_embedded",
-    "tokio/rt-multi-thread",
+    "bcode_session_bridge_assistant/embedded",
 ]
 
 # Model provider plugins for the embedded Bcode (an installed Bcode uses its
@@ -73,8 +65,7 @@ openai = [
 fail-on-warnings = [
     "bcode_bundled_plugins/fail-on-warnings",
     "bcode_session_bridge/fail-on-warnings",
-    "bcode_session_bridge_embedded?/fail-on-warnings",
-    "bcode_session_bridge_runtime/fail-on-warnings",
+    "bcode_session_bridge_assistant/fail-on-warnings",
     "bdag_assistant_models/fail-on-warnings",
     "bdag_client/fail-on-warnings",
     "bdag_config_models/fail-on-warnings",

@@ -55,14 +55,14 @@ switchy_async = { version = "0.6.0", default-features = false, git = "https://gi
 switchy_http  = { version = "0.6.0", default-features = false, git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
 
 # Upstream bcode (git master; Cargo.lock pins revisions)
-bcode_bundled_plugins         = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
-bcode_config_layers           = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
-bcode_keymap                  = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
-bcode_openai_responses        = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
-bcode_session_bridge          = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
-bcode_session_bridge_embedded = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
-bcode_session_bridge_runtime  = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
-bcode_tui_theme               = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_bundled_plugins                 = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_config_layers                   = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_keymap                          = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_openai_responses                = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_session_bridge                  = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_session_bridge_assistant        = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_session_bridge_assistant_models = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_tui_theme                       = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
 
 # External
 anyhow = { version = "1.0.105", default-features = false, features = ["std"] }
@@ -165,7 +165,6 @@ bmux_attach_image_protocol   = { git = "https://github.com/BSteffaniak/bmux", br
 bmux_codec                   = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_color                   = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_config_composition      = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_fonts                   = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_html                    = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_html_models             = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_html_view               = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }

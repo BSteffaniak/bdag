@@ -20,7 +20,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::dagster::{fetch_latest, parse_selection, schemas_for, selected_keys, when};
-use super::{ToolEnv, ToolError, ToolSpec, dagster_error, limit, run, schema, tool_error};
+use super::{ToolEnv, ToolError, ToolSpec, dagster_error, limit, run, schema};
 
 pub(super) const SPECS: [ToolSpec; 5] = [
     ToolSpec {
@@ -93,7 +93,7 @@ pub(super) async fn call(
             run(arguments, |input: SchemaInput| async move {
                 let lines = search_schema(&input.query, limit(input.limit, 60, 300));
                 if lines.is_empty() {
-                    return Err(tool_error(
+                    return Err(ToolError::new(
                         "NOT_FOUND",
                         format!(
                             "nothing in the schema matches `{}`; try fewer or other words, or a \
@@ -132,14 +132,14 @@ struct SchemaInput {
 
 async fn graphql(env: &ToolEnv, input: GraphqlInput) -> Result<Value, ToolError> {
     check_read_only(&input.query, input.validate.unwrap_or(true))
-        .map_err(|e| tool_error("INVALID_QUERY", e))?;
+        .map_err(|e| ToolError::new("INVALID_QUERY", e))?;
     let variables = match input.variables.as_deref().map(str::trim) {
         None | Some("") => json!({}),
         Some(text) => serde_json::from_str::<Value>(text)
-            .map_err(|e| tool_error("INVALID_ARGUMENTS", format!("`variables`: {e}")))?,
+            .map_err(|e| ToolError::new("INVALID_ARGUMENTS", format!("`variables`: {e}")))?,
     };
     if !variables.is_object() {
-        return Err(tool_error(
+        return Err(ToolError::new(
             "INVALID_ARGUMENTS",
             "`variables` must be a JSON object",
         ));
@@ -254,7 +254,7 @@ async fn asset_query(env: &ToolEnv, input: AssetQueryInput) -> Result<Value, Too
     let sort = input.sort.unwrap_or(Column::Key);
     let candidates: Vec<usize> = graph.select(&selection.without_live(), &|_| AssetLive::default());
     if candidates.len() > MAX_MATCHED {
-        return Err(tool_error(
+        return Err(ToolError::new(
             "TOO_MANY",
             format!(
                 "{} assets match before live filters; narrow the selection (a key prefix, \
@@ -473,7 +473,7 @@ fn time_arg(name: &str, value: Option<&str>) -> Result<Option<i64>, ToolError> {
                     secs
                 })
                 .ok_or_else(|| {
-                    tool_error(
+                    ToolError::new(
                         "INVALID_ARGUMENTS",
                         format!(
                             "`{name}`: `{text}` is not a time; use `20h`, `3d`, `2026-12-07` or \
@@ -490,7 +490,7 @@ async fn run_query(env: &ToolEnv, input: RunQueryInput) -> Result<Value, ToolErr
     let mut statuses = Vec::new();
     for text in input.statuses.unwrap_or_default() {
         statuses.push(RunStatus::parse(&text).ok_or_else(|| {
-            tool_error(
+            ToolError::new(
                 "INVALID_ARGUMENTS",
                 format!(
                     "unknown run status `{text}`; use one of {}",
@@ -509,7 +509,7 @@ async fn run_query(env: &ToolEnv, input: RunQueryInput) -> Result<Value, ToolErr
         tags.push(("dagster/partition".to_owned(), partition.clone()));
     }
     if input.group_by == Some(GroupBy::Tag) && input.tag_key.is_none() {
-        return Err(tool_error(
+        return Err(ToolError::new(
             "INVALID_ARGUMENTS",
             "`group_by: tag` needs `tag_key`",
         ));
@@ -672,7 +672,7 @@ async fn asset_events(env: &ToolEnv, input: AssetEventsInput) -> Result<Value, T
     let client = env.env().client.clone();
     let keys = selected_keys(&client, &graph, &selection).await?;
     if keys.len() > 200 {
-        return Err(tool_error(
+        return Err(ToolError::new(
             "TOO_MANY",
             format!(
                 "{} assets match; narrow the selection to at most 200",
@@ -749,8 +749,7 @@ async fn asset_events(env: &ToolEnv, input: AssetEventsInput) -> Result<Value, T
 mod tests {
     use serde_json::json;
 
-    use super::super::invoke;
-    use super::super::tests::{completed, env_with, failed, graph_canned};
+    use super::super::tests::{completed, env_with, failed, graph_canned, invoke};
 
     #[tokio::test]
     async fn queries_run_and_writes_never_leave() {
@@ -1071,7 +1070,7 @@ mod tests {
                 client,
                 source: bdag_config::source_path(&loaded.config),
             },
-            events,
+            bcode_session_bridge_assistant::Host::new(events),
         );
         let found = completed(
             invoke(

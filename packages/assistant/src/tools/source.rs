@@ -7,7 +7,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{ToolEnv, ToolError, ToolSpec, cut, run, schema, tool_error};
+use super::{ToolEnv, ToolError, ToolSpec, cut, run, schema};
 
 pub(super) const SPECS: [ToolSpec; 1] = [ToolSpec {
     name: "locate_source",
@@ -74,7 +74,7 @@ async fn locate_source(env: &ToolEnv, input: LocateInput) -> Result<Value, ToolE
     let key = AssetKey::parse(&input.key);
     let node = graph
         .get(&key)
-        .ok_or_else(|| tool_error("NOT_FOUND", format!("no asset `{key}`")))?;
+        .ok_or_else(|| ToolError::new("NOT_FOUND", format!("no asset `{key}`")))?;
     let op = node.op_name.clone();
     let asset = key.name().to_owned();
     let location = node.repository.location.name.clone();
@@ -97,7 +97,7 @@ async fn locate_source(env: &ToolEnv, input: LocateInput) -> Result<Value, ToolE
     let location_hint = location.clone();
     let searched = tokio::task::spawn_blocking(move || search(&root, &names, &location_hint))
         .await
-        .map_err(|e| tool_error("INTERNAL", e.to_string()))?;
+        .map_err(|e| ToolError::new("INTERNAL", e.to_string()))?;
     out["source"] = json!(searched.root.display().to_string());
     out["files_scanned"] = json!(searched.scanned);
     out["candidates"] = json!(
@@ -232,8 +232,7 @@ fn contains_word(line: &str, name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::invoke;
-    use super::super::tests::{completed, env_with, graph_canned};
+    use super::super::tests::{completed, env_with, graph_canned, invoke};
     use super::*;
 
     #[test]

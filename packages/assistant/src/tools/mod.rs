@@ -1,8 +1,7 @@
 //! bdag's tools for Bcode sessions (`bdag.<tool>`).
 //!
-//! One table describes each tool once ([`specs`]); [`descriptors`] offers
-//! them to Bcode and [`invoke`] answers calls. Reads call the Dagster
-//! GraphQL client directly; writes go through the app ([`HostQuery::Preview`]
+//! One table describes each tool once ([`specs`]), and [`ToolEnv`] answers
+//! their calls. Reads call the Dagster GraphQL client directly; writes go through the app ([`HostQuery::Preview`]
 //! then [`HostQuery::Act`]), so they share the UI's confirmation and code
 //! path and the assistant has no route around either.
 
@@ -12,29 +11,18 @@ mod ops;
 mod query;
 mod source;
 
-use std::future::Future;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
-use bcode_session_bridge::models::{ToolDescriptor, ToolOutcome, ToolPolicy};
-use bdag_assistant_models::{AssistantEvent, HostQuery, HostRequest};
+use bcode_session_bridge_assistant::tools::{run, schema};
+use bcode_session_bridge_assistant::{Host, ToolError, ToolSpec, Tools};
+use bdag_assistant_models::HostQuery;
 use bdag_client::Client;
 use bdag_config_models::EnvProfile;
 use bdag_graph::AssetGraph;
 use schemars::JsonSchema;
-use serde::Serialize;
-use serde::de::DeserializeOwned;
-use tokio::sync::{mpsc, oneshot};
 
-/// The namespace of bdag's tools in Bcode (`bdag.get_run`).
-pub const TOOL_PREFIX: &str = "bdag.";
-/// Longest a read may take.
-const READ_DEADLINE_MS: u32 = 2 * 60 * 1000;
-/// Longest a write may take (it waits for the user's confirmation).
-const WRITE_DEADLINE_MS: u32 = 10 * 60 * 1000;
-/// Most bytes of one tool result sent to the model.
-const MAX_RESULT_BYTES: usize = 96 * 1024;
 /// How long a loaded asset graph is reused.
 const GRAPH_TTL: Duration = Duration::from_mins(10);
 
@@ -63,7 +51,7 @@ struct Shared {
     /// The user's saved asset filters, label to selection (for `@label`).
     filters: RwLock<std::collections::BTreeMap<String, String>>,
     graph: tokio::sync::Mutex<Option<GraphCache>>,
-    events: mpsc::UnboundedSender<AssistantEvent>,
+    host: Host<HostQuery>,
 }
 
 /// What every tool needs: the current env (swappable at runtime), a cached
@@ -82,15 +70,15 @@ impl std::fmt::Debug for ToolEnv {
 }
 
 impl ToolEnv {
-    /// Tools for `env`, asking the app through `events`.
+    /// Tools for `env`, asking the app through `host`.
     #[must_use]
-    pub fn new(env: EnvContext, events: mpsc::UnboundedSender<AssistantEvent>) -> Self {
+    pub fn new(env: EnvContext, host: Host<HostQuery>) -> Self {
         Self {
             shared: Arc::new(Shared {
                 env: RwLock::new((0, Arc::new(env))),
                 filters: RwLock::new(std::collections::BTreeMap::new()),
                 graph: tokio::sync::Mutex::new(None),
-                events,
+                host,
             }),
         }
     }
@@ -108,7 +96,6 @@ impl ToolEnv {
         )
     }
 
-    /// Switch to another env; the asset graph is reloaded on next use.
     /// Replace the user's saved asset filters (label to selection).
     pub fn set_filters(&self, filters: std::collections::BTreeMap<String, String>) {
         *self
@@ -128,7 +115,7 @@ impl ToolEnv {
             .clone()
     }
 
-    /// Point the tools at another env.
+    /// Point the tools at another env; the asset graph is reloaded on next use.
     pub fn set_env(&self, env: EnvContext) {
         let mut slot = self
             .shared
@@ -185,32 +172,7 @@ impl ToolEnv {
     /// * [`ToolError`] `UNAVAILABLE` when the app is gone or did not answer
     /// * [`ToolError`] `HOST` with the app's message when it refused
     pub async fn host(&self, query: HostQuery) -> Result<serde_json::Value, ToolError> {
-        let (reply, answer) = oneshot::channel();
-        self.shared
-            .events
-            .send(AssistantEvent::Host(HostRequest { query, reply }))
-            .map_err(|_| tool_error("UNAVAILABLE", "bdag's UI is not running"))?;
-        answer
-            .await
-            .map_err(|_| tool_error("UNAVAILABLE", "bdag's UI did not answer"))?
-            .map_err(|message| tool_error("HOST", message))
-    }
-}
-
-/// A tool failure the model reads: a stable code and a message.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ToolError {
-    /// Stable code (`NOT_FOUND`, `DECLINED`, …).
-    pub code: String,
-    /// What went wrong.
-    pub message: String,
-}
-
-/// A [`ToolError`].
-pub fn tool_error(code: &str, message: impl Into<String>) -> ToolError {
-    ToolError {
-        code: code.to_owned(),
-        message: message.into(),
+        self.shared.host.ask(query).await
     }
 }
 
@@ -223,26 +185,7 @@ pub fn dagster_error(error: bdag_client::ClientError) -> ToolError {
         bdag_client::ClientError::Network(_) => "UNREACHABLE",
         _ => "DAGSTER",
     };
-    tool_error(code, error.to_string())
-}
-
-/// One tool, described once.
-pub struct ToolSpec {
-    /// Name without the `bdag.` prefix.
-    pub name: &'static str,
-    /// What it does, for the model.
-    pub description: &'static str,
-    /// Only reads (Bcode's `read_only` class); others are `mutating`.
-    pub read_only: bool,
-    /// Its input schema.
-    pub schema: fn() -> serde_json::Value,
-}
-
-/// The JSON Schema of `T`.
-#[must_use]
-pub fn schema<T: JsonSchema>() -> serde_json::Value {
-    serde_json::to_value(schemars::schema_for!(T))
-        .unwrap_or_else(|_| serde_json::json!({ "type": "object" }))
+    ToolError::new(code, error.to_string())
 }
 
 /// Every tool.
@@ -255,83 +198,74 @@ pub fn specs() -> impl Iterator<Item = ToolSpec> {
         .chain(query::SPECS)
 }
 
-/// bdag's tools as Bcode app tools (`bdag.<tool>`).
-#[must_use]
-pub fn descriptors() -> Vec<ToolDescriptor> {
-    descriptors_for(0)
-}
+impl Tools for ToolEnv {
+    type Query = HostQuery;
 
-/// The tool descriptors for a bridge that negotiated `version`.
-///
-/// Writes are host-confirmed (bdag confirms every one in its own dialog, so
-/// Bcode doesn't ask first) where the bridge knows that policy, else
-/// mutating.
-#[must_use]
-pub fn descriptors_for(version: u32) -> Vec<ToolDescriptor> {
-    let write = if version >= bcode_session_bridge::models::HOST_CONFIRMED_PROTOCOL_VERSION {
-        ToolPolicy::HostConfirmed
-    } else {
-        ToolPolicy::Mutating
-    };
-    specs()
-        .map(|spec| ToolDescriptor {
-            name: format!("{TOOL_PREFIX}{}", spec.name),
-            description: spec.description.to_owned(),
-            input_schema: (spec.schema)(),
-            policy: if spec.read_only {
-                ToolPolicy::ReadOnly
-            } else {
-                write
-            },
-            max_duration_ms: if spec.read_only {
-                READ_DEADLINE_MS
-            } else {
-                WRITE_DEADLINE_MS
-            },
-        })
-        .collect()
-}
+    fn specs(&self) -> Vec<ToolSpec> {
+        specs().collect()
+    }
 
-/// Answer one call of a bdag tool (`bdag.<tool>`). The call already passed
-/// Bcode's permission policy.
-pub async fn invoke(env: &ToolEnv, tool_name: &str, arguments_json: &str) -> ToolOutcome {
-    let Some(name) = tool_name.strip_prefix(TOOL_PREFIX) else {
-        return ToolOutcome::Failed {
-            code: "UNKNOWN_TOOL".to_owned(),
-            message: format!("{tool_name} is not a bdag tool"),
-        };
-    };
-    let arguments = if arguments_json.trim().is_empty() {
-        Ok(serde_json::json!({}))
-    } else {
-        serde_json::from_str(arguments_json)
-    };
-    let result = match arguments {
-        Ok(arguments) => call(env, name, arguments).await,
-        Err(error) => Err(tool_error("INVALID_ARGUMENTS", error.to_string())),
-    };
-    match result {
-        Ok(value) => {
-            let content =
-                serde_json::to_string_pretty(&value).unwrap_or_else(|_| value.to_string());
-            ToolOutcome::Completed {
-                content: cap_result(content),
-            }
+    async fn call(
+        &self,
+        name: &str,
+        arguments: serde_json::Value,
+    ) -> Result<serde_json::Value, ToolError> {
+        call(self, name, arguments).await
+    }
+
+    fn context(&self) -> Option<String> {
+        Some(self.env().name.clone())
+    }
+
+    /// The part of a call's arguments that tells it from others.
+    fn summarize(&self, name: &str, arguments: &serde_json::Value) -> Option<String> {
+        let field = |key: &str| arguments.get(key).and_then(serde_json::Value::as_str);
+        match name {
+            "open" => Some(
+                [
+                    field("kind"),
+                    ["key", "run_id", "name", "id"]
+                        .iter()
+                        .find_map(|k| field(k)),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" "),
+            ),
+            "materialize" | "launch_backfill" => Some(
+                arguments
+                    .get("assets")
+                    .and_then(serde_json::Value::as_array)
+                    .map_or_default(|assets| {
+                        let keys: Vec<&str> = assets
+                            .iter()
+                            .filter_map(serde_json::Value::as_str)
+                            .collect();
+                        let partition =
+                            field("partition").map_or_else(String::new, |p| format!(" [{p}]"));
+                        format!("{}{partition}", keys.join(", "))
+                    }),
+            ),
+            _ => [
+                "sql",
+                "query",
+                "key",
+                "run_id",
+                "pod",
+                "name",
+                "id",
+                "url",
+                "path",
+                "file_path",
+                "pattern",
+                "command",
+            ]
+            .iter()
+            .find_map(|key| field(key))
+            .map(str::to_owned),
         }
-        Err(error) => ToolOutcome::Failed {
-            code: error.code,
-            message: error.message,
-        },
     }
-}
-
-/// Cut an over-long result, saying so.
-fn cap_result(content: String) -> String {
-    if content.len() <= MAX_RESULT_BYTES {
-        return content;
-    }
-    let (head, _) = bdag_ops::head_bytes(&content, MAX_RESULT_BYTES);
-    format!("{head}\n… (result cut at {MAX_RESULT_BYTES} bytes; narrow the request or page)")
 }
 
 async fn call(
@@ -354,39 +288,10 @@ async fn call(
     if let Some(result) = query::call(env, name, arguments).await {
         return result;
     }
-    Err(tool_error(
+    Err(ToolError::new(
         "UNKNOWN_TOOL",
-        format!("{TOOL_PREFIX}{name} is not a bdag tool"),
+        format!("bdag.{name} is not a bdag tool"),
     ))
-}
-
-/// Decode `arguments` as `I` (absent arguments are an empty object), run
-/// `handler`, and encode its output.
-///
-/// # Errors
-///
-/// * [`ToolError`] `INVALID_ARGUMENTS` when the arguments do not decode
-/// * the handler's error
-/// * [`ToolError`] `OUTPUT` when the output does not encode
-pub async fn run<I, O, F, Fut>(
-    arguments: serde_json::Value,
-    handler: F,
-) -> Result<serde_json::Value, ToolError>
-where
-    I: DeserializeOwned,
-    O: Serialize,
-    F: FnOnce(I) -> Fut,
-    Fut: Future<Output = Result<O, ToolError>>,
-{
-    let arguments = if arguments.is_null() {
-        serde_json::json!({})
-    } else {
-        arguments
-    };
-    let input = serde_json::from_value(arguments)
-        .map_err(|error| tool_error("INVALID_ARGUMENTS", error.to_string()))?;
-    let output = handler(input).await?;
-    serde_json::to_value(output).map_err(|error| tool_error("OUTPUT", error.to_string()))
 }
 
 /// Arguments of a tool that takes none.
@@ -417,7 +322,16 @@ mod tests {
     use bdag_assistant_models::AssistantEvent;
     use bdag_client::testing::Canned;
 
+    use bcode_session_bridge::models::ToolPolicy;
+    use bcode_session_bridge_assistant::tools::descriptors;
+    use tokio::sync::mpsc;
+
     use super::*;
+    use crate::APP_ID;
+
+    fn offered(version: u32) -> Vec<bcode_session_bridge::models::ToolDescriptor> {
+        descriptors(APP_ID, &specs().collect::<Vec<_>>(), version)
+    }
 
     /// A tool env over canned GraphQL answers, with the app's side.
     pub fn env_with(
@@ -433,23 +347,34 @@ mod tests {
                 client: Client::new(Arc::new(canned.clone())),
                 source,
             },
-            events,
+            Host::new(events),
         );
         (env, rx)
     }
 
-    pub fn completed(outcome: ToolOutcome) -> serde_json::Value {
-        match outcome {
-            ToolOutcome::Completed { content } => serde_json::from_str(&content).unwrap(),
-            ToolOutcome::Failed { code, message } => panic!("{code}: {message}"),
-        }
+    /// Call a tool as Bcode does.
+    pub async fn invoke(
+        env: &ToolEnv,
+        tool: &str,
+        arguments: &str,
+    ) -> Result<serde_json::Value, ToolError> {
+        let name = tool.strip_prefix("bdag.").unwrap();
+        let arguments = if arguments.is_empty() {
+            "{}"
+        } else {
+            arguments
+        };
+        env.call(name, serde_json::from_str(arguments).unwrap())
+            .await
     }
 
-    pub fn failed(outcome: ToolOutcome) -> (String, String) {
-        match outcome {
-            ToolOutcome::Failed { code, message } => (code, message),
-            ToolOutcome::Completed { content } => panic!("completed: {content}"),
-        }
+    pub fn completed(outcome: Result<serde_json::Value, ToolError>) -> serde_json::Value {
+        outcome.unwrap_or_else(|error| panic!("{}: {error}", error.code))
+    }
+
+    pub fn failed(outcome: Result<serde_json::Value, ToolError>) -> (String, String) {
+        let error = outcome.unwrap_err();
+        (error.code, error.message)
     }
 
     pub fn node(key: &str, location: &str, deps: &[&str], partitioned: bool) -> serde_json::Value {
@@ -480,7 +405,7 @@ mod tests {
 
     #[test]
     fn every_tool_is_namespaced_and_classed() {
-        let descriptors = descriptors();
+        let descriptors = offered(0);
         let class = |name: &str| {
             descriptors
                 .iter()
@@ -548,7 +473,7 @@ mod tests {
     fn writes_are_host_confirmed_where_the_bridge_knows_it() {
         let current = bcode_session_bridge::models::HOST_CONFIRMED_PROTOCOL_VERSION;
         let policy = |version: u32, name: &str| {
-            descriptors_for(version)
+            offered(version)
                 .into_iter()
                 .find(|d| d.name == name)
                 .map(|d| d.policy)
@@ -573,7 +498,7 @@ mod tests {
     #[test]
     fn every_tool_schema_passes_strict_providers() {
         let mut failures = Vec::new();
-        for tool in descriptors() {
+        for tool in offered(u32::MAX) {
             match bcode_openai_responses::strict_schema(&tool.input_schema) {
                 Ok(strict) => open_objects(&strict, "", &tool.name, &mut failures),
                 Err(error) => failures.push(format!("{}: {error}", tool.name)),
@@ -627,14 +552,6 @@ mod tests {
             failed(invoke(&env, "bdag.no_such_tool", "{}").await).0,
             "UNKNOWN_TOOL"
         );
-        assert_eq!(
-            failed(invoke(&env, "web.search", "{}").await).0,
-            "UNKNOWN_TOOL"
-        );
-        assert_eq!(
-            failed(invoke(&env, "bdag.get_run", "not json").await).0,
-            "INVALID_ARGUMENTS"
-        );
     }
 
     #[tokio::test]
@@ -649,13 +566,5 @@ mod tests {
         assert_eq!(canned.requests().len(), 2);
         env.graph(true).await.unwrap();
         assert_eq!(canned.requests().len(), 3);
-    }
-
-    #[test]
-    fn long_results_are_cut() {
-        let long = "x".repeat(MAX_RESULT_BYTES * 2);
-        let cut = cap_result(long);
-        assert!(cut.len() < MAX_RESULT_BYTES + 200);
-        assert!(cut.ends_with("or page)"));
     }
 }

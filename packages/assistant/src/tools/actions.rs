@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{ToolEnv, ToolError, ToolSpec, run, schema, tool_error};
+use super::{ToolEnv, ToolError, ToolSpec, run, schema};
 
 pub(super) const SPECS: [ToolSpec; 11] = [
     ToolSpec {
@@ -227,13 +227,13 @@ fn backfill_request(input: BackfillInput) -> Result<LaunchRequest, ToolError> {
             "all" | "failed" | "missing" | "failed_or_missing"
         )
     {
-        return Err(tool_error(
+        return Err(ToolError::new(
             "INVALID_ARGUMENTS",
             "`preset` is one of all, failed, missing, failed_or_missing",
         ));
     }
     if preset.is_none() && partitions.is_empty() && ranges.is_empty() {
-        return Err(tool_error(
+        return Err(ToolError::new(
             "INVALID_ARGUMENTS",
             "give a `preset`, `partitions` or `ranges`",
         ));
@@ -258,7 +258,7 @@ async fn launch(env: &ToolEnv, request: LaunchRequest) -> Result<Value, ToolErro
         .host(HostQuery::Launch(request))
         .await
         .map_err(|error| match error.code.as_str() {
-            "HOST" => tool_error("DECLINED_OR_FAILED", error.message),
+            "HOST" => ToolError::new("DECLINED_OR_FAILED", error.message),
             _ => error,
         })?;
     Ok(json!({
@@ -275,14 +275,14 @@ async fn perform(env: &ToolEnv, action: AppAction) -> Result<Value, ToolError> {
         env.host(HostQuery::Preview(action.clone()))
             .await
             .map_err(|error| match error.code.as_str() {
-                "HOST" => tool_error("NOT_APPLICABLE", error.message),
+                "HOST" => ToolError::new("NOT_APPLICABLE", error.message),
                 _ => error,
             })?;
     let result =
         env.host(HostQuery::Act(action))
             .await
             .map_err(|error| match error.code.as_str() {
-                "HOST" => tool_error("DECLINED_OR_FAILED", error.message),
+                "HOST" => ToolError::new("DECLINED_OR_FAILED", error.message),
                 _ => error,
             })?;
     Ok(json!({
@@ -337,10 +337,10 @@ const MAX_LAUNCHES: usize = 50;
 /// The launches as one batch for one confirmation.
 fn launch_runs(input: LaunchRunsInput) -> Result<AppAction, ToolError> {
     if input.runs.is_empty() {
-        return Err(tool_error("BAD_INPUT", "no runs given"));
+        return Err(ToolError::new("BAD_INPUT", "no runs given"));
     }
     if input.runs.len() > MAX_LAUNCHES {
-        return Err(tool_error(
+        return Err(ToolError::new(
             "BAD_INPUT",
             format!(
                 "at most {MAX_LAUNCHES} launches at once (got {})",
@@ -496,8 +496,7 @@ struct LocationNameInput {
 mod tests {
     use bdag_assistant_models::{AppAction, AssistantEvent, HostQuery};
 
-    use super::super::invoke;
-    use super::super::tests::{completed, env_with, failed, graph_canned};
+    use super::super::tests::{completed, env_with, failed, graph_canned, invoke};
 
     /// An app that answers previews with `preview` and acts with `act`,
     /// recording every query.

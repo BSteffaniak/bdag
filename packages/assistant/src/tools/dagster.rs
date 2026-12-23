@@ -15,9 +15,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{
-    NoInput, ToolEnv, ToolError, ToolSpec, cut, dagster_error, limit, run, schema, tool_error,
-};
+use super::{NoInput, ToolEnv, ToolError, ToolSpec, cut, dagster_error, limit, run, schema};
 
 pub(super) const SPECS: [ToolSpec; 16] = [
     ToolSpec {
@@ -234,7 +232,7 @@ struct OpenInput {
 
 fn required(value: Option<String>, field: &str, kind: &str) -> Result<String, ToolError> {
     value.filter(|v| !v.trim().is_empty()).ok_or_else(|| {
-        tool_error(
+        ToolError::new(
             "INVALID_ARGUMENTS",
             format!("`{field}` is required for {kind}"),
         )
@@ -361,7 +359,7 @@ async fn find_asset(
         return Ok((graph, key));
     }
     let close = suggestions(&graph, &key.to_slash(), 5);
-    Err(tool_error(
+    Err(ToolError::new(
         "NOT_FOUND",
         if close.is_empty() {
             format!("no asset `{key}` in env {}", env.env().name)
@@ -483,7 +481,7 @@ pub(super) fn parse_selection(env: &ToolEnv, text: &str) -> Result<Selection, To
     if problems.is_empty() {
         Ok(selection)
     } else {
-        Err(tool_error(
+        Err(ToolError::new(
             "BAD_SELECTION",
             format!("in `{text}`: {}", problems.join("; ")),
         ))
@@ -541,7 +539,7 @@ async fn get_asset(env: &ToolEnv, input: KeyInput) -> Result<Value, ToolError> {
     let node = graph
         .get(&key)
         .cloned()
-        .ok_or_else(|| tool_error("NOT_FOUND", "asset vanished"))?;
+        .ok_or_else(|| ToolError::new("NOT_FOUND", "asset vanished"))?;
     let client = env.env().client.clone();
     let mut out = asset_entry(&node);
     out["env"] = json!(env.env().name);
@@ -875,7 +873,7 @@ async fn list_runs(env: &ToolEnv, input: ListRunsInput) -> Result<Value, ToolErr
     let mut statuses = Vec::new();
     for text in input.statuses.unwrap_or_default() {
         statuses.push(RunStatus::parse(&text).ok_or_else(|| {
-            tool_error(
+            ToolError::new(
                 "INVALID_ARGUMENTS",
                 format!(
                     "unknown run status `{text}`; use one of {}",
@@ -1105,7 +1103,7 @@ async fn compute_logs(env: &ToolEnv, input: ComputeLogsInput) -> Result<Value, T
             .await?
             .unwrap_or_else(|| step.to_owned()),
         (None, None) => {
-            return Err(tool_error(
+            return Err(ToolError::new(
                 "INVALID_ARGUMENTS",
                 "give `step` (a step key from get_run) or `file_key`",
             ));
@@ -1310,7 +1308,7 @@ async fn instigator_ticks(env: &ToolEnv, input: TicksInput) -> Result<Value, Too
                 .filter_map(|i| fuzzy_score(&input.name, &i.name).map(|s| (s, i.name.as_str())))
                 .collect();
             close.sort_by_key(|c| std::cmp::Reverse(c.0));
-            return Err(tool_error(
+            return Err(ToolError::new(
                 "NOT_FOUND",
                 format!(
                     "no sensor or schedule `{}`; close: {}",
@@ -1325,7 +1323,7 @@ async fn instigator_ticks(env: &ToolEnv, input: TicksInput) -> Result<Value, Too
             ));
         }
         many => {
-            return Err(tool_error(
+            return Err(ToolError::new(
                 "AMBIGUOUS",
                 format!(
                     "`{}` exists in several locations ({}); pass `location`",
@@ -1482,7 +1480,7 @@ async fn location_status(env: &ToolEnv, input: LocationInput) -> Result<Value, T
     if listed.is_empty()
         && let Some(name) = input.name
     {
-        return Err(tool_error(
+        return Err(ToolError::new(
             "NOT_FOUND",
             format!(
                 "no code location `{name}`; locations: {}",
@@ -1499,8 +1497,7 @@ async fn location_status(env: &ToolEnv, input: LocationInput) -> Result<Value, T
 
 #[cfg(test)]
 mod tests {
-    use super::super::invoke;
-    use super::super::tests::{completed, env_with, failed, graph_canned};
+    use super::super::tests::{completed, env_with, failed, graph_canned, invoke};
     use bdag_assistant_models::AssistantEvent;
 
     #[tokio::test]
