@@ -27,7 +27,6 @@ ignore = [
     { id = "RUSTSEC-2026-0547", reason = "zip 8: no other archive is opened with it" },
     { id = "RUSTSEC-2026-0548", reason = "zip 8: no other archive is opened with it" },
     # Others.
-    { id = "RUSTSEC-2026-0459", reason = "SQLite: Bcode opens only its own databases, in the user's state directory" },
 ]
 version = 2
 
