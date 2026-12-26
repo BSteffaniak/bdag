@@ -78,7 +78,7 @@
             "bcode_agent_permissions-0.0.1-alpha.1" = "sha256-zKh3XGFW6yal2wmHkUag7nRXO4ZJtHJ0yoTY1Jlunbc=";
             "bmux_tui-0.0.1-alpha.5" = "sha256-Sjtn3zhn1Ia9Xgd5s4MHFa1nNv9kxKfAYDSsMkrK588=";
             "sshenv_vault-0.0.1-alpha.7" = "sha256-6RGhXemmPqJAJXc47H1L9wINLizg+z6mv9cuyUWXwhI=";
-            "switchy-0.6.0" = "sha256-+jtI7FmUI2uNQReKURX7OV0UrYtR9bFY3XXkwOwcmIg=";
+            "switchy-0.6.0" = "sha256-ajCOhxldv7Z6mJyChVXqdPs6AunoQi0iNWbBc7wzj1w=";
           };
         };
 
